@@ -5,331 +5,129 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>검사운영 파트 업무관리</title>
 <style>
-:root{
- --bg:#f6f7f9;--panel:#fff;--ink:#141a26;--ink2:#3d4659;--muted:#7a8499;--faint:#a6aebe;
- --line:#e7eaf0;--line2:#eef0f5;--accent:#4f46e5;--accent-dark:#4338ca;--accent-soft:#eef0fe;
- --blue:#4f46e5;--blue2:#eef0fe;--green:#0e9f6e;--green-soft:#e6f6ef;--amber:#d97706;--amber-soft:#fdf3e3;
- --red:#dc3a4b;--red-soft:#fdebee;--radius:18px;
- --shadow:0 1px 2px rgba(20,26,38,.04),0 8px 28px rgba(20,26,38,.05);
- --shadow-lg:0 24px 64px rgba(15,20,40,.18);
-}
-*{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--ink);font-size:14.5px;line-height:1.55;
- font-family:Pretendard,-apple-system,BlinkMacSystemFont,"Segoe UI","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
- -webkit-font-smoothing:antialiased;letter-spacing:-.01em}
-button,input,select,textarea{font:inherit;color:inherit}
-button{cursor:pointer;border:0;background:none}
-button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.hidden{display:none!important}.muted{color:var(--muted)}.right{text-align:right}.nowrap{white-space:nowrap}
-.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#172033;--muted:#748096;--line:#e7ebf2;--blue:#3867e8;--blue2:#edf2ff;--green:#169b72;--amber:#d88a18;--red:#d64d58;--nav:#17233d;--shadow:0 8px 24px rgba(26,42,75,.06)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:Inter,Pretendard,"Noto Sans KR",system-ui,sans-serif;color:var(--ink);font-size:14px}
+button,input,select,textarea{font:inherit}button{cursor:pointer;border:0}
+.app{display:flex;min-height:100vh}.sidebar{width:240px;background:var(--nav);color:#fff;padding:25px 16px;display:flex;flex-direction:column;flex-shrink:0}
+.brand{font-size:21px;font-weight:800;letter-spacing:-.7px;padding:0 12px 5px}.brand span{color:#7ea1ff}.tagline{color:#9cabc5;font-size:11px;padding:0 12px 28px}
+.nav-label{font-size:10px;color:#8797b5;padding:15px 12px 8px;letter-spacing:1.2px}.nav-btn{width:100%;text-align:left;color:#cbd5e7;background:transparent;padding:12px;border-radius:9px;margin:2px 0;display:flex;gap:12px;align-items:center;font-weight:600}.nav-btn:hover,.nav-btn.active{background:#293957;color:#fff}.nav-btn.active{box-shadow:inset 3px 0 #7ea1ff}.nav-icon{width:18px;text-align:center;font-size:16px}.sidebar-bottom{margin-top:auto;border-top:1px solid #34415b;padding:16px 10px 0;color:#a9b6ca;font-size:12px;line-height:1.7}
+.main{flex:1;min-width:0}.topbar{height:70px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 32px;position:sticky;top:0;z-index:5}.crumb{font-weight:700;font-size:15px}.top-actions{display:flex;align-items:center;gap:12px}.role-select{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fff;color:#34405a}.avatar{width:34px;height:34px;border-radius:50%;background:#e9efff;color:#315bd1;display:grid;place-items:center;font-weight:800}
+.content{padding:30px 32px 50px;max-width:1500px;margin:auto}.page-head{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:23px;gap:12px}.eyebrow{color:var(--blue);font-size:11px;font-weight:800;letter-spacing:1px;margin-bottom:7px}.page-head h1{margin:0;font-size:25px;letter-spacing:-.8px}.sub{color:var(--muted);margin-top:7px;font-size:13px}.btn{padding:10px 14px;border-radius:8px;font-weight:700;background:var(--blue);color:white}.btn.secondary{background:#fff;color:#43516b;border:1px solid var(--line)}.btn.light{background:var(--blue2);color:var(--blue)}.btn.small{padding:7px 10px;font-size:12px}
+.grid{display:grid;gap:16px}.kpis{grid-template-columns:repeat(5,minmax(0,1fr));margin-bottom:18px}.card{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:19px;box-shadow:var(--shadow);min-width:0}.kpi-label{color:var(--muted);font-size:12px;font-weight:600}.kpi-value{font-size:27px;font-weight:800;letter-spacing:-1px;margin:9px 0 5px}.kpi-foot{font-size:11px;color:var(--muted)}.kpi-foot strong{color:var(--green)}
+.two-col{grid-template-columns:1.55fr 1fr}.three-col{grid-template-columns:repeat(3,1fr)}.section-title{font-size:15px;font-weight:800;margin:0 0 15px}.section-meta{color:var(--muted);font-size:11px;font-weight:500;margin-left:7px}
+table{width:100%;border-collapse:collapse}th{text-align:left;color:#8a95a8;font-size:11px;font-weight:700;padding:10px 9px;border-bottom:1px solid var(--line);white-space:nowrap}td{padding:13px 9px;border-bottom:1px solid #f0f2f6;font-size:12px}tr:last-child td{border-bottom:0}.person{display:flex;align-items:center;gap:9px;font-weight:700}.mini-avatar{width:27px;height:27px;border-radius:50%;display:grid;place-items:center;background:#edf1f8;color:#51617c;font-size:10px;font-weight:800}.status{display:inline-block;padding:5px 8px;border-radius:20px;font-size:10px;font-weight:800}.s-good{background:#e8f7f1;color:#16845f}.s-warn{background:#fff4df;color:#b57918}.s-bad{background:#ffebed;color:#c44954}.s-blue{background:#edf2ff;color:#3867e8}
+.progress{height:6px;background:#edf0f5;border-radius:10px;overflow:hidden;min-width:65px}.progress i{display:block;height:100%;background:var(--blue);border-radius:10px}.bar-row{display:grid;grid-template-columns:70px 1fr 35px;align-items:center;gap:10px;margin:14px 0;font-size:12px}.bar-row .progress{height:8px}.bar-row b{font-size:11px;text-align:right}
+.issue{padding:12px 0;border-bottom:1px solid #f0f2f6;display:flex;gap:10px;align-items:flex-start}.issue:last-child{border:0}.dot{width:7px;height:7px;border-radius:50%;background:var(--amber);margin-top:5px;flex-shrink:0}.issue strong{font-size:12px}.issue p{margin:4px 0 0;color:var(--muted);font-size:11px;line-height:1.5}
+.toolbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-bottom:16px}.field,select,textarea{border:1px solid #dfe4ed;border-radius:8px;padding:10px 11px;background:#fff;color:#26334b;outline:none}.field:focus,select:focus,textarea:focus{border-color:#8ba6f5;box-shadow:0 0 0 3px #edf2ff}.field{min-width:150px}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:13px}.form-item{display:flex;flex-direction:column;gap:6px}.form-item label{font-size:11px;font-weight:700;color:#657189}.form-item.full{grid-column:1/-1}textarea{min-height:75px;resize:vertical}.table-wrap{overflow:auto}
+.task-title{font-weight:700}.task-sub{font-size:10px;color:var(--muted);margin-top:4px}.empty{padding:35px;text-align:center;color:var(--muted);font-size:13px}
+.modal-back{position:fixed;inset:0;background:#15213b66;display:none;align-items:center;justify-content:center;padding:16px;z-index:20}.modal-back.show{display:flex}.modal{background:#fff;width:min(560px,100%);border-radius:15px;padding:23px;box-shadow:0 25px 80px #101b3340}.modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}.modal-head h2{margin:0;font-size:18px}.close{background:#f2f4f8;border-radius:7px;padding:6px 10px;color:#536079}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.note{padding:12px 14px;border-radius:9px;background:#f5f7fb;color:#66738a;font-size:11px;line-height:1.6;margin-top:14px}.notice{background:#fff8e9;border:1px solid #f6e4bd;color:#89651f;padding:12px 14px;border-radius:9px;font-size:12px;line-height:1.6;margin-bottom:16px}
+.tabs{display:flex;gap:5px;background:#f1f3f8;padding:4px;border-radius:9px}.tab{padding:8px 13px;background:transparent;border-radius:7px;color:#6f7b91;font-size:12px;font-weight:700}.tab.active{background:#fff;color:var(--blue);box-shadow:0 2px 6px #1b2b4a12}
+.skill-layout{display:grid;grid-template-columns:minmax(300px,1.05fr) minmax(300px,.95fr);gap:16px}.radar-wrap{display:flex;justify-content:center;align-items:center;min-height:350px}.radar-svg{width:min(100%,440px);height:auto;overflow:visible}.radar-label{font-size:11px;fill:#66738a}.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:#59667d;margin:8px 0 0}.legend span{display:flex;align-items:center;gap:6px}.legend i{width:9px;height:9px;border-radius:50%;display:inline-block}.score-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:12px}.score-box{background:#f6f8fc;border:1px solid var(--line);padding:12px;border-radius:10px}.score-box small{display:block;color:var(--muted);font-size:10px}.score-box b{font-size:22px;display:block;margin-top:5px}.skill-table input[type=range]{width:100%;accent-color:var(--blue)}.skill-table td{vertical-align:middle}.skill-table .score-num{font-weight:800;color:var(--blue);min-width:20px;display:inline-block}.eval-form{display:grid;gap:12px}.eval-row{display:grid;grid-template-columns:110px 1fr 24px;gap:10px;align-items:center}.eval-row label{font-size:12px;font-weight:700}.eval-row input{width:100%;accent-color:var(--blue)}.pill{display:inline-block;padding:4px 8px;border-radius:20px;background:#edf2ff;color:#3867e8;font-size:10px;font-weight:800}.gap-positive{color:#c07816;font-weight:800}.gap-negative{color:#16845f;font-weight:800}.heat{font-weight:800;text-align:center;border-radius:6px;padding:7px 5px;display:inline-block;min-width:34px}.small-note{font-size:11px;color:var(--muted);line-height:1.6}.hidden{display:none!important}.muted{color:var(--muted)}.right{text-align:right}.nowrap{white-space:nowrap}
+@media(max-width:1050px){.kpis{grid-template-columns:repeat(3,1fr)}.two-col{grid-template-columns:1fr}.content{padding:24px 20px}}
+@media(max-width:700px){.sidebar{width:64px;padding:18px 7px}.brand{font-size:0;padding:0 10px 5px}.brand:after{content:"SW";font-size:17px}.tagline,.nav-label,.nav-btn .nav-text,.sidebar-bottom{display:none}.nav-btn{justify-content:center;padding:13px 5px}.nav-icon{font-size:18px}.topbar{padding:0 14px;height:60px}.content{padding:20px 13px 35px}.page-head{align-items:flex-start;flex-direction:column}.kpis{grid-template-columns:repeat(2,1fr);gap:9px}.card{padding:14px}.kpi-value{font-size:23px}.form-grid{grid-template-columns:1fr}.form-item.full{grid-column:auto}.top-actions{gap:6px}.role-select{max-width:145px;font-size:11px}.page-head h1{font-size:22px}}
 
-/* ===== 상단 바 / 내비게이션 ===== */
-.topbar{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.86);backdrop-filter:blur(14px);
- border-bottom:1px solid var(--line)}
-.topbar-inner{max-width:1180px;margin:auto;padding:12px 24px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
-.brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:800;letter-spacing:-.03em;white-space:nowrap}
-.brand-mark{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#4f46e5,#7c6cf0);
- color:#fff;display:grid;place-items:center;font-size:15px;font-weight:800;box-shadow:0 6px 16px rgba(79,70,229,.32)}
-.brand small{display:block;font-size:10.5px;font-weight:600;color:var(--muted);letter-spacing:.02em}
-.main-nav{display:flex;align-items:center;gap:4px;background:#eef0f5;border-radius:999px;padding:4px;margin-inline:auto}
-.nav-btn{padding:9px 18px;border-radius:999px;font-size:14px;font-weight:700;color:var(--ink2);white-space:nowrap;
- transition:background .15s,color .15s,box-shadow .15s;min-height:40px}
-.nav-btn:hover{color:var(--ink)}
-.nav-btn.active{background:var(--accent);color:#fff;box-shadow:0 4px 14px rgba(79,70,229,.35)}
-.nav-more{position:relative}
-.nav-more summary{list-style:none;cursor:pointer;padding:9px 16px;border-radius:999px;font-size:14px;font-weight:700;color:var(--ink2);min-height:40px;display:flex;align-items:center}
-.nav-more summary::-webkit-details-marker{display:none}
-.nav-more summary:hover{color:var(--ink)}
-.nav-more[open] summary{background:#fff;color:var(--ink);box-shadow:0 2px 8px rgba(20,26,38,.10)}
-.more-menu{position:absolute;right:0;top:calc(100% + 10px);background:#fff;border:1px solid var(--line);
- border-radius:16px;box-shadow:var(--shadow-lg);padding:8px;min-width:230px;z-index:40}
-.more-menu .nav-btn{display:flex;width:100%;text-align:left;border-radius:10px;padding:11px 14px;font-weight:600}
-.more-menu .nav-btn:hover{background:var(--accent-soft)}
-.more-menu .nav-btn.active{background:var(--accent);color:#fff}
-.top-actions{display:flex;align-items:center;gap:8px;margin-left:auto}
-.user-chip{font-weight:700;font-size:13px;color:var(--ink2);white-space:nowrap}
-.avatar{width:36px;height:36px;border-radius:50%;background:var(--accent-soft);color:var(--accent-dark);
- display:grid;place-items:center;font-weight:800;font-size:13px;flex-shrink:0}
-.demo-badge{background:var(--amber-soft);color:#9a5b06;border:1px solid #f3ddba;border-radius:999px;
- padding:6px 12px;font-size:11.5px;font-weight:800;white-space:nowrap}
-.role-select{border:1px solid var(--line);border-radius:999px;padding:8px 12px;background:#fff;font-weight:600;min-height:38px}
 
-/* ===== 레이아웃 / 타이포 ===== */
-.content{max-width:1180px;margin:auto;padding:36px 24px 72px}
-.page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:24px;flex-wrap:wrap}
-.eyebrow{color:var(--accent);font-size:11px;font-weight:800;letter-spacing:.14em;margin-bottom:6px}
-.page-head h1{margin:0;font-size:30px;font-weight:800;letter-spacing:-.035em;line-height:1.2}
-.sub{color:var(--muted);margin-top:7px;font-size:14px}
-.grid{display:grid;gap:18px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow);min-width:0}
-.section-title{font-size:16px;font-weight:800;letter-spacing:-.02em;margin:0 0 16px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
-.section-meta{color:var(--faint);font-size:12px;font-weight:600}
-.small-note{font-size:12.5px;color:var(--muted);line-height:1.65}
-.empty{padding:36px 16px;text-align:center;color:var(--muted);font-size:13.5px}
-
-/* ===== 버튼 / 입력 ===== */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 18px;min-height:44px;
- border-radius:12px;font-weight:700;font-size:14px;background:var(--accent);color:#fff;
- box-shadow:0 6px 18px rgba(79,70,229,.28);transition:background .15s,transform .1s}
-.btn:hover{background:var(--accent-dark)}.btn:active{transform:translateY(1px)}
-.btn.secondary{background:#fff;color:var(--ink2);border:1px solid var(--line);box-shadow:none}
-.btn.secondary:hover{background:#f4f5f8;color:var(--ink)}
-.btn.light{background:var(--accent-soft);color:var(--accent-dark);box-shadow:none}
-.btn.light:hover{background:#e2e5fd}
-.btn.small{padding:8px 13px;min-height:38px;font-size:13px;border-radius:10px}
-.field,select,textarea{border:1px solid #dde1ea;border-radius:12px;padding:11px 14px;background:#fff;outline:none;min-height:44px}
-.field:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
-.field{min-width:150px}textarea{min-height:80px;resize:vertical;line-height:1.6}
-.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
-.tabs{display:inline-flex;gap:3px;background:#eef0f5;padding:4px;border-radius:999px;flex-wrap:wrap}
-.tab{padding:8px 16px;border-radius:999px;color:var(--muted);font-size:13px;font-weight:700;min-height:38px}
-.tab.active{background:#fff;color:var(--accent-dark);box-shadow:0 2px 8px rgba(20,26,38,.10)}
-.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.form-item{display:flex;flex-direction:column;gap:6px}
-.form-item label{font-size:12px;font-weight:700;color:var(--ink2)}
-.form-item.full{grid-column:1/-1}
-.quick-plan{display:flex;gap:8px;margin-bottom:14px}
-.quick-plan input{flex:1;min-width:0;font-size:15px}
-
-/* ===== 대시보드 히어로 ===== */
-.core-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:18px;margin-bottom:18px;align-items:start}
-.hero-card{background:linear-gradient(140deg,#171c33 0%,#2a2560 55%,#4f46e5 130%);color:#fff;border:0;
- border-radius:22px;padding:28px;box-shadow:0 18px 44px rgba(38,32,110,.32)}
-.hero-card .section-title{color:#fff;margin-bottom:4px}
-.hero-card .section-meta{color:#b9bdf0}
-.hero-top{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin:10px 0 6px}
-.hero-rate{font-size:64px;font-weight:800;letter-spacing:-.04em;line-height:1}
-.hero-rate small{font-size:24px;font-weight:700;color:#c7c9f5}
-.hero-label{font-size:14px;color:#d6d8f7;font-weight:600;text-align:right}
-.hero-label b{color:#fff;font-size:16px}
-.hero-guide{font-size:13px;color:#b9bdf0;margin-bottom:18px}
-.hero-member{padding:13px 0;border-top:1px solid rgba(255,255,255,.14)}
-.hero-member-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:13.5px}
-.hero-member-head .person{color:#fff}
-.hero-member .mini-avatar{background:rgba(255,255,255,.16);color:#fff}
-.hero-stats{color:#c7c9f5;font-weight:600}
-.hero-stats b{color:#fff}
-.hero-stats .bad{color:#ffb3ba}
-.hero-bar{height:8px;background:rgba(255,255,255,.18);border-radius:99px;overflow:hidden;margin-top:9px}
-.hero-bar i{display:block;height:100%;background:linear-gradient(90deg,#34d399,#6ee7b7);border-radius:99px;transition:width .4s}
-.hero-plans{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
-.plan-chip{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.14);
- color:#e6e7fb;border-radius:999px;padding:4px 11px;font-size:12px;font-weight:600}
-.plan-chip i{width:8px;height:8px;border-radius:50%;background:#8b93b8;flex-shrink:0}
-.plan-chip.done i{background:#34d399}.plan-chip.partial i{background:#fbbf24}.plan-chip.missed i{background:#fb7185}
-.hero-card .btn{background:#fff;color:var(--accent-dark);box-shadow:none;margin-top:18px}
-.hero-card .btn:hover{background:var(--accent-soft)}
-.hero-card .empty{color:#c7c9f5}
-
-/* 역량 요약 */
-.comp-row{padding:12px 0;border-bottom:1px solid var(--line2)}
-.comp-row:last-of-type{border-bottom:0}
-.comp-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
-.comp-head b{font-size:14px}
-.comp-score{font-size:17px;font-weight:800;letter-spacing:-.02em}
-.comp-score small{font-size:11.5px;color:var(--faint);font-weight:600}
-.comp-bar{height:8px;background:#eef0f5;border-radius:99px;overflow:hidden;margin:8px 0 6px}
-.comp-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#8b7ff0);border-radius:99px}
-.comp-sub{font-size:12px;color:var(--muted)}
-
-/* ===== KPI / 표 / 목록 ===== */
-.kpis{grid-template-columns:repeat(5,minmax(0,1fr));margin-bottom:18px}
-.kpi-label{color:var(--muted);font-size:12.5px;font-weight:700}
-.kpi-value{font-size:30px;font-weight:800;letter-spacing:-.035em;margin:8px 0 4px;line-height:1.1}
-.kpi-foot{font-size:12px;color:var(--muted)}.kpi-foot strong{color:var(--green)}
-.two-col{grid-template-columns:1.55fr 1fr}.three-col{grid-template-columns:repeat(3,1fr)}
-.table-wrap{overflow:auto;-webkit-overflow-scrolling:touch}
-table{width:100%;border-collapse:collapse}
-th{text-align:left;color:var(--faint);font-size:11.5px;font-weight:700;letter-spacing:.04em;padding:10px;border-bottom:1px solid var(--line);white-space:nowrap}
-td{padding:14px 10px;border-bottom:1px solid var(--line2);font-size:13.5px;vertical-align:middle}
-tr:last-child td{border-bottom:0}
-.person{display:flex;align-items:center;gap:9px;font-weight:700}
-.mini-avatar{width:29px;height:29px;border-radius:50%;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent-dark);font-size:11px;font-weight:800;flex-shrink:0}
-.status{display:inline-block;padding:5px 11px;border-radius:999px;font-size:11.5px;font-weight:800;white-space:nowrap}
-.s-good{background:var(--green-soft);color:#087a50}.s-warn{background:var(--amber-soft);color:#9a5b06}
-.s-bad{background:var(--red-soft);color:#c22436}.s-blue{background:var(--accent-soft);color:var(--accent-dark)}
-.progress{height:8px;background:#eef0f5;border-radius:99px;overflow:hidden;min-width:65px}
-.progress i{display:block;height:100%;background:var(--accent);border-radius:99px}
-.rate-bar{height:10px;background:#eef0f5;border-radius:99px;overflow:hidden}
-.rate-bar i{display:block;height:100%;background:var(--green);border-radius:99px}
-.bar-row{display:grid;grid-template-columns:76px 1fr 44px;align-items:center;gap:12px;margin:15px 0;font-size:13px}
-.bar-row b{font-size:12.5px;text-align:right}
-.issue{padding:14px 0;border-bottom:1px solid var(--line2);display:flex;gap:11px;align-items:flex-start}
-.issue:last-child{border:0}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--amber);margin-top:6px;flex-shrink:0}
-.issue strong{font-size:13.5px}.issue p{margin:3px 0 0;color:var(--muted);font-size:12.5px;line-height:1.6}
-.task-title{font-weight:700}.task-sub{font-size:12px;color:var(--muted);margin-top:3px}
-.notice{background:var(--accent-soft);border:1px solid #dde0fb;color:#3730a3;padding:14px 16px;border-radius:14px;font-size:13.5px;line-height:1.65;margin-bottom:18px}
-.note{padding:14px 16px;border-radius:14px;background:#f7f8fb;color:var(--ink2);font-size:13px;line-height:1.65;margin-top:14px}
-.pill{display:inline-block;padding:5px 11px;border-radius:999px;background:var(--accent-soft);color:var(--accent-dark);font-size:11.5px;font-weight:800}
-details.fold{padding:20px 24px}
-details.fold>summary{cursor:pointer;font-weight:800;font-size:15px;padding:2px 0;list-style:none;display:flex;justify-content:space-between;align-items:center}
-details.fold>summary::-webkit-details-marker{display:none}
-details.fold>summary:after{content:"펼치기 ▾";font-size:12px;color:var(--accent);font-weight:700}
-details.fold[open]>summary:after{content:"접기 ▴"}
-details.guide>summary{cursor:pointer;font-weight:800;font-size:15px;list-style:none}
-details.guide>summary::-webkit-details-marker{display:none}
-
-/* ===== 주간 계획/결과 ===== */
-.pr-cols{grid-template-columns:1fr 1fr;align-items:start}
-.pr-entry{border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-bottom:12px;background:#fcfcfd;transition:border-color .15s,box-shadow .15s}
-.pr-entry:hover{border-color:#d8dcf5;box-shadow:var(--shadow)}
+/* 주간 계획/결과 */
+.pr-cols{grid-template-columns:1fr 1fr}
+@media(max-width:900px){.pr-cols{grid-template-columns:1fr}}
+.pr-entry{border:1px solid var(--line);border-radius:11px;padding:13px 14px;margin-bottom:11px;background:#fbfcfe}
 .pr-entry-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.pr-entry-head b{font-size:15px;letter-spacing:-.02em}
+.pr-entry-head b{font-size:13px}
 .pr-actions{margin-left:auto;display:flex;gap:6px}
-.pr-body{white-space:pre-wrap;font-size:14px;line-height:1.7;margin-top:9px;color:var(--ink2)}
-.pr-table th,.pr-table td{border:1px solid var(--line);padding:8px 10px;font-size:13px}
-.pr-table th{background:#f4f5fa;color:var(--ink2)}
-.pr-table-edit input{width:100%;border:0;background:transparent;outline:none;font-size:13px;min-width:70px;min-height:32px}
-.pr-images{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.pr-images img{max-width:220px;max-height:160px;border-radius:12px;border:1px solid var(--line);object-fit:cover}
+.pr-body{white-space:pre-wrap;font-size:12.5px;line-height:1.65;margin-top:8px;color:#33405a}
+.pr-table th,.pr-table td{border:1px solid var(--line);padding:7px 9px;font-size:12px}
+.pr-table th{background:#f2f5fb;color:#43516b}
+.pr-table-edit input{width:100%;border:0;background:transparent;outline:none;font-size:12px;min-width:70px}
+.pr-images{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+.pr-images img{max-width:220px;max-height:160px;border-radius:9px;border:1px solid var(--line);object-fit:cover}
 .pr-thumb{display:flex;flex-direction:column;gap:5px;align-items:flex-start}
-.ach-btns{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px;align-items:center}
-.ach-btn{padding:9px 16px;min-height:40px;border-radius:999px;font-size:13px;font-weight:800;background:#f1f2f6;color:var(--muted);border:1px solid transparent;transition:all .13s}
-.ach-btn:hover{background:#e7e9f2;color:var(--ink)}
-.ach-btn.on-done{background:var(--green-soft);color:#087a50;border-color:#a7e3c8}
-.ach-btn.on-partial{background:var(--amber-soft);color:#9a5b06;border-color:#f3ddba}
-.ach-btn.on-missed{background:var(--red-soft);color:#c22436;border-color:#f6c3ca}
-.rate-banner{background:linear-gradient(140deg,#171c33,#3730a3);color:#fff;border-radius:var(--radius);padding:22px 24px;margin-bottom:18px;box-shadow:0 14px 36px rgba(38,32,110,.28)}
-.rate-banner .rate-big{font-size:34px;font-weight:800;letter-spacing:-.035em;line-height:1.15}
-.rate-banner .rate-sub{color:#c7c9f5;font-size:13.5px;font-weight:600;margin-top:4px}
-.rate-banner .rate-bar{background:rgba(255,255,255,.2);margin-top:14px}
-.rate-banner .rate-bar i{background:linear-gradient(90deg,#34d399,#6ee7b7)}
+.modal{max-height:92vh;overflow:auto}
 
-/* ===== 역량 ===== */
-.skill-layout{display:grid;grid-template-columns:minmax(300px,1.05fr) minmax(300px,.95fr);gap:18px;align-items:start}
-.radar-wrap{display:flex;justify-content:center;align-items:center;min-height:340px}
-.radar-svg{width:min(100%,440px);height:auto;overflow:visible}
-.radar-label{font-size:11.5px;fill:var(--muted);font-weight:600}
-.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--ink2);margin-top:10px}
-.legend span{display:flex;align-items:center;gap:6px}
-.legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
-.score-cards{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:14px}
-.score-box{background:#f7f8fb;border:1px solid var(--line2);padding:14px 16px;border-radius:14px}
-.score-box small{display:block;color:var(--muted);font-size:12px;font-weight:600}
-.score-box b{font-size:24px;display:block;margin-top:5px;letter-spacing:-.03em}
-.eval-form{display:grid;gap:14px}
-.eval-row{display:grid;grid-template-columns:120px 1fr 26px;gap:12px;align-items:center}
-.eval-row label{font-size:13px;font-weight:700}
-.eval-row input{width:100%;accent-color:var(--accent);height:36px}
-.skill-table input[type=range]{width:100%;accent-color:var(--accent)}
-.skill-table .score-num{font-weight:800;color:var(--accent-dark)}
-.heat{font-weight:800;text-align:center;border-radius:8px;padding:7px 5px;display:inline-block;min-width:36px}
-.gap-positive{color:#b45309;font-weight:800}.gap-negative{color:#087a50;font-weight:800}
-
-/* ===== 시각화 (막대/매트릭스) ===== */
-.viz-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--ink2);margin:2px 0 14px}
-.viz-legend span{display:flex;align-items:center;gap:6px}
-.viz-legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
-.stack-bar{display:flex;height:14px;border-radius:99px;overflow:hidden;background:#eef0f5;margin-top:10px}
+/* 진행 상황 시각화: 막대 그래프 + 요일별 작성 현황 매트릭스 */
+.viz-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:#59667d;margin:2px 0 12px}
+.viz-legend span{display:flex;align-items:center;gap:6px}.viz-legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
+.stack-bar{display:flex;height:14px;border-radius:8px;overflow:hidden;background:#edf0f5;margin-top:10px}
 .stack-bar i{display:block;height:100%}
-.group-chart{display:grid;gap:18px}
+.group-chart{display:grid;gap:16px}
 .group-row{display:grid;grid-template-columns:96px 1fr;gap:12px;align-items:start}
-.group-name{font-weight:700;font-size:13px;padding-top:2px}
-.group-bars{display:grid;gap:5px}
-.gbar{display:grid;grid-template-columns:36px 1fr 46px;align-items:center;gap:9px;font-size:12px;color:var(--muted)}
-.gbar .track{height:12px;background:#f0f2f7;border-radius:99px;overflow:hidden}
-.gbar .fill{display:block;height:100%;border-radius:99px}
-.gbar b{color:var(--ink);font-size:12px}
+.group-name{font-weight:700;font-size:12px;padding-top:2px}
+.group-bars{display:grid;gap:4px}
+.gbar{display:grid;grid-template-columns:34px 1fr 44px;align-items:center;gap:8px;font-size:11px;color:#59667d}
+.gbar .track{height:12px;background:#f0f2f7;border-radius:6px;overflow:hidden}
+.gbar .fill{display:block;height:100%;border-radius:6px;min-width:0}
+.gbar b{color:var(--ink);font-size:11px}
 .matrix-wrap{overflow:auto}
 .matrix{width:100%;border-collapse:separate;border-spacing:4px;min-width:640px}
-.matrix th{text-align:center;border:0;padding:4px 2px;font-size:12px}
-.matrix th.today-col{color:var(--accent-dark)}
+.matrix th{text-align:center;border:0;padding:4px 2px;font-size:11px}
+.matrix th.today-col{color:var(--blue)}
 .matrix td{border:0;padding:0;text-align:center}
-.matrix td.name-cell{text-align:left;font-weight:700;font-size:13px;white-space:nowrap;padding-right:8px}
-.matrix td.sum-cell{font-size:13px;white-space:nowrap;padding-left:8px}
-.matrix .cell{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:46px;border-radius:11px;font-size:15px;font-weight:800;line-height:1.15;padding:4px 2px}
-.matrix .cell small{font-size:9.5px;font-weight:700;opacity:.85}
-.cell-written{background:var(--green-soft);color:#087a50}
-.cell-missed{background:var(--red-soft);color:#c22436}
-.cell-today{background:var(--amber-soft);color:#9a5b06;box-shadow:inset 0 0 0 2px var(--amber)}
-.cell-today-done{background:var(--green-soft);color:#087a50;box-shadow:inset 0 0 0 2px var(--green)}
-.cell-future{background:#f1f2f6;color:var(--faint)}
-.matrix .sum-bar{height:7px;background:#eef0f5;border-radius:99px;overflow:hidden;margin-top:5px;min-width:74px}
-.matrix .sum-bar i{display:block;height:100%;background:var(--green);border-radius:99px}
+.matrix td.name-cell{text-align:left;font-weight:700;font-size:12px;white-space:nowrap;padding-right:8px}
+.matrix td.sum-cell{font-size:12px;white-space:nowrap;padding-left:8px}
+.matrix .cell{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:44px;border-radius:9px;font-size:15px;font-weight:800;line-height:1.15;padding:4px 2px}
+.matrix .cell small{font-size:9px;font-weight:700;opacity:.85}
+.cell-written{background:#e2f5ed;color:#12805a}
+.cell-missed{background:#ffe3e7;color:#c23347}
+.cell-today{background:#fff4df;color:#a56a12;box-shadow:inset 0 0 0 2px var(--amber)}
+.cell-today-done{background:#e2f5ed;color:#12805a;box-shadow:inset 0 0 0 2px var(--green)}
+.cell-future{background:#f1f3f7;color:#a3adbd}
+.matrix .sum-bar{height:7px;background:#edf0f5;border-radius:6px;overflow:hidden;margin-top:5px;min-width:74px}
+.matrix .sum-bar i{display:block;height:100%;background:var(--green);border-radius:6px}
 
-/* ===== 로그인 / 모달 ===== */
-.login-back{position:fixed;inset:0;z-index:50;padding:18px;display:flex;align-items:center;justify-content:center;
- background:radial-gradient(900px 520px at 18% -10%,#5b54e8 0%,transparent 55%),radial-gradient(800px 500px at 105% 110%,#2a2560 0%,transparent 55%),#141830}
-.login-card{background:#fff;border-radius:24px;padding:38px 36px;width:min(410px,100%);box-shadow:var(--shadow-lg)}
-.login-card .brand{margin-bottom:22px}
-.login-card h1{margin:0 0 6px;font-size:25px;font-weight:800;letter-spacing:-.035em}
-.login-card .sub{margin:0 0 8px}
-.login-card label{display:block;font-size:12.5px;font-weight:700;color:var(--ink2);margin:16px 0 7px}
+.nav-more summary{list-style:none;cursor:pointer;color:#8797b5;font-size:10px;letter-spacing:1.2px;padding:15px 12px 8px;font-weight:700}
+.nav-more summary::-webkit-details-marker{display:none}
+.ach-btns{display:flex;gap:5px;flex-wrap:wrap;margin-top:9px}
+.ach-btn{padding:5px 10px;border-radius:16px;font-size:11px;font-weight:800;background:#f1f3f7;color:#6f7b91;border:1px solid var(--line)}
+.ach-btn.on-done{background:#e2f5ed;color:#12805a;border-color:#9fd8bf}
+.ach-btn.on-partial{background:#fff4df;color:#a56a12;border-color:#ecd29a}
+.ach-btn.on-missed{background:#ffe3e7;color:#c23347;border-color:#f3b3bc}
+.rate-bar{height:12px;background:#edf0f5;border-radius:8px;overflow:hidden}
+.rate-bar i{display:block;height:100%;background:var(--green);border-radius:8px}
+.core-grid{display:grid;grid-template-columns:1.55fr 1fr;gap:16px;margin-bottom:16px}
+@media(max-width:1050px){.core-grid{grid-template-columns:1fr}}
+details.fold>summary{cursor:pointer;font-weight:800;font-size:14px;padding:4px 0}
+.quick-plan{display:flex;gap:8px;margin-bottom:12px}.quick-plan input{flex:1;min-width:0}
+.login-back{position:fixed;inset:0;background:linear-gradient(135deg,#17233d,#24365e);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.login-card{background:#fff;border-radius:16px;padding:32px;width:min(400px,100%);box-shadow:0 25px 80px #0006}
+.login-card h1{margin:0 0 4px;font-size:24px}.login-card .sub{margin-bottom:20px}
+.login-card label{display:block;font-size:12px;font-weight:700;color:#657189;margin:14px 0 6px}
 .login-card select,.login-card input{width:100%}
-.login-card .btn{width:100%;margin-top:22px;min-height:50px;font-size:15px;border-radius:14px}
-.login-err{color:var(--red);font-size:13px;margin-top:12px;min-height:18px;font-weight:600}
-.login-demo-badge{background:var(--amber-soft);border:1px solid #f3ddba;color:#9a5b06;border-radius:14px;padding:12px 14px;font-size:13px;font-weight:700;line-height:1.6;margin-top:14px}
-.modal-back{position:fixed;inset:0;background:rgba(16,20,38,.52);backdrop-filter:blur(3px);display:none;align-items:center;justify-content:center;padding:16px;z-index:60}
-.modal-back.show{display:flex}
-.modal{background:#fff;width:min(580px,100%);max-height:92vh;overflow:auto;border-radius:22px;padding:28px;box-shadow:var(--shadow-lg)}
-.modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
-.modal-head h2{margin:0;font-size:19px;font-weight:800;letter-spacing:-.025em}
-.close{background:#f1f2f6;border-radius:10px;padding:9px 14px;color:var(--ink2);font-weight:700;min-height:40px}
-.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:22px}
-
-/* ===== 반응형 ===== */
-@media(max-width:1020px){
- .core-grid,.two-col,.skill-layout{grid-template-columns:1fr}
- .kpis{grid-template-columns:repeat(3,1fr)}
- .main-nav{order:3;width:100%;margin:0;overflow-x:auto;justify-content:flex-start;scrollbar-width:none}
- .main-nav::-webkit-scrollbar{display:none}
- .more-menu{right:auto;left:0}
-}
-@media(max-width:720px){
- .topbar-inner{padding:10px 14px;gap:10px}
- .brand small{display:none}
- .content{padding:24px 14px 56px}
- .page-head h1{font-size:24px}
- .card{padding:19px}
- .hero-card{padding:22px}
- .hero-rate{font-size:50px}
- .hero-label{text-align:left}
- .pr-cols{grid-template-columns:1fr}
- .kpis{grid-template-columns:repeat(2,1fr);gap:10px}
- .form-grid{grid-template-columns:1fr}.form-item.full{grid-column:auto}
- .user-chip{display:none}
- .top-actions .btn.light{display:none}
- .demo-badge{font-size:10.5px;padding:5px 9px}
- .role-select{max-width:128px}
- .eval-row{grid-template-columns:96px 1fr 24px}
- .login-card{padding:30px 24px}
- .modal{padding:22px}
- td{padding:12px 8px}
-}
-@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+.login-card .btn{width:100%;margin-top:20px;padding:12px}
+.login-err{color:var(--red);font-size:12px;margin-top:10px;min-height:16px}
+.user-chip{font-weight:700;font-size:13px;color:#34405a}
+.demo-badge{background:#fff4df;color:#a56a12;border:1px solid #ecd29a;border-radius:16px;padding:5px 11px;font-size:11px;font-weight:800;white-space:nowrap}
+.login-demo-badge{background:#fff4df;border:1px solid #ecd29a;color:#a56a12;border-radius:9px;padding:10px 12px;font-size:12px;font-weight:700;line-height:1.6;margin-bottom:6px}
+@media(max-width:700px){.demo-badge{font-size:10px;padding:4px 8px}}
+@media(max-width:700px){.user-chip{display:none}}
 </style>
 </head>
 <body>
-<header class="topbar"><div class="topbar-inner">
-<div class="brand"><span class="brand-mark">검</span><span>검사운영 파트<small>검사기술팀 · 업무관리</small></span></div>
-<nav class="main-nav" aria-label="주 메뉴">
-  <button class="nav-btn active" data-page="dashboard">대시보드</button>
-  <button class="nav-btn" data-page="planresult">주간 계획/결과</button>
-  <button class="nav-btn" data-page="competency">기술역량</button>
+<div class="app">
+<aside class="sidebar">
+  <div class="brand">검사운영 <span>파트</span></div><div class="tagline">검사기술팀 · TEAM WORK & PERFORMANCE</div>
+  <div class="nav-label">핵심</div>
+  <button class="nav-btn active" data-page="dashboard"><span class="nav-icon">▦</span><span class="nav-text">대시보드</span></button>
+  <button class="nav-btn" data-page="planresult"><span class="nav-icon">▥</span><span class="nav-text">주간 계획/결과</span></button>
+  <button class="nav-btn" data-page="competency"><span class="nav-icon">⬡</span><span class="nav-text">기술역량 관리</span></button>
   <details class="nav-more"><summary>더보기 ▾</summary>
-  <div class="more-menu">
-  <button class="nav-btn" data-page="mywork" onclick="this.closest('details').removeAttribute('open')">내 업무 · 일일 실적(선택)</button>
-  <button class="nav-btn" data-page="team" onclick="this.closest('details').removeAttribute('open')">팀 업무</button>
-  <button class="nav-btn" data-page="performance" onclick="this.closest('details').removeAttribute('open')">성과 분석</button>
-  <button class="nav-btn" data-page="weekly" onclick="this.closest('details').removeAttribute('open')">주간 보고</button>
-  <button class="nav-btn" data-page="settings" onclick="this.closest('details').removeAttribute('open')">설정</button>
-  </div>
+  <button class="nav-btn" data-page="mywork"><span class="nav-icon">✓</span><span class="nav-text">내 업무 · 일일 실적(선택)</span></button>
+  <button class="nav-btn" data-page="team"><span class="nav-icon">♧</span><span class="nav-text">팀 업무</span></button>
+  <button class="nav-btn" data-page="performance"><span class="nav-icon">▥</span><span class="nav-text">성과 분석</span></button>
+  <button class="nav-btn" data-page="weekly"><span class="nav-icon">▤</span><span class="nav-text">주간 보고</span></button>
+  <button class="nav-btn" data-page="settings"><span class="nav-icon">⚙</span><span class="nav-text">설정</span></button>
   </details>
-</nav>
-<div class="top-actions">
+  <div class="sidebar-bottom">검사기술팀 검사운영 파트<br>업무는 간단하게, 성과는 데이터로.</div>
+</aside>
+<main class="main">
+<header class="topbar"><div class="crumb" id="crumb">Dashboard</div><div class="top-actions">
 <span class="demo-badge hidden" id="demoBadge">테스트 모드 · 이 브라우저에만 저장</span><select class="role-select hidden" id="demoSwitch" onchange="switchDemoUser(this.value)" title="테스트 사용자 전환"></select><span class="user-chip" id="userChip"></span><button class="btn light small" onclick="exportMine()">내 데이터 가져가기</button><button class="btn secondary small" onclick="logout()">로그아웃</button><div class="avatar" id="topAvatar">PL</div>
-</div>
-<span class="visually-hidden" id="crumb">Dashboard</span>
 </div></header>
-<main>
 <div class="content" id="appContent"></div>
 </main>
+</div>
 
 <div class="login-back" id="loginBack"><div class="login-card">
-<div class="brand"><span class="brand-mark">검</span><span>검사운영 파트<small>검사기술팀 · 업무관리</small></span></div>
-<h1>안녕하세요 👋</h1>
+<h1>검사운영 <span style="color:#3867e8">파트</span></h1>
 <div class="sub" id="loginSub">검사기술팀 검사운영 파트 업무관리 · 본인 계정으로 로그인하세요</div>
 <div class="login-demo-badge hidden" id="loginDemoBadge">테스트 모드입니다. 서버 없이 이 브라우저에만 저장돼요. 실제 회사 데이터와 연결되지 않습니다.</div>
 <label>이름</label><select id="loginName"></select>
@@ -538,20 +336,17 @@ async function loadPlanSummary(){
  }catch(e){if($('planCoreBody'))$('planCoreBody').innerHTML='<div class="empty">계획 달성 현황을 불러오지 못했습니다.</div>'}
 }
 function planCoreHtml(r){
- let chip=pl=>`<span class="plan-chip ${pl.achievement||''}"><i></i>${esc(pl.title)}</span>`;
- let rows=r.members.map(m=>`<div class="hero-member">
-  <div class="hero-member-head">
-   <span class="person"><span class="mini-avatar">${avatarName(m.name)}</span>${esc(m.name)}</span>
-   <span class="hero-stats">${m.total?`<b>${esc(m.label)}</b> · <b>${m.ratePct}%</b>${m.partial?' · 부분 '+m.partial:''}${m.missed?' · <span class="bad">미달성 '+m.missed+'</span>':''}${m.unchecked?' · 미체크 '+m.unchecked:''}`:'이번 주 계획 없음'}</span>
+ let rows=r.members.map(m=>`<div style="margin:12px 0">
+  <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px">
+   <span class="person"><span class="mini-avatar">${avatarName(m.name)}</span><b>${esc(m.name)}</b></span>
+   <span>${m.total?`<b>${esc(m.label)}</b> · 달성률 <b style="color:var(--green)">${m.ratePct}%</b>${m.partial?' · 부분 '+m.partial+'건':''}${m.missed?' · <span style="color:var(--red)">미달성 '+m.missed+'건</span>':''}${m.unchecked?' · 미체크 '+m.unchecked+'건':''}`:'<span class="muted">이번 주 계획 없음</span>'}</span>
   </div>
-  <div class="hero-bar"><i style="width:${m.ratePct}%"></i></div>
-  ${m.plans.length?`<div class="hero-plans">${m.plans.map(chip).join('')}</div>`:''}
+  <div class="rate-bar" style="margin-top:6px"><i style="width:${m.ratePct}%"></i></div>
+  ${m.plans.length?`<div class="small-note" style="margin-top:5px">${m.plans.map(pl=>esc(pl.title)+' '+(pl.achievement==='done'?'✅':pl.achievement==='partial'?'🟡':pl.achievement==='missed'?'🔴':'⬜')).join(' · ')}</div>`:''}
  </div>`).join('');
- return `<div class="hero-top"><div class="hero-rate">${r.totals.ratePct}<small>%</small></div>
- <div class="hero-label">파트 전체<br><b>${esc(r.totals.label)}</b></div></div>
- <div class="hero-guide">월요일에 계획만 적고, 금요일 전에 달성 체크만 하면 됩니다. 일일 실적은 선택이에요.</div>
- ${rows}
- <button class="btn" onclick="setPage('planresult')">주간 계획 작성 / 달성 체크 →</button>`;
+ return `<div class="notice" style="margin-bottom:6px">월요일에 계획만 적고, 금요일 전에 달성 체크만 하면 됩니다. 일일 실적은 선택입니다.</div>
+ <div class="small-note">파트 전체: <b>${esc(r.totals.label)}</b> · 달성률 <b style="color:var(--green)">${r.totals.ratePct}%</b></div>${rows}
+ <button class="btn" style="margin-top:10px" onclick="setPage('planresult')">주간 계획 작성 / 달성 체크</button>`;
 }
 function competencyCoreHtml(){
  let names=isPL()?competencyPeople:[competencyPerson()];
@@ -559,30 +354,29 @@ function competencyCoreHtml(){
   let comp=compositeScores(n),m=scoreSummary(comp);
   let self=scoreSummary(scoresFor(data.competency.self[n]));
   let votes=myPeerVotes(n).length;
-  return `<div class="comp-row">
-   <div class="comp-head"><b>${esc(n)}</b><span class="comp-score">${fmt(m)} <small>/ 5.00</small></span></div>
-   <div class="comp-bar"><i style="width:${Math.round(m/5*100)}%"></i></div>
-   <div class="comp-sub">자기평가 ${fmt(self)} · 동료평가 ${votes}명${votes>=3?'':' (3명부터 공개)'}${data.profiles[n]?.official?.ax?' · '+esc(data.profiles[n].official.ax):''}</div>
-  </div>`;
+  return `<div class="bar-row" style="grid-template-columns:96px 1fr 92px"><span><b>${esc(n)}</b></span>
+   <div class="progress" style="height:10px"><i style="width:${Math.round(m/5*100)}%"></i></div>
+   <b>종합 ${fmt(m)} / 5</b></div>
+   <div class="small-note" style="margin:-8px 0 8px 106px">자기평가 ${fmt(self)} · 동료평가 ${votes}명${votes>=3?'':' (3명 이상부터 공개)'}${data.profiles[n]?.official?.ax?' · '+esc(data.profiles[n].official.ax):''}</div>`;
  }).join('');
- return rows+`<button class="btn secondary" style="margin-top:16px" onclick="setPage('competency')">기술역량 자세히 보기</button>`;
+ return rows+`<button class="btn secondary" style="margin-top:8px" onclick="setPage('competency')">기술역량 자세히 보기</button>`;
 }
 function dashboard(){let tasks=visibleTasks(),done=tasks.filter(t=>t.status==='완료').length,progress=tasks.filter(t=>t.status==='진행').length,late=tasks.filter(t=>t.status!=='완료'&&t.due<todayISO()).length,ach=visibleAchs().length;
 let memberRows=(isPL()?data.members:[currentUser]).map(n=>{let ts=tasks.filter(t=>t.owner===n),d=ts.filter(t=>t.status==='완료').length,p=ts.length?Math.round(d/ts.length*100):0;return `<tr><td><div class="person"><span class="mini-avatar">${avatarName(n)}</span>${esc(n)}</div></td><td>${ts.length}</td><td>${d}</td><td>${ts.filter(t=>t.status==='진행').length}</td><td>${ts.filter(t=>t.status!=='완료'&&t.due<todayISO()).length}</td><td><div style="display:flex;align-items:center;gap:8px"><div class="progress" style="width:75px"><i style="width:${p}%"></i></div><b>${p}%</b></div></td></tr>`}).join('');
 setTimeout(loadPlanSummary,0);
-return pageHead('OVERVIEW','이번 주 한눈에','계획 달성과 개인 역량, 두 가지만 봅니다.',`<button class="btn" onclick="setPage('planresult')">＋ 주간 계획 작성</button>`)+
+return pageHead('OVERVIEW','팀 업무 대시보드','이번 주 계획 달성과 개인 역량, 두 가지만 봅니다.',`<button class="btn" onclick="setPage('planresult')">＋ 주간 계획 작성</button>`)+
 `<div class="core-grid">
- <div class="card hero-card"><h3 class="section-title">이번 주 계획 달성 <span class="section-meta">${weekMondayISO(0)}(월) ~ ${addDaysISOClient(weekMondayISO(0),6)}(일)</span></h3>
+ <div class="card"><h3 class="section-title">이번 주 계획 달성 현황 <span class="section-meta">${weekMondayISO(0)}(월) ~ ${addDaysISOClient(weekMondayISO(0),6)}(일)</span></h3>
  <div id="planCoreBody">${planSummaryCache&&planSummaryCache.start===weekMondayISO(0)?planCoreHtml(planSummaryCache):'<div class="empty">불러오는 중…</div>'}</div></div>
- <div class="card"><h3 class="section-title">개인 역량 <span class="section-meta">종합 · 자기 50% + 동료 50%</span></h3>${competencyCoreHtml()}</div>
+ <div class="card"><h3 class="section-title">개인 역량 요약 <span class="section-meta">종합 점수 (자기 50% · 동료 50%)</span></h3>${competencyCoreHtml()}</div>
 </div>
-<details class="fold card" style="margin-bottom:16px"><summary>업무 진척 · 이슈 · 최근 업무 (선택)</summary>
+<details class="fold card" style="margin-bottom:16px"><summary>기존 진척 현황 · 일일 실적 작성 현황 (선택)</summary>
 <div style="margin-top:14px"><div class="grid kpis">${kpi('전체 업무',tasks.length+'건','등록된 업무 기준')}${kpi('완료 업무',done+'건',`<strong>${tasks.length?Math.round(done/tasks.length*100):0}%</strong> 완료 비율`)}${kpi('진행 중',progress+'건','현재 수행 중')}${kpi('지연 업무',late+'건',late?'<span style="color:var(--red)">확인 필요</span>':'지연 없음')}${kpi('누적 주요 성과',ach+'건','성과 등록 기준')}</div>
-${memberProgressPanel()}
-<div class="grid two-col" style="margin-top:18px"><div class="card"><h3 class="section-title">파트원별 업무 현황 <span class="section-meta">현재 등록 업무 기준</span></h3><div class="table-wrap"><table><thead><tr><th>파트원</th><th>계획</th><th>완료</th><th>진행</th><th>지연</th><th>완료율</th></tr></thead><tbody>${memberRows}</tbody></table></div></div>
+${memberProgressPanel()}</div></details>
+<div class="grid two-col"><div class="card"><h3 class="section-title">파트원별 업무 현황 <span class="section-meta">현재 등록 업무 기준</span></h3><div class="table-wrap"><table><thead><tr><th>파트원</th><th>계획</th><th>완료</th><th>진행</th><th>지연</th><th>완료율</th></tr></thead><tbody>${memberRows}</tbody></table></div></div>
 <div class="card"><h3 class="section-title">주요 이슈 및 확인 사항</h3>${late?tasks.filter(t=>t.status!=='완료'&&t.due<todayISO()).map(t=>`<div class="issue"><i class="dot" style="background:var(--red)"></i><div><strong>${esc(t.title)}</strong><p>${esc(t.owner)} · 목표일 ${esc(t.due)} 지남</p></div></div>`).join(''):'<div class="issue"><i class="dot" style="background:var(--green)"></i><div><strong>현재 등록된 지연 업무가 없습니다.</strong><p>매일 실적을 입력하면 현황이 자동 갱신됩니다.</p></div></div>'}
 <div class="issue"><i class="dot"></i><div><strong>PL 피드백 대기</strong><p>${data.feedbacks.filter(f=>f.reply&&(isPL()||f.owner===currentUser)).length}건의 피드백 기록 · 성과 및 지원 요청을 확인하세요.</p></div></div><div class="issue"><i class="dot" style="background:var(--blue)"></i><div><strong>주간 기록 관리</strong><p>파트원들이 주간 계획과 일일 실적을 빠짐없이 입력하도록 안내해 주세요.</p></div></div></div></div>
-<div class="card" style="margin-top:18px"><h3 class="section-title">최근 등록된 업무</h3><div class="table-wrap"><table><thead><tr><th>업무</th><th>담당자</th><th>목표일</th><th>상태</th><th>실적</th><th>관리</th></tr></thead><tbody>${taskRows(tasks.slice().sort((a,b)=>b.created.localeCompare(a.created)).slice(0,6),true)}</tbody></table></div></div></div></details>`}
+<div class="card" style="margin-top:16px"><h3 class="section-title">최근 등록된 업무</h3><div class="table-wrap"><table><thead><tr><th>업무</th><th>담당자</th><th>목표일</th><th>상태</th><th>실적</th><th>관리</th></tr></thead><tbody>${taskRows(tasks.slice().sort((a,b)=>b.created.localeCompare(a.created)).slice(0,6),true)}</tbody></table></div></div>`}
 function mywork(){let mine=data.tasks.filter(t=>isPL()?true:t.owner===currentUser),logs=data.logs.filter(l=>isPL()?true:l.owner===currentUser).sort((a,b)=>b.date.localeCompare(a.date));return pageHead('MY WORK','나의 업무','일일 실적은 선택입니다. 핵심은 주간 계획과 달성 체크예요.',`<button class="btn" onclick="openTask()">＋ 주간 업무계획</button>`)+
 `<div class="notice">💡 일일 실적은 <b>선택 입력</b>입니다. 안 써도 주간 계획 달성 체크만으로 운영됩니다. 남기고 싶은 날만 간단히 기록하세요.</div>
 <div class="grid two-col"><div class="card"><h3 class="section-title">주간 업무계획 <span class="section-meta">${isPL()?'전체 업무':'내 담당 업무'}</span></h3><div class="table-wrap"><table><thead><tr><th>업무명 / 유형</th><th>목표 완료일</th><th>상태</th><th>실적</th><th></th></tr></thead><tbody>${taskRows(mine)}</tbody></table></div></div>
@@ -605,7 +399,7 @@ function radarSvg(series){
  const pt=(i,v)=>[cx+Math.cos(ang(i))*R*(v/5),cy+Math.sin(ang(i))*R*(v/5)];
  let grid='';for(let level=1;level<=5;level++){let pts=skillNames.map((_,i)=>pt(i,level).join(',')).join(' ');grid+=`<polygon points="${pts}" fill="none" stroke="#e5eaf2" stroke-width="1"/>`}
  let axes=skillNames.map((_,i)=>{let q=pt(i,5),l=pt(i,5.55);return `<line x1="${cx}" y1="${cy}" x2="${q[0]}" y2="${q[1]}" stroke="#e5eaf2"/><text class="radar-label" x="${l[0]}" y="${l[1]}" text-anchor="middle" dominant-baseline="middle">${skillNames[i]}</text>`}).join('');
- let colors=['#4f46e5','#f59e0b','#0e9f6e'];
+ let colors=['#3867e8','#e28a25','#169b72'];
  let shapes=series.map((s,k)=>{let vals=s.values.map(v=>Math.max(0,Math.min(5,v||0)));if(!vals.some(v=>v>0))return '';let points=vals.map((v,i)=>pt(i,v).join(',')).join(' ');return `<polygon points="${points}" fill="${colors[k]}" fill-opacity=".12" stroke="${colors[k]}" stroke-width="2.6" stroke-linejoin="round"/>`}).join('');
  return `<svg class="radar-svg" viewBox="0 0 440 390" role="img" aria-label="자기평가와 동료평가 방사형 차트"><g>${grid}${axes}${shapes}</g></svg>`
 }
@@ -617,11 +411,11 @@ function competency(){
  let rows=skillNames.map((n,i)=>`<tr><td><b>${n}</b></td><td>${self[i]?self[i].toFixed(1):'—'}</td><td>${peerReady?peer[i].toFixed(1):'비공개'}</td><td><b>${comp[i]?comp[i].toFixed(2):'—'}</b></td></tr>`).join('');
  let diffRows=skillNames.map((n,i)=>{let d=self[i]&&peerReady?self[i]-peer[i]:null;return `<tr><td>${n}</td><td>${d===null?'—':(d>0?'+':'')+d.toFixed(1)}</td><td>${d===null?'평가 대기':Math.abs(d)>=1?'확인 필요':'유사'}</td></tr>`}).join('');
  return pageHead('PEOPLE DEVELOPMENT','기술역량 관리','6개 핵심 역량을 자기평가와 동료평가로 확인하고, AX Level·MAS는 별도 관리합니다.',`<button class="btn secondary" onclick="$('skillTarget').value='박 책임';render()">파트 역량 현황 보기</button> <button class="btn secondary" onclick="exportMine()">내 데이터 가져가기</button>`)+
- `<div class="card" style="margin-bottom:18px"><details class="guide"><summary>평가 기준 안내 <span class="small-note">— 자기 50% · 동료 50%, 동료평가는 3명 이상부터 공개</span></summary><div class="small-note" style="margin-top:12px">초기 기준값이 등록되어 있습니다. 파트원별 점수는 사용자 설명을 바탕으로 입력한 시작값이며, 평가 메뉴에서 자기평가와 동료평가를 수정·갱신할 수 있습니다. PL도 동료평가자 중 한 명으로 동일하게 반영하며 별도 가중치를 두지 않습니다. AX Level과 MAS는 회사 공식 인증 결과로 별도 관리하며 역량 점수에 합산하지 않습니다. 자기평가 50% · 동료평가 50%. 동료평가는 평가자 3명 이상일 때만 평균을 공개합니다. 각자 로그인해 입력하면 PL PC 서버에 바로 저장됩니다. 본인 데이터는 「내 데이터 가져가기」로 언제든 내려받을 수 있습니다. 초기 동료의견 A/B/C와 초기 PL 점수는 시작용 시드 데이터이며, 실제 동료평가가 들어오면 함께 반영됩니다.</div></details></div>
- <div class="card" style="margin-bottom:18px"><details class="guide"><summary>역량 정의 및 평가 가이드 <span class="small-note">(항목을 펼쳐 보고 동일한 기준으로 평가하세요)</span></summary><div class="table-wrap" style="margin-top:12px"><table><thead><tr><th style="width:145px">역량 항목</th><th>무엇을 평가하나요?</th><th>판단할 때 참고할 업무 사례</th></tr></thead><tbody>${skillGuides.map(g=>`<tr><td><b>${g.name}</b></td><td style="white-space:normal;min-width:260px;line-height:1.65">${g.desc}</td><td style="white-space:normal;min-width:230px;line-height:1.65">${g.examples}</td></tr>`).join('')}</tbody></table></div><h4 style="margin:18px 0 8px">공통 1~5점 등급 기준</h4><div class="table-wrap"><table><thead><tr><th style="width:120px">등급</th><th>판단 기준</th></tr></thead><tbody>${scoreGuide.map(x=>`<tr><td><b>${x[0]}</b></td><td style="white-space:normal;line-height:1.6">${x[1]}</td></tr>`).join('')}</tbody></table></div><div class="note">평가 팁: 최근 6~12개월 내 실제 수행 업무를 기준으로 판단하세요. 교육 이수나 자격증은 참고자료이며, 실제 문제 해결·독립 수행·성과·기술 확산 수준을 우선합니다. 경험하지 못한 항목은 낮은 점수를 주지 말고 평가 보류/미평가로 남기는 것이 좋습니다.</div></details></div>
+ `<div class="notice">초기 기준값이 등록되어 있습니다. 파트원별 점수는 사용자 설명을 바탕으로 입력한 시작값이며, 평가 메뉴에서 자기평가와 동료평가를 수정·갱신할 수 있습니다. PL도 동료평가자 중 한 명으로 동일하게 반영하며 별도 가중치를 두지 않습니다. AX Level과 MAS는 회사 공식 인증 결과로 별도 관리하며 역량 점수에 합산하지 않습니다. 자기평가 50% · 동료평가 50%. 동료평가는 평가자 3명 이상일 때만 평균을 공개합니다. 각자 로그인해 입력하면 PL PC 서버에 바로 저장됩니다. 본인 데이터는 「내 데이터 가져가기」로 언제든 내려받을 수 있습니다. 초기 동료의견 A/B/C와 초기 PL 점수는 시작용 시드 데이터이며, 실제 동료평가가 들어오면 함께 반영됩니다.</div>
+ <div class="card" style="margin-bottom:16px"><details open><summary style="cursor:pointer;font-weight:800;font-size:15px">역량 정의 및 평가 가이드 <span class="small-note">(항목을 펼쳐 보고 동일한 기준으로 평가하세요)</span></summary><div class="table-wrap" style="margin-top:12px"><table><thead><tr><th style="width:145px">역량 항목</th><th>무엇을 평가하나요?</th><th>판단할 때 참고할 업무 사례</th></tr></thead><tbody>${skillGuides.map(g=>`<tr><td><b>${g.name}</b></td><td style="white-space:normal;min-width:260px;line-height:1.65">${g.desc}</td><td style="white-space:normal;min-width:230px;line-height:1.65">${g.examples}</td></tr>`).join('')}</tbody></table></div><h4 style="margin:18px 0 8px">공통 1~5점 등급 기준</h4><div class="table-wrap"><table><thead><tr><th style="width:120px">등급</th><th>판단 기준</th></tr></thead><tbody>${scoreGuide.map(x=>`<tr><td><b>${x[0]}</b></td><td style="white-space:normal;line-height:1.6">${x[1]}</td></tr>`).join('')}</tbody></table></div><div class="note">평가 팁: 최근 6~12개월 내 실제 수행 업무를 기준으로 판단하세요. 교육 이수나 자격증은 참고자료이며, 실제 문제 해결·독립 수행·성과·기술 확산 수준을 우선합니다. 경험하지 못한 항목은 낮은 점수를 주지 말고 평가 보류/미평가로 남기는 것이 좋습니다.</div></details></div>
  <div class="toolbar"><label><b>분석 대상</b></label><select id="skillTarget" onchange="render()">${competencyPeople.map(n=>`<option ${n===target?'selected':''}>${esc(n)}</option>`).join('')}</select><span class="pill">평가자 ${peerCount}명</span>${votes.some(v=>v.seed)?`<span class="pill" style="background:#fff4df;color:#b57918">초기 시드 ${votes.filter(v=>v.seed).length}건 포함</span>`:``}<span class="small-note">※ 평가자 이름은 대상자 화면에 표시하지 않습니다.</span></div>
  <div class="card" style="margin-bottom:16px"><h3 class="section-title">초기 인력 정보 · ${esc(target)}</h3><div class="small-note" style="margin-bottom:10px">아래 내용은 사용자가 설명한 현재 파악 수준을 옮긴 초기 메모입니다. 정식 평가점수가 아니며, '확인 필요' 항목은 본인 확인 후 갱신하세요.</div><h4 style="margin:12px 0 8px">회사 공식 인증 · 객관 지표</h4><div class="table-wrap"><table><thead><tr><th>AX Level</th><th>MAS</th></tr></thead><tbody><tr><td><b>${esc(data.profiles[target]?.official?.ax||'확인 필요')}</b></td><td><b>${esc(data.profiles[target]?.official?.mas||'확인 필요')}</b></td></tr></tbody></table></div><div class="toolbar" style="margin-top:12px"><b>기타 자격 / 인증</b>${(data.profiles[target]?.certs||[]).length?(data.profiles[target].certs.map(c=>`<span class="pill">${esc(c)}</span>`).join('')):'<span class="small-note">등록된 항목 없음</span>'}</div><div class="table-wrap"><table><thead><tr><th>역량</th><th>현재 파악 내용</th></tr></thead><tbody>${skillNames.map(n=>`<tr><td><b>${n}</b></td><td>${esc(data.profiles[target]?.notes?.[n]||'확인 필요')}</td></tr>`).join('')}</tbody></table></div><div class="small-note" style="margin-top:9px">상태: ${esc(data.profiles[target]?.status||'초기 정보')}</div></div>
- <div class="skill-layout"><div class="card"><h3 class="section-title">${esc(target)} · 역량 오버랩</h3><div class="radar-wrap">${radarSvg([{label:'자기평가',values:self},{label:'동료평가',values:peerDisplay}])}</div><div class="legend"><span><i style="background:#4f46e5"></i>자기평가</span><span><i style="background:#f59e0b"></i>동료평가 (PL 포함)</span></div><div class="score-cards"><div class="score-box"><small>자기평가 평균</small><b>${fmt(totalSelf)}</b></div><div class="score-box"><small>동료평가 평균</small><b>${peerReady?fmt(totalPeer):'비공개'}</b></div></div><div class="score-box" style="margin-top:10px;background:var(--accent-soft)"><small>종합 역량 점수 · 가중 평균</small><b style="color:var(--accent-dark);font-size:29px">${fmt(totalComp)} <small style="display:inline;font-size:12px">/ 5.00</small></b></div></div>
+ <div class="skill-layout"><div class="card"><h3 class="section-title">${esc(target)} · 역량 오버랩</h3><div class="radar-wrap">${radarSvg([{label:'자기평가',values:self},{label:'동료평가',values:peerDisplay}])}</div><div class="legend"><span><i style="background:#3867e8"></i>자기평가</span><span><i style="background:#e28a25"></i>동료평가 (PL 포함)</span></div><div class="score-cards"><div class="score-box"><small>자기평가 평균</small><b>${fmt(totalSelf)}</b></div><div class="score-box"><small>동료평가 평균</small><b>${peerReady?fmt(totalPeer):'비공개'}</b></div></div><div class="score-box" style="margin-top:10px;background:#edf2ff"><small>종합 역량 점수 · 가중 평균</small><b style="color:#315bd1;font-size:29px">${fmt(totalComp)} <small style="display:inline;font-size:12px">/ 5.00</small></b></div></div>
  <div class="card"><h3 class="section-title">역량별 점수 비교</h3><div class="table-wrap"><table><thead><tr><th>역량</th><th>자기평가</th><th>동료평가</th><th>종합</th></tr></thead><tbody>${rows}</tbody></table></div><div class="note">종합점수는 자기평가 50%와 동료평가 50%를 반영합니다. 동료평가는 3명 이상일 때만 공개·반영하며, PL도 다른 구성원과 동일한 1명의 평가자로 계산합니다.</div></div></div>
  <div class="grid two-col" style="margin-top:16px"><div class="card"><h3 class="section-title">자기인식 vs 타인인식 차이</h3><div class="table-wrap"><table><thead><tr><th>역량</th><th>자기-동료 차이</th><th>상태</th></tr></thead><tbody>${diffRows}</tbody></table></div><div class="small-note">양수는 자기평가가 더 높고, 음수는 동료평가가 더 높다는 뜻입니다. 차이만으로 능력을 단정하지 않고 업무 사례와 함께 확인합니다.</div></div>
  <div class="card"><h3 class="section-title">평가 입력</h3><div class="toolbar"><span class="pill">현재 사용자: ${esc(currentUser==='PL'?'서(PL)':currentUser)}</span><span class="small-note">본인 평가와 동료 평가는 별도로 저장됩니다.</span></div>
@@ -772,8 +566,8 @@ function prHtml(r){
  let plans=r.entries.filter(e=>e.type==='plan'),results=r.entries.filter(e=>e.type==='result');
  let myPlans=plans.filter(e=>e.owner===competencyPerson());
  let st=prStatsClient(myPlans);
- let rateHead=myPlans.length?`<div class="rate-banner"><div class="rate-big">${st.rate}% 달성</div><div class="rate-sub">내 계획 ${myPlans.length}건 중 ${st.done}건 달성${st.partial?' · 부분 '+st.partial+'건':''}${st.missed?' · 미달성 '+st.missed+'건':''}${st.unchecked?' · 미체크 '+st.unchecked+'건':''}</div>
-  <div class="rate-bar"><i style="width:${st.rate}%"></i></div></div>`:'';
+ let rateHead=myPlans.length?`<div class="notice" style="margin-bottom:12px">내 계획 <b>${myPlans.length}건 중 ${st.done}건 달성</b> · 달성률 <b style="color:var(--green)">${st.rate}%</b>${st.partial?' · 부분 '+st.partial+'건':''}${st.missed?' · 미달성 '+st.missed+'건':''}${st.unchecked?' · 미체크 '+st.unchecked+'건':''}
+  <div class="rate-bar" style="margin-top:8px"><i style="width:${st.rate}%"></i></div></div>`:'';
  let col=(title,items,type,color)=>`<div class="card"><h3 class="section-title" style="color:${color}">${title} <span class="section-meta">${items.length}건</span></h3>
   ${type==='plan'?`<div class="quick-plan"><input class="field" id="quickPlanTitle" placeholder="계획 한 줄 입력 후 Enter (사진·표는 선택)" onkeydown="if(event.key==='Enter')quickAddPlan()"><button class="btn small" onclick="quickAddPlan()">추가</button></div>`:''}
   ${items.length?items.map(prEntryCard).join(''):'<div class="empty">아직 작성된 항목이 없습니다.</div>'}
