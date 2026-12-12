@@ -95,6 +95,9 @@ details.fold>summary{cursor:pointer;font-weight:800;font-size:14px;padding:4px 0
 .login-card .btn{width:100%;margin-top:20px;padding:12px}
 .login-err{color:var(--red);font-size:12px;margin-top:10px;min-height:16px}
 .user-chip{font-weight:700;font-size:13px;color:#34405a}
+.demo-badge{background:#fff4df;color:#a56a12;border:1px solid #ecd29a;border-radius:16px;padding:5px 11px;font-size:11px;font-weight:800;white-space:nowrap}
+.login-demo-badge{background:#fff4df;border:1px solid #ecd29a;color:#a56a12;border-radius:9px;padding:10px 12px;font-size:12px;font-weight:700;line-height:1.6;margin-bottom:6px}
+@media(max-width:700px){.demo-badge{font-size:10px;padding:4px 8px}}
 @media(max-width:700px){.user-chip{display:none}}
 </style>
 </head>
@@ -117,7 +120,7 @@ details.fold>summary{cursor:pointer;font-weight:800;font-size:14px;padding:4px 0
 </aside>
 <main class="main">
 <header class="topbar"><div class="crumb" id="crumb">Dashboard</div><div class="top-actions">
-<span class="user-chip" id="userChip"></span><button class="btn light small" onclick="exportMine()">내 데이터 가져가기</button><button class="btn secondary small" onclick="logout()">로그아웃</button><div class="avatar" id="topAvatar">PL</div>
+<span class="demo-badge hidden" id="demoBadge">테스트 모드 · 이 브라우저에만 저장</span><select class="role-select hidden" id="demoSwitch" onchange="switchDemoUser(this.value)" title="테스트 사용자 전환"></select><span class="user-chip" id="userChip"></span><button class="btn light small" onclick="exportMine()">내 데이터 가져가기</button><button class="btn secondary small" onclick="logout()">로그아웃</button><div class="avatar" id="topAvatar">PL</div>
 </div></header>
 <div class="content" id="appContent"></div>
 </main>
@@ -125,7 +128,8 @@ details.fold>summary{cursor:pointer;font-weight:800;font-size:14px;padding:4px 0
 
 <div class="login-back" id="loginBack"><div class="login-card">
 <h1>검사운영 <span style="color:#3867e8">파트</span></h1>
-<div class="sub">검사기술팀 검사운영 파트 업무관리 · 본인 계정으로 로그인하세요</div>
+<div class="sub" id="loginSub">검사기술팀 검사운영 파트 업무관리 · 본인 계정으로 로그인하세요</div>
+<div class="login-demo-badge hidden" id="loginDemoBadge">테스트 모드입니다. 서버 없이 이 브라우저에만 저장돼요. 실제 회사 데이터와 연결되지 않습니다.</div>
 <label>이름</label><select id="loginName"></select>
 <div id="loginPwWrap"><label>비밀번호</label><input type="password" id="loginPw" autocomplete="current-password" placeholder="비밀번호 입력"></div>
 <div id="loginSetWrap" class="hidden">
@@ -135,7 +139,8 @@ details.fold>summary{cursor:pointer;font-weight:800;font-size:14px;padding:4px 0
 </div>
 <button class="btn" id="loginBtn" onclick="doLogin()">로그인</button>
 <div class="login-err" id="loginErr"></div>
-<div class="small-note">데이터는 PL PC 서버에 저장됩니다. 필요할 때 「내 데이터 가져가기」로 본인 데이터를 내려받을 수 있습니다.</div>
+<div class="small-note" id="loginNote">데이터는 PL PC 서버에 저장됩니다. 필요할 때 「내 데이터 가져가기」로 본인 데이터를 내려받을 수 있습니다.</div>
+<button class="btn secondary hidden" id="demoResetBtn" style="margin-top:12px" onclick="resetDemoData()">테스트 데이터 초기화</button>
 </div></div>
 <div class="modal-back" id="modalBack"><div class="modal"><div class="modal-head"><h2 id="modalTitle">업무 등록</h2><button class="close" id="modalClose">닫기</button></div><div id="modalBody"></div><div class="modal-actions"><button class="btn secondary" id="modalCancel">취소</button><button class="btn" id="modalSave">저장하기</button></div></div></div>
 <script>
@@ -489,7 +494,7 @@ let prWeekOffset=0,prCache=null,prOwnerFilter='',prMonth='',prMonthlyCache=null,
 const PR_CATS=['업무','성과','이슈','기타'];
 function prMonday(){return weekMondayISO(prWeekOffset)}
 function movePrWeek(n){prWeekOffset+=n;prCache=null;render()}
-function prImgUrl(file){return '/uploads/'+file+'?token='+encodeURIComponent(authToken)}
+function prImgUrl(file){if(demoMode&&demoStore&&demoStore.images[file])return demoStore.images[file];return '/uploads/'+file+'?token='+encodeURIComponent(authToken)}
 function prTableHtml(table){
  if(!table||!table.length)return '';
  return `<div class="table-wrap" style="margin-top:8px"><table class="pr-table"><tbody>${table.map((row,i)=>`<tr>${row.map(c=>i===0?`<th>${esc(c)}</th>`:`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -738,25 +743,483 @@ function openFeedback(){if(!isPL()){alert('PL 계정에서만 피드백을 등�
 <div class="form-item"><label>피드백 유형</label><select id="pType"><option>성과 인정</option><option>개선 요청</option><option>기술 방향 제시</option><option>지원 필요</option><option>다음 단계 제안</option></select></div>
 <div class="form-item full"><label>피드백 내용 *</label><textarea id="pText" placeholder="구체적인 성과, 개선점 또는 지원 내용을 입력"></textarea></div></div>`,()=>{let text=$('pText').value.trim();if(!text){alert('피드백 내용을 입력해 주세요.');return false}data.feedbacks.push({id:uid(),owner:$('pOwner').value,type:$('pType').value,text,reply:true,date:todayISO(),updatedAt:new Date().toISOString()});save();render();return true})}
 
+/* ===== 테스트 모드 (서버 없이 브라우저 localStorage로 동작) =====
+   GitHub Pages처럼 /api 서버가 없는 곳에서 열면 자동으로 켜진다.
+   실제 PC 서버에서 열면 /api/status가 응답하므로 이 코드는 쓰이지 않는다. */
+/* DEMO-ADAPTER-START */
+const DEMO_KEY='smartwork_demo_v1';
+const DEMO_ADMIN='서(PL)';
+const demoPeople=[DEMO_ADMIN,...seedMembers];
+const DEMO_PR_CATS=['업무','성과','이슈','기타'];
+let demoMode=false,demoUser=null,demoStore=null;
+function demoClone(v){return JSON.parse(JSON.stringify(v))}
+function demoIsoOf(d){const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')}
+function demoMonday(dateStr){let d=dateStr?new Date(dateStr+'T00:00:00'):new Date();if(isNaN(d))d=new Date();const day=(d.getDay()+6)%7;d.setDate(d.getDate()-day);return demoIsoOf(d)}
+function demoAddDays(iso,n){const d=new Date(iso+'T00:00:00');d.setDate(d.getDate()+n);return demoIsoOf(d)}
+function demoInRange(iso,start,end){return !!iso&&iso>=start&&iso<=end}
+const demoAssessmentSeed={
+ '박 책임':{self:[4.5,4.7,4.5,4.1,4.0,4.2],peer:[4.4,4.6,4.4,4.0,3.9,4.1],pl:[4.6,4.8,4.6,4.2,4.1,4.3]},
+ '서(PL)':{self:[4.3,4.3,4.2,3.9,3.6,4.0],peer:[4.2,4.3,4.1,3.8,3.5,3.9],pl:[4.3,4.4,4.2,3.9,3.7,4.0]},
+ '이 책임':{self:[3.8,3.9,3.7,3.0,4.6,3.4],peer:[3.7,3.8,3.6,2.9,4.5,3.3],pl:[3.9,4.0,3.8,3.0,4.7,3.5]},
+ '이 선임':{self:[3.5,3.4,3.5,4.0,3.2,3.4],peer:[3.5,3.4,3.6,3.9,3.2,3.4],pl:[3.6,3.5,3.7,4.0,3.3,3.5]},
+ '정 선임':{self:[2.9,2.8,2.7,2.8,2.6,2.7],peer:[2.8,2.7,2.7,2.7,2.5,2.6],pl:[3.0,2.9,2.8,2.9,2.7,2.8]}
+};
+function demoSeedStore(){
+ const mon=demoMonday(),lastMon=demoAddDays(mon,-7),now=new Date().toISOString();
+ const pr=(id,owner,weekStart,type,title,achievement,body)=>({id,owner,weekStart,type,category:'업무',title,body:body||'',table:null,images:[],linkedTaskId:null,linkedPlanId:null,achievement:achievement||null,carriedFrom:null,createdAt:now,updatedAt:now});
+ const app={
+  members:seedMembers.slice(),
+  tasks:[
+   {id:'t1',owner:'박 책임',title:'AP4 DL Filtering 개선',category:'AI/DL 모델 개발',priority:'상',due:datePlus(3),goal:'Non-killer Filtering 조건 개선 및 검증',status:'진행',created:todayISO()},
+   {id:'t2',owner:'이 책임',title:'PI 돌출 검사 자동판정',category:'검사자동화',priority:'상',due:datePlus(5),goal:'자동판정 적용 범위 확대',status:'진행',created:todayISO()},
+   {id:'t3',owner:'이 선임',title:'ADJ Recipe 최적화',category:'Recipe 개선',priority:'중',due:datePlus(2),goal:'고정좌표 Recipe 조건 개선',status:'완료',created:todayISO()},
+   {id:'t4',owner:'정 선임',title:'검사 품질 이슈 분석',category:'운영 및 품질 대응',priority:'상',due:datePlus(1),goal:'반복 불량 원인 분석 및 대책',status:'진행',created:todayISO()},
+   {id:'t5',owner:'최 선임',title:'신규 알고리즘 성능 검증',category:'기술개발',priority:'중',due:datePlus(6),goal:'테스트 데이터 기반 성능 확인',status:'진행',created:todayISO()}
+  ],
+  logs:[
+   {id:'demolog1',taskId:'t1',owner:'박 책임',date:todayISO(),status:'진행',detail:'Filtering 조건 1차 검증 완료 (테스트 데이터)',issue:'',updatedAt:now},
+   {id:'demolog2',taskId:'t3',owner:'이 선임',date:todayISO(),status:'완료',detail:'Recipe 조건 개선 적용 (테스트 데이터)',issue:'',updatedAt:now}
+  ],
+  achievements:[],feedbacks:[],
+  planResults:[
+   pr('demoplan1',DEMO_ADMIN,mon,'plan','주간 계획 달성 체크 운영 시작','done'),
+   pr('demoplan2',DEMO_ADMIN,mon,'plan','검사 자동화 과제 현황 점검','partial'),
+   pr('demoplan3',DEMO_ADMIN,mon,'plan','파트원 역량 평가 입력 안내',null),
+   pr('demoresult1',DEMO_ADMIN,mon,'result','대시보드 단순화 반영',null,'주간 계획 달성률과 개인 역량 중심으로 정리했습니다. (테스트 데이터)'),
+   pr('demoplan4','박 책임',mon,'plan','AP4 DL Filtering 조건 검증','done'),
+   pr('demoplan5','박 책임',mon,'plan','검증 결과 공유 자료 작성',null),
+   pr('demoplan6','이 선임',mon,'plan','ADJ Recipe 최적화 적용','missed'),
+   pr('demoplan7',DEMO_ADMIN,lastMon,'plan','지난주 미달성 이월 테스트 항목','missed')
+  ],
+  profiles:demoClone(seedProfiles),
+  competency:{self:{},selfMeta:{},peer:[]}
+ };
+ Object.entries(demoAssessmentSeed).forEach(([person,v])=>{
+  app.competency.self[person]=v.self.slice();
+  ['초기 동료의견 A','초기 동료의견 B','초기 동료의견 C'].forEach((by,i)=>{
+   app.competency.peer.push({by,target:person,scores:v.peer.map((x,j)=>Number((x+([-.1,0,.1][i])).toFixed(1))),date:todayISO(),seed:true});
+  });
+  if(person!==DEMO_ADMIN)app.competency.peer.push({by:DEMO_ADMIN,target:person,scores:v.pl.slice(),date:todayISO(),seed:true});
+ });
+ const accounts={};demoPeople.forEach(n=>accounts[n]=true);
+ return {app,accounts,images:{}};
+}
+function demoLoadStore(){
+ if(demoStore)return demoStore;
+ try{
+  const raw=localStorage.getItem(DEMO_KEY);
+  if(raw){const parsed=JSON.parse(raw);if(parsed&&parsed.app&&Array.isArray(parsed.app.tasks)){demoStore=parsed;if(!Array.isArray(demoStore.app.planResults))demoStore.app.planResults=[];if(!demoStore.images)demoStore.images={};if(!demoStore.accounts)demoStore.accounts={};return demoStore}}
+ }catch(e){}
+ demoStore=demoSeedStore();demoSaveStore();return demoStore;
+}
+function demoSaveStore(){
+ try{localStorage.setItem(DEMO_KEY,JSON.stringify(demoStore));return true}
+ catch(e){return false}
+}
+function demoResponse(status,obj,downloadName){
+ const body=JSON.stringify(obj);
+ return {ok:status>=200&&status<300,status,
+  json:async()=>JSON.parse(body),
+  blob:async()=>new Blob([body],{type:'application/json'}),
+  headers:{get:h=>String(h).toLowerCase()==='content-disposition'&&downloadName?'attachment; filename="'+downloadName+'"':null}};
+}
+function demoValidScores(a){return Array.isArray(a)&&a.length===6&&a.every(x=>typeof x==='number'&&x>=0&&x<=5)}
+function demoViewFor(me){
+ const app=demoClone(demoStore.app);
+ delete app.planResults;
+ app.competency.peer=(app.competency.peer||[]).map(v=>(!v.seed&&v.by!==me)?{...v,by:'익명'}:v);
+ return app;
+}
+/* 서버 mergeSubmit과 같은 규칙: 본인 권한 범위만 병합, 동료평가 익명 유지 */
+function demoMergeSubmit(me,next){
+ const cur=demoStore.app,isAdmin=me===DEMO_ADMIN;
+ if(!next||!Array.isArray(next.tasks)||!Array.isArray(next.logs)||!Array.isArray(next.achievements))return {error:'데이터 형식이 올바르지 않습니다.'};
+ const merged=demoClone(cur);
+ for(const k of ['tasks','logs','achievements']){
+  for(const rec of next[k]){if(!rec||!rec.id||!rec.owner)return {error:'기록 형식이 올바르지 않습니다.'}}
+  const curOthers=cur[k].filter(r=>r.owner!==me);
+  const submittedMine=next[k].filter(r=>r.owner===me);
+  if(!isAdmin){merged[k]=[...curOthers,...submittedMine]}
+  else{
+   const byId={};next[k].forEach(r=>{byId[r.id]=r});
+   const kept=curOthers.map(r=>byId[r.id]&&byId[r.id].owner===r.owner?byId[r.id]:r);
+   merged[k]=[...kept,...submittedMine];
+  }
+ }
+ if(isAdmin&&Array.isArray(next.feedbacks))merged.feedbacks=demoClone(next.feedbacks);
+ const nextP=next.profiles||{};merged.profiles=merged.profiles||{};
+ for(const name of Object.keys(nextP)){if(isAdmin||name===me)merged.profiles[name]=demoClone(nextP[name])}
+ merged.competency=merged.competency||{self:{},selfMeta:{},peer:[]};
+ const nextSelf=(next.competency&&next.competency.self)||{};
+ if(nextSelf[me]!==undefined){
+  if(!demoValidScores(nextSelf[me]))return {error:'자기평가 점수 형식이 올바르지 않습니다.'};
+  merged.competency.self[me]=demoClone(nextSelf[me]);
+  const meta=next.competency.selfMeta||{};
+  if(meta[me]){merged.competency.selfMeta=merged.competency.selfMeta||{};merged.competency.selfMeta[me]=meta[me]}
+ }
+ const nextPeer=(next.competency&&next.competency.peer)||[];
+ const myVotes=nextPeer.filter(v=>v&&v.by===me&&!v.seed);
+ for(const v of myVotes){
+  if(!demoPeople.includes(v.target)||!demoValidScores(v.scores))return {error:'동료평가 형식이 올바르지 않습니다.'};
+  if(v.target===me)return {error:'본인은 동료평가 대상에서 제외됩니다.'};
+ }
+ merged.competency.peer=[...(cur.competency.peer||[]).filter(v=>v.by!==me||v.seed),...demoClone(myVotes)];
+ return {data:merged};
+}
+function demoPrEntries(){if(!Array.isArray(demoStore.app.planResults))demoStore.app.planResults=[];return demoStore.app.planResults}
+function demoPlanStats(entries){
+ const plans=entries.filter(e=>e.type==='plan');
+ const done=plans.filter(e=>e.achievement==='done').length;
+ const partial=plans.filter(e=>e.achievement==='partial').length;
+ const missed=plans.filter(e=>e.achievement==='missed').length;
+ const unchecked=plans.length-done-partial-missed;
+ const ratePct=plans.length?Math.round((done+partial*0.5)/plans.length*100):0;
+ return {total:plans.length,done,partial,missed,unchecked,ratePct,label:plans.length?plans.length+'건 중 '+done+'건 달성':'계획 없음'};
+}
+function demoPlanSummary(me,startParam){
+ const start=demoMonday(startParam),end=demoAddDays(start,6);
+ const people=me===DEMO_ADMIN?demoPeople.slice():[me];
+ const entries=demoPrEntries().filter(e=>e.weekStart===start);
+ const members=people.map(name=>{
+  const mine=entries.filter(e=>e.owner===name);
+  return {name,...demoPlanStats(mine),
+   plans:mine.filter(e=>e.type==='plan').map(e=>({id:e.id,title:e.title,category:e.category,achievement:e.achievement||null})),
+   results:mine.filter(e=>e.type==='result').length};
+ });
+ const totals=demoPlanStats(entries.filter(e=>people.includes(e.owner)));
+ return {start,end,today:todayISO(),scope:me===DEMO_ADMIN?'전체':'본인',members,totals};
+}
+function demoCarryOver(me,toWeekParam){
+ const toWeek=demoMonday(toWeekParam||''),fromWeek=demoAddDays(toWeek,-7),all=demoPrEntries();
+ const existingTitles=new Set(all.filter(e=>e.owner===me&&e.weekStart===toWeek&&e.type==='plan').map(e=>e.title));
+ const source=all.filter(e=>e.owner===me&&e.weekStart===fromWeek&&e.type==='plan'&&e.achievement!=='done');
+ const now=new Date().toISOString();let carried=0,skipped=0;
+ for(const e of source){
+  if(existingTitles.has(e.title)){skipped++;continue}
+  all.push({...demoClone(e),id:'demo'+uid()+uid(),weekStart:toWeek,achievement:null,carriedFrom:e.id,createdAt:now,updatedAt:now});
+  existingTitles.add(e.title);carried++;
+ }
+ if(carried)demoSaveStore();
+ return {ok:true,fromWeek,toWeek,carried,skipped,candidates:source.length};
+}
+function demoSanitizeEntry(b,me,existing){
+ const type=b.type==='result'?'result':(b.type==='plan'?'plan':null);
+ if(!type)return {error:'유형(plan/result)이 올바르지 않습니다.'};
+ const title=String(b.title||'').trim().slice(0,200);
+ if(!title)return {error:'제목을 입력해 주세요.'};
+ let table=null;
+ if(Array.isArray(b.table)&&b.table.length){
+  table=b.table.slice(0,30).map(row=>(Array.isArray(row)?row:[row]).slice(0,12).map(c=>String(c==null?'':c).slice(0,500)));
+  if(table.every(row=>row.every(c=>!c.trim())))table=null;
+ }
+ let images=[];
+ if(Array.isArray(b.images)){
+  for(const im of b.images.slice(0,10)){
+   const file=String((im&&im.file)||'');
+   if(!/^[a-z0-9]+\.(png|jpg|jpeg|gif|webp|bmp)$/.test(file))return {error:'이미지 파일명이 올바르지 않습니다.'};
+   if(!demoStore.images[file])return {error:'업로드되지 않은 이미지입니다: '+file};
+   images.push({file,name:String((im&&im.name)||file).slice(0,120)});
+  }
+ }
+ const now=new Date().toISOString();
+ return {entry:{
+  id:existing?existing.id:'demo'+uid()+uid(),
+  owner:me,weekStart:demoMonday(b.weekStart||''),type,
+  category:DEMO_PR_CATS.includes(b.category)?b.category:'업무',
+  title,body:String(b.body||'').slice(0,20000),table,images,
+  linkedTaskId:b.linkedTaskId?String(b.linkedTaskId).slice(0,64):null,
+  linkedPlanId:type==='result'&&b.linkedPlanId?String(b.linkedPlanId).slice(0,64):null,
+  achievement:type==='plan'&&['done','partial','missed'].includes(b.achievement)?b.achievement:(type==='plan'&&existing?(existing.achievement||null):null),
+  carriedFrom:existing?(existing.carriedFrom||null):(b.carriedFrom?String(b.carriedFrom).slice(0,64):null),
+  createdAt:existing?existing.createdAt:now,updatedAt:now
+ }};
+}
+function demoPrVisible(me,ownerFilter){
+ let list=demoPrEntries();
+ if(me!==DEMO_ADMIN)list=list.filter(e=>e.owner===me);
+ else if(ownerFilter&&demoPeople.includes(ownerFilter))list=list.filter(e=>e.owner===ownerFilter);
+ return list;
+}
+function demoWeeklyReport(me,startParam){
+ const start=demoMonday(startParam),end=demoAddDays(start,6),today=todayISO(),app=demoStore.app;
+ let people;
+ if(me===DEMO_ADMIN){
+  people=seedMembers.slice();
+  const adminHas=[...(app.tasks||[]),...(app.logs||[]),...(app.achievements||[])].some(r=>r.owner===DEMO_ADMIN);
+  if(adminHas)people=[DEMO_ADMIN,...people];
+ }else people=[me];
+ const members=people.map(name=>{
+  const tasks=(app.tasks||[]).filter(t=>t.owner===name);
+  const logs=(app.logs||[]).filter(l=>l.owner===name&&demoInRange(l.date,start,end)).sort((a,b)=>a.date.localeCompare(b.date));
+  const taskById={};tasks.forEach(t=>taskById[t.id]=t);
+  const completedIds=new Set();logs.forEach(l=>{if(l.status==='완료')completedIds.add(l.taskId)});
+  const completed=tasks.filter(t=>t.status==='완료'&&(completedIds.has(t.id)||demoInRange(t.completedAt,start,end)||(!t.completedAt&&demoInRange(t.created,start,end))))
+   .map(t=>({id:t.id,title:t.title,category:t.category||'',due:t.due||'',goal:t.goal||''}));
+  const doneIdSet=new Set(completed.map(t=>t.id));
+  const delayed=tasks.filter(t=>t.status!=='완료'&&t.due&&t.due<=end&&t.due<today)
+   .map(t=>({id:t.id,title:t.title,category:t.category||'',due:t.due,status:t.status}));
+  const delayedIds=new Set(delayed.map(t=>t.id));
+  const inProgress=tasks.filter(t=>t.status!=='완료'&&!delayedIds.has(t.id)&&(!t.created||t.created<=end))
+   .map(t=>({id:t.id,title:t.title,category:t.category||'',due:t.due||'',status:t.status,goal:t.goal||''}));
+  const achievements=(app.achievements||[]).filter(a=>a.owner===name&&demoInRange(a.date,start,end))
+   .map(a=>({id:a.id,title:a.title,category:a.category||'',detail:a.detail||'',impact:a.impact||'',date:a.date}));
+  const issues=logs.filter(l=>l.issue&&String(l.issue).trim())
+   .map(l=>({date:l.date,taskTitle:(taskById[l.taskId]||{}).title||'업무',issue:String(l.issue).trim()}));
+  const logLines=logs.map(l=>({date:l.date,taskTitle:(taskById[l.taskId]||{}).title||'업무',detail:l.detail||'',status:l.status||''}));
+  const WEEKDAYS=['월','화','수','목','금','토','일'];
+  const daily=WEEKDAYS.map((wd,i)=>{
+   const date=demoAddDays(start,i),count=logs.filter(l=>l.date===date).length;
+   const state=count>0?'written':(date>today?'future':(date===today?'today':'missed'));
+   return {date,weekday:wd,count,written:count>0,isToday:date===today,state};
+  });
+  const writtenWeekdays=daily.slice(0,5).filter(d=>d.written).length;
+  const elapsedWeekdays=daily.slice(0,5).filter(d=>d.date<=today).length;
+  const writtenDays=daily.filter(d=>d.written).length;
+  const taskTotal=completed.length+inProgress.length+delayed.length;
+  const planAchievement=demoPlanStats(demoPrEntries().filter(e=>e.owner===name&&e.weekStart===start));
+  return {name,completed,inProgress,delayed,achievements,issues,logs:logLines,daily,planAchievement,
+   writtenDays,writtenWeekdays,elapsedWeekdays,
+   progressPct:taskTotal?Math.round(completed.length/taskTotal*100):0,
+   counts:{completed:completed.length,inProgress:inProgress.length,delayed:delayed.length,achievements:achievements.length,issues:issues.length,logs:logs.length,total:taskTotal}};
+ });
+ const totals=members.reduce((a,m)=>{for(const k of Object.keys(a))a[k]+=m.counts[k]||0;return a},
+  {completed:0,inProgress:0,delayed:0,achievements:0,issues:0,logs:0,total:0});
+ const days=['월','화','수','목','금','토','일'].map((wd,i)=>{
+  const date=demoAddDays(start,i);
+  return {date,weekday:wd,isToday:date===today,isFuture:date>today};
+ });
+ const report={start,end,today,days,scope:me===DEMO_ADMIN?'전체':'본인',members,totals};
+ report.text=demoWeeklyReportText(report);
+ return report;
+}
+function demoWeeklyReportText(r){
+ const L=['[주간 업무 보고] 검사기술팀 검사운영 파트','기간: '+r.start+'(월) ~ '+r.end+'(일)','','■ 파트 전체 요약',
+  '- 완료 업무 '+r.totals.completed+'건 · 진행 중 '+r.totals.inProgress+'건 · 지연 '+r.totals.delayed+'건',
+  '- 주요 성과 '+r.totals.achievements+'건 · 이슈/지원 요청 '+r.totals.issues+'건 · 일일 실적 '+r.totals.logs+'건'];
+ for(const m of r.members){
+  L.push('','■ '+m.name);
+  if(m.planAchievement&&m.planAchievement.total)L.push('[주간 계획 달성] '+m.planAchievement.label+' · 부분 '+m.planAchievement.partial+'건 · 미달성 '+m.planAchievement.missed+'건 · 달성률 '+m.planAchievement.ratePct+'%');
+  if(m.daily){
+   const marks=m.daily.map(d=>d.weekday+(d.written?'✓':(d.state==='future'?'·':(d.state==='today'?'△':'✗')))).join(' ');
+   L.push('[일일 실적 작성] '+marks+'  (평일 '+m.writtenWeekdays+'/5일 작성)');
+  }
+  const sec=(title,items,fmt)=>{L.push('['+title+'] '+items.length+'건');if(!items.length)L.push('- 없음');else items.forEach(it=>L.push('- '+fmt(it)))};
+  sec('완료 업무',m.completed,t=>t.title+(t.due?' (목표일 '+t.due+')':''));
+  sec('진행 중 업무',m.inProgress,t=>t.title+(t.due?' (목표일 '+t.due+')':'')+(t.status&&t.status!=='진행'?' ['+t.status+']':''));
+  sec('지연 업무',m.delayed,t=>t.title+' (목표일 '+t.due+' 지남)');
+  sec('주요 성과',m.achievements,a=>a.title+(a.impact?' — '+a.impact:(a.detail?' — '+a.detail:'')));
+  sec('이슈 / 지원 요청',m.issues,i=>i.date+' '+i.taskTitle+': '+i.issue);
+ }
+ return L.join('\n');
+}
+function demoMonthlyRollup(me,monthParam,quarterParam){
+ let start,end,label;
+ const qm=/^(\d{4})-Q([1-4])$/.exec(quarterParam||'');
+ const mm=/^(\d{4})-(\d{2})$/.exec(monthParam||'');
+ if(qm){
+  const y=Number(qm[1]),q=Number(qm[2]);
+  start=y+'-'+String((q-1)*3+1).padStart(2,'0')+'-01';
+  end=demoIsoOf(new Date(y,q*3,0));label=y+'년 '+q+'분기';
+ }else{
+  const now=new Date(),y=mm?Number(mm[1]):now.getFullYear(),mo=mm?Number(mm[2]):now.getMonth()+1;
+  if(mo<1||mo>12)return {error:'월 형식이 올바르지 않습니다. (YYYY-MM)'};
+  start=y+'-'+String(mo).padStart(2,'0')+'-01';
+  end=demoIsoOf(new Date(y,mo,0));label=y+'년 '+mo+'월';
+ }
+ const entries=demoPrVisible(me).filter(e=>e.weekStart>=demoAddDays(start,-6)&&e.weekStart<=end)
+  .sort((a,b)=>a.weekStart.localeCompare(b.weekStart)||a.owner.localeCompare(b.owner)||a.createdAt.localeCompare(b.createdAt));
+ const byWeek={};
+ entries.forEach(e=>{(byWeek[e.weekStart]=byWeek[e.weekStart]||[]).push(e)});
+ const weeks=Object.keys(byWeek).sort().map(ws=>{
+  const byMember={};
+  byWeek[ws].forEach(e=>{(byMember[e.owner]=byMember[e.owner]||[]).push(e)});
+  return {weekStart:ws,weekEnd:demoAddDays(ws,6),members:Object.keys(byMember).sort().map(name=>({name,entries:byMember[name]}))};
+ });
+ const counts={plan:0,result:0,byCategory:{}};
+ DEMO_PR_CATS.forEach(c=>counts.byCategory[c]={plan:0,result:0});
+ entries.forEach(e=>{counts[e.type]++;counts.byCategory[e.category][e.type]++});
+ counts.achievement=demoPlanStats(entries);
+ const r={label,start,end,scope:me===DEMO_ADMIN?'전체':'본인',weeks,counts,total:entries.length};
+ r.text=demoMonthlyRollupText(r);
+ return r;
+}
+function demoMonthlyRollupText(r){
+ const L=['['+r.label+' 실적 정리] 검사기술팀 검사운영 파트','기간: '+r.start+' ~ '+r.end,
+  '계획 '+r.counts.plan+'건 · 결과 '+r.counts.result+'건'+(r.counts.achievement?' · 계획 달성 '+r.counts.achievement.label+' (달성률 '+r.counts.achievement.ratePct+'%)':'')];
+ for(const w of r.weeks){
+  L.push('','■ '+w.weekStart+'(월) ~ '+w.weekEnd+'(일) 주');
+  for(const m of w.members){
+   L.push('  ['+m.name+']');
+   for(const e of m.entries){
+    L.push('  - '+(e.type==='plan'?'계획':'결과')+' · '+e.category+' · '+e.title+
+     (e.type==='plan'&&e.achievement?' ['+({done:'완료',partial:'부분 달성',missed:'미달성'})[e.achievement]+']':''));
+    if(e.body)e.body.split('\n').forEach(line=>{if(line.trim())L.push('      '+line.trim())});
+    if(e.table)e.table.forEach(row=>L.push('      | '+row.join(' | ')+' |'));
+    if(e.images&&e.images.length)L.push('      (이미지 '+e.images.length+'장 첨부)');
+   }
+  }
+ }
+ if(!r.weeks.length)L.push('','등록된 계획/결과가 없습니다.');
+ return L.join('\n');
+}
+function demoMyData(me){
+ const app=demoStore.app;
+ return {type:'smartwork-export',version:2,exporter:me,exportedAt:new Date().toISOString(),
+  tasks:app.tasks.filter(t=>t.owner===me),logs:app.logs.filter(l=>l.owner===me),
+  achievements:app.achievements.filter(a=>a.owner===me),
+  feedbacks:me===DEMO_ADMIN?app.feedbacks:app.feedbacks.filter(f=>f.owner===me),
+  selfEval:app.competency.self[me]?{person:me,scores:app.competency.self[me]}:null,
+  peerEvals:app.competency.peer.filter(v=>v.by===me&&!v.seed),
+  planResults:demoPrEntries().filter(e=>e.owner===me),
+  profile:(app.profiles||{})[me]||null};
+}
+/* 서버 API와 같은 경로/응답 모양을 localStorage로 흉내 낸다 */
+async function demoApi(path,opts={}){
+ demoLoadStore();
+ const url=new URL(path,'http://demo.local'),p=url.pathname,method=opts.method||'GET',b=opts.body||{};
+ if(p==='/api/status'&&method==='GET')return demoResponse(200,{needsSetup:false,people:demoPeople,demo:true});
+ if(p==='/api/login'&&method==='POST'){
+  if(!demoPeople.includes(b.name))return demoResponse(401,{error:'명단에 없는 이름입니다.'});
+  demoUser=b.name; /* 테스트 모드: 비밀번호는 확인하지 않는다 */
+  return demoResponse(200,{token:'demo',name:b.name,role:b.name===DEMO_ADMIN?'admin':'member'});
+ }
+ const me=demoUser;
+ if(!me)return demoResponse(401,{error:'로그인이 필요합니다.'});
+ if(p==='/api/logout'&&method==='POST')return demoResponse(200,{ok:true});
+ if(p==='/api/data'&&method==='GET')return demoResponse(200,{name:me,data:demoViewFor(me)});
+ if(p==='/api/data'&&method==='POST'){
+  const r=demoMergeSubmit(me,b.data);
+  if(r.error)return demoResponse(403,{error:r.error});
+  demoStore.app=r.data;
+  if(!demoSaveStore())return demoResponse(500,{error:'브라우저 저장 공간이 부족합니다.'});
+  return demoResponse(200,{ok:true});
+ }
+ if(p==='/api/weekly'&&method==='GET')return demoResponse(200,demoWeeklyReport(me,url.searchParams.get('start')||''));
+ if(p==='/api/plan-summary'&&method==='GET')return demoResponse(200,demoPlanSummary(me,url.searchParams.get('start')||''));
+ if(p==='/api/plan-results/carry-over'&&method==='POST')return demoResponse(200,demoCarryOver(me,b.toWeekStart||b.start||''));
+ if(p==='/api/plan-results'&&method==='GET'){
+  const start=demoMonday(url.searchParams.get('start')||'');
+  const entries=demoPrVisible(me,url.searchParams.get('owner')||'').filter(e=>e.weekStart===start)
+   .sort((a,b2)=>a.createdAt.localeCompare(b2.createdAt));
+  return demoResponse(200,{start,end:demoAddDays(start,6),me,isAdmin:me===DEMO_ADMIN,people:demoPeople,categories:DEMO_PR_CATS,entries:demoClone(entries)});
+ }
+ if(p==='/api/plan-results'&&method==='POST'){
+  const r=demoSanitizeEntry(b,me,null);
+  if(r.error)return demoResponse(400,{error:r.error});
+  demoPrEntries().push(r.entry);demoSaveStore();
+  return demoResponse(200,{ok:true,entry:demoClone(r.entry)});
+ }
+ const achMatch=/^\/api\/plan-results\/([a-z0-9]+)\/achievement$/.exec(p);
+ if(achMatch&&method==='POST'){
+  const entry=demoPrEntries().find(e=>e.id===achMatch[1]);
+  if(!entry)return demoResponse(404,{error:'항목을 찾을 수 없습니다.'});
+  if(entry.owner!==me)return demoResponse(403,{error:'본인 계획만 달성 체크할 수 있습니다.'});
+  if(entry.type!=='plan')return demoResponse(400,{error:'계획 항목만 달성 체크할 수 있습니다.'});
+  if(!['done','partial','missed',null].includes(b.achievement))return demoResponse(400,{error:'달성 상태가 올바르지 않습니다. (done/partial/missed/null)'});
+  entry.achievement=b.achievement;entry.updatedAt=new Date().toISOString();demoSaveStore();
+  const stats=demoPlanStats(demoPrEntries().filter(e=>e.owner===me&&e.weekStart===entry.weekStart));
+  return demoResponse(200,{ok:true,entry:demoClone(entry),stats});
+ }
+ const prMatch=/^\/api\/plan-results\/([a-z0-9]+)$/.exec(p);
+ if(prMatch&&(method==='PUT'||method==='DELETE')){
+  const idx=demoPrEntries().findIndex(e=>e.id===prMatch[1]);
+  if(idx<0)return demoResponse(404,{error:'항목을 찾을 수 없습니다.'});
+  const cur=demoPrEntries()[idx];
+  if(cur.owner!==me)return demoResponse(403,{error:'본인이 작성한 항목만 수정/삭제할 수 있습니다.'});
+  if(method==='DELETE'){demoPrEntries().splice(idx,1);demoSaveStore();return demoResponse(200,{ok:true})}
+  const r=demoSanitizeEntry(b,me,cur);
+  if(r.error)return demoResponse(400,{error:r.error});
+  demoPrEntries()[idx]=r.entry;demoSaveStore();
+  return demoResponse(200,{ok:true,entry:demoClone(r.entry)});
+ }
+ if(p==='/api/upload'&&method==='POST'){
+  const ext={'image/png':'png','image/jpeg':'jpg','image/gif':'gif','image/webp':'webp','image/bmp':'bmp'}[String(b.mime||'')];
+  if(!ext)return demoResponse(400,{error:'이미지 파일만 첨부할 수 있습니다. (png/jpg/gif/webp/bmp)'});
+  if(!b.dataBase64)return demoResponse(400,{error:'이미지 데이터가 비어 있습니다.'});
+  if(String(b.dataBase64).length>7*1024*1024)return demoResponse(400,{error:'이미지는 5MB 이하만 첨부할 수 있습니다.'});
+  const file='demo'+uid()+uid()+'.'+ext;
+  demoStore.images[file]='data:'+b.mime+';base64,'+b.dataBase64;
+  if(!demoSaveStore()){delete demoStore.images[file];return demoResponse(500,{error:'브라우저 저장 공간이 부족해 이미지를 저장하지 못했습니다.'})}
+  return demoResponse(200,{ok:true,file,name:String(b.name||file).slice(0,120),url:'/uploads/'+file});
+ }
+ if(p==='/api/monthly'&&method==='GET'){
+  const r=demoMonthlyRollup(me,url.searchParams.get('month')||'',url.searchParams.get('quarter')||'');
+  if(r.error)return demoResponse(400,{error:r.error});
+  return demoResponse(200,r);
+ }
+ if(p==='/api/my-data'&&method==='GET'){
+  const fname='smartwork_'+me.replace(/[()]/g,'')+'_'+todayISO().replace(/-/g,'')+'.json';
+  return demoResponse(200,demoMyData(me),encodeURIComponent(fname));
+ }
+ if(p==='/api/backup'&&method==='GET'){
+  if(me!==DEMO_ADMIN)return demoResponse(403,{error:'PL만 전체 백업을 받을 수 있습니다.'});
+  return demoResponse(200,{type:'smartwork-backup',version:2,exportedAt:new Date().toISOString(),data:demoStore.app},'smart-work-backup-'+todayISO()+'.json');
+ }
+ if(p==='/api/accounts'&&method==='GET'){
+  if(me!==DEMO_ADMIN)return demoResponse(403,{error:'PL만 계정을 관리할 수 있습니다.'});
+  return demoResponse(200,{accounts:demoPeople.map(n=>({name:n,hasAccount:!!demoStore.accounts[n]}))});
+ }
+ if(p==='/api/accounts'&&method==='POST'){
+  if(me!==DEMO_ADMIN)return demoResponse(403,{error:'PL만 계정을 관리할 수 있습니다.'});
+  if(!demoPeople.includes(b.name))return demoResponse(400,{error:'명단에 없는 이름입니다.'});
+  if(!b.password||String(b.password).length<4)return demoResponse(400,{error:'비밀번호는 4자 이상이어야 합니다.'});
+  demoStore.accounts[b.name]=true;demoSaveStore();
+  return demoResponse(200,{ok:true});
+ }
+ if(p==='/api/change-password'&&method==='POST'){
+  if(!b.next||String(b.next).length<4)return demoResponse(400,{error:'새 비밀번호는 4자 이상이어야 합니다.'});
+  return demoResponse(200,{ok:true}); /* 테스트 모드: 실제로 저장하지 않는다 */
+ }
+ return demoResponse(404,{error:'없는 주소입니다.'});
+}
+/* DEMO-ADAPTER-END */
+
+function enterDemoLogin(){
+ demoMode=true;demoLoadStore();needsSetup=false;
+ $('loginDemoBadge').classList.remove('hidden');
+ $('demoResetBtn').classList.remove('hidden');
+ $('loginSub').textContent='검사기술팀 검사운영 파트 업무관리 · 이름만 고르고 바로 테스트하세요';
+ $('loginNote').textContent='비밀번호가 필요 없습니다. 입력한 내용은 이 브라우저(localStorage)에만 저장되고, 실제 회사 서버 데이터와는 연결되지 않아요.';
+ refreshLoginForm();
+}
+async function switchDemoUser(name){
+ demoUser=name;prOwnerFilter='';planSummaryCache=null;prCache=null;prMonthlyCache=null;weeklyCache=null;
+ await loadData();enterApp(name);
+}
+function resetDemoData(){
+ if(!confirm('테스트 데이터를 처음 상태로 초기화할까요? 이 브라우저에 저장된 테스트 입력이 모두 지워집니다.'))return;
+ try{localStorage.removeItem(DEMO_KEY)}catch(e){}
+ location.reload();
+}
+
 // ===== 서버 연동 (PL PC 서버) =====
 const loginPeople=['서(PL)',...seedMembers];
 let authToken=sessionStorage.getItem('smartwork_token')||'';
-function api(path,opts={}){let o={method:opts.method||'GET',headers:{'Authorization':'Bearer '+authToken}};if(opts.body){o.headers['Content-Type']='application/json';o.body=JSON.stringify(opts.body)}return fetch(path,o)}
+function api(path,opts={}){if(demoMode)return demoApi(path,opts);let o={method:opts.method||'GET',headers:{'Authorization':'Bearer '+authToken}};if(opts.body){o.headers['Content-Type']='application/json';o.body=JSON.stringify(opts.body)}return fetch(path,o)}
 let needsSetup=false;
 async function initLogin(){
  $('loginName').innerHTML=loginPeople.map(n=>`<option>${esc(n)}</option>`).join('');
  $('loginName').addEventListener('change',refreshLoginForm);
  ['loginPw','loginPwNew','loginPwConfirm'].forEach(id=>$(id).addEventListener('keydown',e=>{if(e.key==='Enter')doLogin()}));
- try{let r=await fetch('/api/status');let j=await r.json();needsSetup=j.needsSetup}catch(e){$('loginErr').textContent='서버에 연결할 수 없습니다.';return}
+ let status=null;
+ try{let ctl=new AbortController();let timer=setTimeout(()=>ctl.abort(),4000);
+  let r=await fetch('/api/status',{signal:ctl.signal});clearTimeout(timer);
+  if(r.ok)status=await r.json()}catch(e){}
+ if(!status||typeof status.needsSetup!=='boolean'){enterDemoLogin();return}
+ needsSetup=status.needsSetup;
  if(needsSetup){$('loginName').value='서(PL)';$('loginName').disabled=true}
- if(authToken&&!needsSetup){let r=await api('/api/data');if(r.ok){let j=await r.json();data=j.data;enterApp(j.name);return}}
+ if(authToken&&!needsSetup){try{let r=await api('/api/data');if(r.ok){let j=await r.json();data=j.data;enterApp(j.name);return}}catch(e){}}
  refreshLoginForm()}
 function refreshLoginForm(){
+ if(demoMode){$('loginPwWrap').classList.add('hidden');$('loginSetWrap').classList.add('hidden');
+  $('loginBtn').textContent='테스트 모드로 시작 (비밀번호 없음)';$('loginErr').textContent='';return}
  $('loginPwWrap').classList.toggle('hidden',needsSetup);
  $('loginSetWrap').classList.toggle('hidden',!needsSetup);
  $('loginBtn').textContent=needsSetup?'관리자 비밀번호 설정하고 시작':'로그인';$('loginErr').textContent=''}
 async function doLogin(){
  try{
+  if(demoMode){let name=$('loginName').value;demoUser=name;authToken='demo';
+   await loadData();enterApp(name);return}
   if(needsSetup){
    let p1=$('loginPwNew').value,p2=$('loginPwConfirm').value;
    if(p1.length<4){$('loginErr').textContent='비밀번호는 4자 이상으로 정해 주세요.';return}
@@ -772,6 +1235,8 @@ async function doLogin(){
   await loadData();enterApp(j.name);
  }catch(e){$('loginErr').textContent='서버에 연결할 수 없습니다. PL PC 서버가 켜져 있는지 확인하세요.'}}
 function enterApp(name){currentUser=(name==='서(PL)')?'PL':name;$('loginBack').style.display='none';page='dashboard';
+ if(demoMode){$('demoBadge').classList.remove('hidden');let sw=$('demoSwitch');sw.classList.remove('hidden');
+  sw.innerHTML=loginPeople.map(n=>`<option ${n===name?'selected':''}>${esc(n)}</option>`).join('')}
  document.querySelectorAll('.nav-btn').forEach(b=>b.classList.toggle('active',b.dataset.page==='dashboard'));render()}
 async function logout(){try{await api('/api/logout',{method:'POST'})}catch(e){}sessionStorage.removeItem('smartwork_token');location.reload()}
 async function changePassword(){
