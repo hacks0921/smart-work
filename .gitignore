@@ -5,3 +5,4 @@ data.json.tmp*
 smartwork_*.json
 smart-work-backup-*.json
 *.log
+uploads/

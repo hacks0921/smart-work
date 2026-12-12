@@ -9,6 +9,8 @@ const os = require('os');
 const PORT = Number(process.argv[2] || process.env.PORT || 3000);
 const DATA_FILE = path.join(__dirname, 'data.json');
 const INDEX_FILE = path.join(__dirname, 'public', 'index.html');
+const UPLOAD_DIR = path.join(__dirname, 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const ADMIN = '서종학(PL)';
 const MEMBERS = ['박정수 책임', '이정식 책임', '이지민 선임', '정영석 선임', '최은혁 선임'];
 const PEOPLE = [ADMIN, ...MEMBERS];
@@ -43,7 +45,7 @@ function buildSeedApp() {
       { id: 't4', owner: '정영석 선임', title: '검사 품질 이슈 분석', category: '운영 및 품질 대응', priority: '상', due: datePlus(1), goal: '반복 불량 원인 분석 및 대책', status: '진행', created: todayISO() },
       { id: 't5', owner: '최은혁 선임', title: '신규 알고리즘 성능 검증', category: '기술개발', priority: '중', due: datePlus(6), goal: '테스트 데이터 기반 성능 확인', status: '진행', created: todayISO() }
     ],
-    logs: [], achievements: [], feedbacks: [],
+    logs: [], achievements: [], feedbacks: [], planResults: [],
     profiles: JSON.parse(JSON.stringify(seedProfiles)),
     competency: { self: {}, selfMeta: {}, peer: [] }
   };
@@ -62,6 +64,7 @@ function loadStore() {
   try {
     store = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
     if (!store.accounts || !store.app) throw new Error('형식 오류');
+    if (!Array.isArray(store.app.planResults)) store.app.planResults = [];
   } catch (e) {
     store = { accounts: {}, app: buildSeedApp() };
     saveStore();
@@ -102,9 +105,9 @@ function newSession(name) {
   sessions.set(token, { name, exp: Date.now() + SESSION_MS });
   return token;
 }
-function sessionUser(req) {
+function sessionUser(req, queryToken) {
   const auth = req.headers.authorization || '';
-  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : (queryToken || '');
   const s = sessions.get(token);
   if (!s) return null;
   if (Date.now() > s.exp) { sessions.delete(token); return null; }
@@ -118,6 +121,7 @@ function validScores(a) { return Array.isArray(a) && a.length === 6 && a.every(x
 // 조회용 데이터: 다른 사람이 한 동료평가는 평가자 이름을 가려서 보낸다 (평균·건수는 그대로)
 function viewFor(me) {
   const app = clone(store.app);
+  delete app.planResults; // 주간 계획/결과는 전용 API로만 조회 (권한 강제)
   app.competency.peer = (app.competency.peer || []).map(v =>
     (!v.seed && v.by !== me) ? { ...v, by: '익명' } : v);
   return app;
@@ -184,6 +188,7 @@ function myData(me) {
     feedbacks: me === ADMIN ? app.feedbacks : app.feedbacks.filter(f => f.owner === me),
     selfEval: app.competency.self[me] ? { person: me, scores: app.competency.self[me] } : null,
     peerEvals: app.competency.peer.filter(v => v.by === me && !v.seed),
+    planResults: (app.planResults || []).filter(e => e.owner === me),
     profile: (app.profiles || {})[me] || null
   };
 }
@@ -283,6 +288,115 @@ function weeklyReportText(r){
   return L.join('\n');
 }
 
+
+// ===== 주간 계획/결과 (구조화 저장: 월간/분기 롤업 대비) =====
+// entry: {id, owner, weekStart(월요일), type:'plan'|'result', category, title, body,
+//         table: [[셀,...],...]|null, images:[{file,name}], linkedTaskId, createdAt, updatedAt}
+const PR_CATEGORIES = ['업무', '성과', '이슈', '기타'];
+const IMG_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/bmp': 'bmp' };
+const EXT_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
+function prEntries() { if (!Array.isArray(store.app.planResults)) store.app.planResults = []; return store.app.planResults; }
+function sanitizeEntry(b, me, existing) {
+  const type = b.type === 'result' ? 'result' : (b.type === 'plan' ? 'plan' : null);
+  if (!type) return { error: '유형(plan/result)이 올바르지 않습니다.' };
+  const title = String(b.title || '').trim().slice(0, 200);
+  if (!title) return { error: '제목을 입력해 주세요.' };
+  let table = null;
+  if (Array.isArray(b.table) && b.table.length) {
+    table = b.table.slice(0, 30).map(row => (Array.isArray(row) ? row : [row]).slice(0, 12).map(c => String(c == null ? '' : c).slice(0, 500)));
+    if (table.every(row => row.every(c => !c.trim()))) table = null;
+  }
+  let images = [];
+  if (Array.isArray(b.images)) {
+    for (const im of b.images.slice(0, 10)) {
+      const file = String((im && im.file) || '');
+      if (!/^[a-z0-9]+\.(png|jpg|jpeg|gif|webp|bmp)$/.test(file)) return { error: '이미지 파일명이 올바르지 않습니다.' };
+      if (!fs.existsSync(path.join(UPLOAD_DIR, file))) return { error: '업로드되지 않은 이미지입니다: ' + file };
+      images.push({ file, name: String((im && im.name) || file).slice(0, 120) });
+    }
+  }
+  const now = new Date().toISOString();
+  return { entry: {
+    id: existing ? existing.id : crypto.randomBytes(8).toString('hex'),
+    owner: me, // 작성자는 항상 로그인 본인
+    weekStart: mondayOf(b.weekStart || ''),
+    type,
+    category: PR_CATEGORIES.includes(b.category) ? b.category : '업무',
+    title,
+    body: String(b.body || '').slice(0, 20000),
+    table, images,
+    linkedTaskId: b.linkedTaskId ? String(b.linkedTaskId).slice(0, 64) : null,
+    createdAt: existing ? existing.createdAt : now,
+    updatedAt: now
+  } };
+}
+function cleanupImages(files) {
+  const used = new Set();
+  prEntries().forEach(e => (e.images || []).forEach(im => used.add(im.file)));
+  (files || []).forEach(f => { if (f && !used.has(f)) { try { fs.unlinkSync(path.join(UPLOAD_DIR, f)); } catch (e) {} } });
+}
+function prVisible(me, ownerFilter) {
+  let list = prEntries();
+  if (me !== ADMIN) list = list.filter(e => e.owner === me);
+  else if (ownerFilter && PEOPLE.includes(ownerFilter)) list = list.filter(e => e.owner === ownerFilter);
+  return list;
+}
+function monthlyRollup(me, monthParam, quarterParam) {
+  let start, end, label;
+  const qm = /^(\d{4})-Q([1-4])$/.exec(quarterParam || '');
+  const mm = /^(\d{4})-(\d{2})$/.exec(monthParam || '');
+  if (qm) {
+    const y = Number(qm[1]), q = Number(qm[2]);
+    start = y + '-' + String((q - 1) * 3 + 1).padStart(2, '0') + '-01';
+    const endD = new Date(y, q * 3, 0); end = isoOf(endD);
+    label = y + '년 ' + q + '분기';
+  } else {
+    const now = new Date();
+    const y = mm ? Number(mm[1]) : now.getFullYear();
+    const mo = mm ? Number(mm[2]) : now.getMonth() + 1;
+    if (mo < 1 || mo > 12) return { error: '월 형식이 올바르지 않습니다. (YYYY-MM)' };
+    start = y + '-' + String(mo).padStart(2, '0') + '-01';
+    end = isoOf(new Date(y, mo, 0));
+    label = y + '년 ' + mo + '월';
+  }
+  // 주가 월 경계에 걸치면 weekStart가 기간 안에 있는 항목을 포함
+  const entries = prVisible(me).filter(e => e.weekStart >= addDaysISO(start, -6) && e.weekStart <= end)
+    .sort((a, b) => a.weekStart.localeCompare(b.weekStart) || a.owner.localeCompare(b.owner) || a.createdAt.localeCompare(b.createdAt));
+  const byWeek = {};
+  entries.forEach(e => { (byWeek[e.weekStart] = byWeek[e.weekStart] || []).push(e); });
+  const weeks = Object.keys(byWeek).sort().map(ws => {
+    const byMember = {};
+    byWeek[ws].forEach(e => { (byMember[e.owner] = byMember[e.owner] || []).push(e); });
+    return { weekStart: ws, weekEnd: addDaysISO(ws, 6),
+      members: Object.keys(byMember).sort().map(name => ({ name, entries: byMember[name] })) };
+  });
+  const counts = { plan: 0, result: 0, byCategory: {} };
+  PR_CATEGORIES.forEach(c => counts.byCategory[c] = { plan: 0, result: 0 });
+  entries.forEach(e => { counts[e.type]++; counts.byCategory[e.category][e.type]++; });
+  const r = { label, start, end, scope: me === ADMIN ? '전체' : '본인', weeks, counts, total: entries.length };
+  r.text = monthlyRollupText(r);
+  return r;
+}
+function monthlyRollupText(r) {
+  const L = ['[' + r.label + ' 실적 정리] 검사기술팀 검사운영 파트',
+    '기간: ' + r.start + ' ~ ' + r.end,
+    '계획 ' + r.counts.plan + '건 · 결과 ' + r.counts.result + '건'];
+  for (const w of r.weeks) {
+    L.push('', '■ ' + w.weekStart + '(월) ~ ' + w.weekEnd + '(일) 주');
+    for (const m of w.members) {
+      L.push('  [' + m.name + ']');
+      for (const e of m.entries) {
+        L.push('  - ' + (e.type === 'plan' ? '계획' : '결과') + ' · ' + e.category + ' · ' + e.title);
+        if (e.body) e.body.split('\n').forEach(line => { if (line.trim()) L.push('      ' + line.trim()); });
+        if (e.table) e.table.forEach(row => L.push('      | ' + row.join(' | ') + ' |'));
+        if (e.images && e.images.length) L.push('      (이미지 ' + e.images.length + '장 첨부)');
+      }
+    }
+  }
+  if (!r.weeks.length) L.push('', '등록된 계획/결과가 없습니다.');
+  return L.join('\n');
+}
+
 // ===== HTTP =====
 function sendJSON(res, code, obj, downloadName) {
   const body = JSON.stringify(obj, null, 2);
@@ -291,10 +405,11 @@ function sendJSON(res, code, obj, downloadName) {
   res.writeHead(code, headers);
   res.end(body);
 }
-function readBody(req) {
+function readBody(req, limit) {
+  const maxBytes = limit || 5 * 1024 * 1024;
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
-    req.on('data', c => { size += c.length; if (size > 5 * 1024 * 1024) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); });
+    req.on('data', c => { size += c.length; if (size > maxBytes) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); });
     req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
@@ -325,7 +440,7 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(res, 200, { token: newSession(b.name), name: b.name, role: store.accounts[b.name].role });
     }
     // 이하 로그인 필요
-    const me = sessionUser(req);
+    const me = sessionUser(req, url.searchParams.get('token') || '');
     if (!me) return sendJSON(res, 401, { error: '로그인이 필요합니다.' });
     if (p === '/api/logout' && req.method === 'POST') {
       sessions.delete((req.headers.authorization || '').slice(7));
@@ -341,6 +456,64 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(res, 200, { ok: true });
     }
     if (p === '/api/weekly' && req.method === 'GET') return sendJSON(res, 200, weeklyReport(me, url.searchParams.get('start') || ''));
+
+    if (p === '/api/plan-results' && req.method === 'GET') {
+      const start = mondayOf(url.searchParams.get('start') || '');
+      const entries = prVisible(me, url.searchParams.get('owner') || '')
+        .filter(e => e.weekStart === start)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      return sendJSON(res, 200, { start, end: addDaysISO(start, 6), me, isAdmin: me === ADMIN, people: PEOPLE, categories: PR_CATEGORIES, entries });
+    }
+    if (p === '/api/plan-results' && req.method === 'POST') {
+      const b = await readBody(req);
+      const r = sanitizeEntry(b, me, null);
+      if (r.error) return sendJSON(res, 400, { error: r.error });
+      prEntries().push(r.entry);
+      saveStore();
+      return sendJSON(res, 200, { ok: true, entry: r.entry });
+    }
+    const prMatch = /^\/api\/plan-results\/([a-z0-9]+)$/.exec(p);
+    if (prMatch && (req.method === 'PUT' || req.method === 'DELETE')) {
+      const idx = prEntries().findIndex(e => e.id === prMatch[1]);
+      if (idx < 0) return sendJSON(res, 404, { error: '항목을 찾을 수 없습니다.' });
+      const cur = prEntries()[idx];
+      if (cur.owner !== me) return sendJSON(res, 403, { error: '본인이 작성한 항목만 수정/삭제할 수 있습니다.' });
+      const oldFiles = (cur.images || []).map(im => im.file);
+      if (req.method === 'DELETE') {
+        prEntries().splice(idx, 1);
+        saveStore(); cleanupImages(oldFiles);
+        return sendJSON(res, 200, { ok: true });
+      }
+      const b = await readBody(req);
+      const r = sanitizeEntry(b, me, cur);
+      if (r.error) return sendJSON(res, 400, { error: r.error });
+      prEntries()[idx] = r.entry;
+      saveStore(); cleanupImages(oldFiles);
+      return sendJSON(res, 200, { ok: true, entry: r.entry });
+    }
+    if (p === '/api/upload' && req.method === 'POST') {
+      const b = await readBody(req, 12 * 1024 * 1024);
+      const ext = IMG_EXT[String(b.mime || '')];
+      if (!ext) return sendJSON(res, 400, { error: '이미지 파일만 첨부할 수 있습니다. (png/jpg/gif/webp/bmp)' });
+      const buf = Buffer.from(String(b.dataBase64 || ''), 'base64');
+      if (!buf.length) return sendJSON(res, 400, { error: '이미지 데이터가 비어 있습니다.' });
+      if (buf.length > 5 * 1024 * 1024) return sendJSON(res, 400, { error: '이미지는 5MB 이하만 첨부할 수 있습니다.' });
+      const file = crypto.randomBytes(12).toString('hex') + '.' + ext;
+      fs.writeFileSync(path.join(UPLOAD_DIR, file), buf);
+      return sendJSON(res, 200, { ok: true, file, name: String(b.name || file).slice(0, 120), url: '/uploads/' + file });
+    }
+    const upMatch = /^\/uploads\/([a-z0-9]+\.(png|jpg|jpeg|gif|webp|bmp))$/.exec(p);
+    if (upMatch && req.method === 'GET') {
+      const fp = path.join(UPLOAD_DIR, upMatch[1]);
+      if (!fs.existsSync(fp)) return sendJSON(res, 404, { error: '이미지를 찾을 수 없습니다.' });
+      res.writeHead(200, { 'Content-Type': EXT_MIME[upMatch[2]], 'Cache-Control': 'private, max-age=3600' });
+      return res.end(fs.readFileSync(fp));
+    }
+    if (p === '/api/monthly' && req.method === 'GET') {
+      const r = monthlyRollup(me, url.searchParams.get('month') || '', url.searchParams.get('quarter') || '');
+      if (r.error) return sendJSON(res, 400, { error: r.error });
+      return sendJSON(res, 200, r);
+    }
     if (p === '/api/my-data' && req.method === 'GET') {
       const fname = 'smartwork_' + me.replace(/[()]/g, '') + '_' + todayISO().replace(/-/g, '') + '.json';
       return sendJSON(res, 200, myData(me), encodeURIComponent(fname));
