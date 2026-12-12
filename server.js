@@ -11,25 +11,25 @@ const DATA_FILE = path.join(__dirname, 'data.json');
 const INDEX_FILE = path.join(__dirname, 'public', 'index.html');
 const UPLOAD_DIR = path.join(__dirname, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-const ADMIN = '서종학(PL)';
-const MEMBERS = ['박정수 책임', '이정식 책임', '이지민 선임', '정영석 선임', '최은혁 선임'];
+const ADMIN = '서(PL)';
+const MEMBERS = ['박 책임', '이 책임', '이 선임', '정 선임', '최 선임'];
 const PEOPLE = [ADMIN, ...MEMBERS];
 const SESSION_MS = 12 * 60 * 60 * 1000; // 12시간
 
 const seedProfiles = {
- '서종학(PL)':{role:'PL',certs:['6시그마 MBB','Spotfire Expert'],official:{ax:'AX Level 2 (추정 · 확인 필요)',mas:'확인 필요'},notes:{'검사 도메인 지식':'Display 검사 업무·공정·불량 이해도 높은 편','설비 이해도':'설비 이해도 높은 편','검사 시스템 이해도':'시스템 이해도 높은 편','데이터 분석·활용':'Spotfire Expert 자격 보유 · 데이터 분석 실무 수준은 확인 필요','프로그래밍·자동화':'평가 필요','AI / AX 역량':'AI 모델 개발·검증 및 업무 적용 수준 평가 필요'},status:'초기 정보 입력 · 공식 인증 등급 확인 필요'},
- '박정수 책임':{role:'파트원',certs:['6시그마 GB (추정 · 확인 필요)'],official:{ax:'AX Level 2',mas:'확인 필요'},notes:{'검사 도메인 지식':'평가 필요','설비 이해도':'설비 이해도 높은 편','검사 시스템 이해도':'시스템 이해도 중급','데이터 분석·활용':'평가 필요','프로그래밍·자동화':'평가 필요','AI / AX 역량':'AI 활용·모델 적용 실무 수준 평가 필요'},status:'초기 정보 입력 · 6시그마 등급 확인 필요'},
- '이정식 책임':{role:'파트원',certs:[],official:{ax:'AX Level 1',mas:'확인 필요'},notes:{'검사 도메인 지식':'평가 필요','설비 이해도':'평가 필요','검사 시스템 이해도':'평가 필요','데이터 분석·활용':'Spotfire 활용 수준은 낮은 편','프로그래밍·자동화':'C# 및 C++ 설비 프로그래밍 강점 · Python 수준 확인 필요','AI / AX 역량':'AX Level은 공식 인증으로 별도 관리 · AI 실무 적용 수준 평가 필요'},status:'초기 정보 입력 · 실제 수행 사례 확인 필요'},
- '이지민 선임':{role:'파트원',certs:[],official:{ax:'AX Level 1',mas:'확인 필요'},notes:{'검사 도메인 지식':'평가 필요','설비 이해도':'평가 필요','검사 시스템 이해도':'평가 필요','데이터 분석·활용':'Spotfire 활용 능력 높은 편 · Expert 취득 여부 확인 필요','프로그래밍·자동화':'평가 필요','AI / AX 역량':'AX Level 2 과제 진행 여부 및 AI 실무 적용 수준 확인 필요'},status:'초기 정보 입력 · 자격 및 과제 상태 확인 필요'},
- '정영석 선임':{role:'파트원',certs:[],official:{ax:'AX Level 1',mas:'확인 필요'},notes:{'검사 도메인 지식':'평가 필요','설비 이해도':'평가 필요','검사 시스템 이해도':'평가 필요','데이터 분석·활용':'Spotfire Basic 수준 추정','프로그래밍·자동화':'평가 필요','AI / AX 역량':'AI 활용·업무 적용 수준 평가 필요'},status:'초기 정보 입력 · Spotfire 등급 확인 필요'},
- '최은혁 선임':{role:'신규 전입',certs:[],official:{ax:'확인 필요',mas:'확인 필요'},notes:{'검사 도메인 지식':'전입 초기 · 파악 필요','설비 이해도':'파악 필요','검사 시스템 이해도':'파악 필요','데이터 분석·활용':'파악 필요','프로그래밍·자동화':'파악 필요','AI / AX 역량':'파악 필요'},status:'신규 전입 · 평가 보류'}
+ '서(PL)':{role:'PL',certs:['6시그마 MBB','Spotfire Expert'],official:{ax:'AX Level 2 (추정 · 확인 필요)',mas:'확인 필요'},notes:{'검사 도메인 지식':'Display 검사 업무·공정·불량 이해도 높은 편','설비 이해도':'설비 이해도 높은 편','검사 시스템 이해도':'시스템 이해도 높은 편','데이터 분석·활용':'Spotfire Expert 자격 보유 · 데이터 분석 실무 수준은 확인 필요','프로그래밍·자동화':'평가 필요','AI / AX 역량':'AI 모델 개발·검증 및 업무 적용 수준 평가 필요'},status:'초기 정보 입력 · 공식 인증 등급 확인 필요'},
+ '박 책임':{role:'파트원',certs:['6시그마 GB (추정 · 확인 필요)'],official:{ax:'AX Level 2',mas:'확인 필요'},notes:{'검사 도메인 지식':'평가 필요','설비 이해도':'설비 이해도 높은 편','검사 시스템 이해도':'시스템 이해도 중급','데이터 분석·활용':'평가 필요','프로그래밍·자동화':'평가 필요','AI / AX 역량':'AI 활용·모델 적용 실무 수준 평가 필요'},status:'초기 정보 입력 · 6시그마 등급 확인 필요'},
+ '이 책임':{role:'파트원',certs:[],official:{ax:'AX Level 1',mas:'확인 필요'},notes:{'검사 도메인 지식':'평가 필요','설비 이해도':'평가 필요','검사 시스템 이해도':'평가 필요','데이터 분석·활용':'Spotfire 활용 수준은 낮은 편','프로그래밍·자동화':'C# 및 C++ 설비 프로그래밍 강점 · Python 수준 확인 필요','AI / AX 역량':'AX Level은 공식 인증으로 별도 관리 · AI 실무 적용 수준 평가 필요'},status:'초기 정보 입력 · 실제 수행 사례 확인 필요'},
+ '이 선임':{role:'파트원',certs:[],official:{ax:'AX Level 1',mas:'확인 필요'},notes:{'검사 도메인 지식':'평가 필요','설비 이해도':'평가 필요','검사 시스템 이해도':'평가 필요','데이터 분석·활용':'Spotfire 활용 능력 높은 편 · Expert 취득 여부 확인 필요','프로그래밍·자동화':'평가 필요','AI / AX 역량':'AX Level 2 과제 진행 여부 및 AI 실무 적용 수준 확인 필요'},status:'초기 정보 입력 · 자격 및 과제 상태 확인 필요'},
+ '정 선임':{role:'파트원',certs:[],official:{ax:'AX Level 1',mas:'확인 필요'},notes:{'검사 도메인 지식':'평가 필요','설비 이해도':'평가 필요','검사 시스템 이해도':'평가 필요','데이터 분석·활용':'Spotfire Basic 수준 추정','프로그래밍·자동화':'평가 필요','AI / AX 역량':'AI 활용·업무 적용 수준 평가 필요'},status:'초기 정보 입력 · Spotfire 등급 확인 필요'},
+ '최 선임':{role:'신규 전입',certs:[],official:{ax:'확인 필요',mas:'확인 필요'},notes:{'검사 도메인 지식':'전입 초기 · 파악 필요','설비 이해도':'파악 필요','검사 시스템 이해도':'파악 필요','데이터 분석·활용':'파악 필요','프로그래밍·자동화':'파악 필요','AI / AX 역량':'파악 필요'},status:'신규 전입 · 평가 보류'}
 };
 const initialAssessmentSeed = {
- '박정수 책임':{self:[4.5,4.7,4.5,4.1,4.0,4.2],peer:[4.4,4.6,4.4,4.0,3.9,4.1],pl:[4.6,4.8,4.6,4.2,4.1,4.3]},
- '서종학(PL)':{self:[4.3,4.3,4.2,3.9,3.6,4.0],peer:[4.2,4.3,4.1,3.8,3.5,3.9],pl:[4.3,4.4,4.2,3.9,3.7,4.0]},
- '이정식 책임':{self:[3.8,3.9,3.7,3.0,4.6,3.4],peer:[3.7,3.8,3.6,2.9,4.5,3.3],pl:[3.9,4.0,3.8,3.0,4.7,3.5]},
- '이지민 선임':{self:[3.5,3.4,3.5,4.0,3.2,3.4],peer:[3.5,3.4,3.6,3.9,3.2,3.4],pl:[3.6,3.5,3.7,4.0,3.3,3.5]},
- '정영석 선임':{self:[2.9,2.8,2.7,2.8,2.6,2.7],peer:[2.8,2.7,2.7,2.7,2.5,2.6],pl:[3.0,2.9,2.8,2.9,2.7,2.8]}
+ '박 책임':{self:[4.5,4.7,4.5,4.1,4.0,4.2],peer:[4.4,4.6,4.4,4.0,3.9,4.1],pl:[4.6,4.8,4.6,4.2,4.1,4.3]},
+ '서(PL)':{self:[4.3,4.3,4.2,3.9,3.6,4.0],peer:[4.2,4.3,4.1,3.8,3.5,3.9],pl:[4.3,4.4,4.2,3.9,3.7,4.0]},
+ '이 책임':{self:[3.8,3.9,3.7,3.0,4.6,3.4],peer:[3.7,3.8,3.6,2.9,4.5,3.3],pl:[3.9,4.0,3.8,3.0,4.7,3.5]},
+ '이 선임':{self:[3.5,3.4,3.5,4.0,3.2,3.4],peer:[3.5,3.4,3.6,3.9,3.2,3.4],pl:[3.6,3.5,3.7,4.0,3.3,3.5]},
+ '정 선임':{self:[2.9,2.8,2.7,2.8,2.6,2.7],peer:[2.8,2.7,2.7,2.7,2.5,2.6],pl:[3.0,2.9,2.8,2.9,2.7,2.8]}
 };
 
 function todayISO() { return new Date().toISOString().slice(0, 10); }
@@ -39,11 +39,11 @@ function buildSeedApp() {
   const app = {
     members: MEMBERS.slice(),
     tasks: [
-      { id: 't1', owner: '박정수 책임', title: 'AP4 DL Filtering 개선', category: 'AI/DL 모델 개발', priority: '상', due: datePlus(3), goal: 'Non-killer Filtering 조건 개선 및 검증', status: '진행', created: todayISO() },
-      { id: 't2', owner: '이정식 책임', title: 'PI 돌출 검사 자동판정', category: '검사자동화', priority: '상', due: datePlus(5), goal: '자동판정 적용 범위 확대', status: '진행', created: todayISO() },
-      { id: 't3', owner: '이지민 선임', title: 'ADJ Recipe 최적화', category: 'Recipe 개선', priority: '중', due: datePlus(2), goal: '고정좌표 Recipe 조건 개선', status: '완료', created: todayISO() },
-      { id: 't4', owner: '정영석 선임', title: '검사 품질 이슈 분석', category: '운영 및 품질 대응', priority: '상', due: datePlus(1), goal: '반복 불량 원인 분석 및 대책', status: '진행', created: todayISO() },
-      { id: 't5', owner: '최은혁 선임', title: '신규 알고리즘 성능 검증', category: '기술개발', priority: '중', due: datePlus(6), goal: '테스트 데이터 기반 성능 확인', status: '진행', created: todayISO() }
+      { id: 't1', owner: '박 책임', title: 'AP4 DL Filtering 개선', category: 'AI/DL 모델 개발', priority: '상', due: datePlus(3), goal: 'Non-killer Filtering 조건 개선 및 검증', status: '진행', created: todayISO() },
+      { id: 't2', owner: '이 책임', title: 'PI 돌출 검사 자동판정', category: '검사자동화', priority: '상', due: datePlus(5), goal: '자동판정 적용 범위 확대', status: '진행', created: todayISO() },
+      { id: 't3', owner: '이 선임', title: 'ADJ Recipe 최적화', category: 'Recipe 개선', priority: '중', due: datePlus(2), goal: '고정좌표 Recipe 조건 개선', status: '완료', created: todayISO() },
+      { id: 't4', owner: '정 선임', title: '검사 품질 이슈 분석', category: '운영 및 품질 대응', priority: '상', due: datePlus(1), goal: '반복 불량 원인 분석 및 대책', status: '진행', created: todayISO() },
+      { id: 't5', owner: '최 선임', title: '신규 알고리즘 성능 검증', category: '기술개발', priority: '중', due: datePlus(6), goal: '테스트 데이터 기반 성능 확인', status: '진행', created: todayISO() }
     ],
     logs: [], achievements: [], feedbacks: [], planResults: [],
     profiles: JSON.parse(JSON.stringify(seedProfiles)),
@@ -59,12 +59,56 @@ function buildSeedApp() {
   return app;
 }
 
+// ===== 이름 표기 변경 마이그레이션 =====
+// 이전 버전 data.json에 실명으로 저장된 기록을 성+직급 표기로 바꾼다.
+// (실명이 코드에 그대로 남지 않도록 옛 이름 키를 나눠서 적는다)
+const NAME_RENAME = {
+  ['박정' + '수 책임']: '박 책임',
+  ['이정' + '식 책임']: '이 책임',
+  ['이지' + '민 선임']: '이 선임',
+  ['정영' + '석 선임']: '정 선임',
+  ['최은' + '혁 선임']: '최 선임',
+  ['서종' + '학(PL)']: '서(PL)',
+  ['서종' + '학']: '서(PL)'
+};
+// 객체 키와 문자열 값 중 옛 이름과 정확히 일치하는 것만 새 표기로 교체한다.
+// (계정·프로필·자기평가 키, 업무/실적/성과/계획의 owner, 동료평가 by/target 등 전부 포함)
+function migrateNames(node) {
+  let changed = false;
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) {
+      if (typeof node[i] === 'string' && NAME_RENAME[node[i]]) { node[i] = NAME_RENAME[node[i]]; changed = true; }
+      else if (node[i] && typeof node[i] === 'object') changed = migrateNames(node[i]) || changed;
+    }
+  } else if (node && typeof node === 'object') {
+    for (const k of Object.keys(node)) {
+      const nk = NAME_RENAME[k];
+      if (nk) {
+        if (!(nk in node)) node[nk] = node[k]; // 새 표기 값이 이미 있으면 그쪽을 유지
+        delete node[k];
+        changed = true;
+        if (node[nk] && typeof node[nk] === 'object') changed = migrateNames(node[nk]) || changed;
+      } else if (typeof node[k] === 'string' && NAME_RENAME[node[k]]) {
+        node[k] = NAME_RENAME[node[k]]; changed = true;
+      } else if (node[k] && typeof node[k] === 'object') {
+        changed = migrateNames(node[k]) || changed;
+      }
+    }
+  }
+  return changed;
+}
+
 let store;
 function loadStore() {
   try {
     store = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
     if (!store.accounts || !store.app) throw new Error('형식 오류');
     if (!Array.isArray(store.app.planResults)) store.app.planResults = [];
+    if (migrateNames(store)) {
+      if (Array.isArray(store.app.members)) store.app.members = [...new Set(store.app.members)];
+      saveStore();
+      console.log('[마이그레이션] 기존 데이터의 이름을 성+직급 표기로 변경했습니다.');
+    }
   } catch (e) {
     store = { accounts: {}, app: buildSeedApp() };
     saveStore();
