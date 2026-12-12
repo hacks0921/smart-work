@@ -27,6 +27,36 @@ table{width:100%;border-collapse:collapse}th{text-align:left;color:#8a95a8;font-
 @media(max-width:1050px){.kpis{grid-template-columns:repeat(3,1fr)}.two-col{grid-template-columns:1fr}.content{padding:24px 20px}}
 @media(max-width:700px){.sidebar{width:64px;padding:18px 7px}.brand{font-size:0;padding:0 10px 5px}.brand:after{content:"SW";font-size:17px}.tagline,.nav-label,.nav-btn .nav-text,.sidebar-bottom{display:none}.nav-btn{justify-content:center;padding:13px 5px}.nav-icon{font-size:18px}.topbar{padding:0 14px;height:60px}.content{padding:20px 13px 35px}.page-head{align-items:flex-start;flex-direction:column}.kpis{grid-template-columns:repeat(2,1fr);gap:9px}.card{padding:14px}.kpi-value{font-size:23px}.form-grid{grid-template-columns:1fr}.form-item.full{grid-column:auto}.top-actions{gap:6px}.role-select{max-width:145px;font-size:11px}.page-head h1{font-size:22px}}
 
+/* 진행 상황 시각화: 막대 그래프 + 요일별 작성 현황 매트릭스 */
+.viz-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:#59667d;margin:2px 0 12px}
+.viz-legend span{display:flex;align-items:center;gap:6px}.viz-legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
+.stack-bar{display:flex;height:14px;border-radius:8px;overflow:hidden;background:#edf0f5;margin-top:10px}
+.stack-bar i{display:block;height:100%}
+.group-chart{display:grid;gap:16px}
+.group-row{display:grid;grid-template-columns:96px 1fr;gap:12px;align-items:start}
+.group-name{font-weight:700;font-size:12px;padding-top:2px}
+.group-bars{display:grid;gap:4px}
+.gbar{display:grid;grid-template-columns:34px 1fr 44px;align-items:center;gap:8px;font-size:11px;color:#59667d}
+.gbar .track{height:12px;background:#f0f2f7;border-radius:6px;overflow:hidden}
+.gbar .fill{display:block;height:100%;border-radius:6px;min-width:0}
+.gbar b{color:var(--ink);font-size:11px}
+.matrix-wrap{overflow:auto}
+.matrix{width:100%;border-collapse:separate;border-spacing:4px;min-width:640px}
+.matrix th{text-align:center;border:0;padding:4px 2px;font-size:11px}
+.matrix th.today-col{color:var(--blue)}
+.matrix td{border:0;padding:0;text-align:center}
+.matrix td.name-cell{text-align:left;font-weight:700;font-size:12px;white-space:nowrap;padding-right:8px}
+.matrix td.sum-cell{font-size:12px;white-space:nowrap;padding-left:8px}
+.matrix .cell{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:44px;border-radius:9px;font-size:15px;font-weight:800;line-height:1.15;padding:4px 2px}
+.matrix .cell small{font-size:9px;font-weight:700;opacity:.85}
+.cell-written{background:#e2f5ed;color:#12805a}
+.cell-missed{background:#ffe3e7;color:#c23347}
+.cell-today{background:#fff4df;color:#a56a12;box-shadow:inset 0 0 0 2px var(--amber)}
+.cell-today-done{background:#e2f5ed;color:#12805a;box-shadow:inset 0 0 0 2px var(--green)}
+.cell-future{background:#f1f3f7;color:#a3adbd}
+.matrix .sum-bar{height:7px;background:#edf0f5;border-radius:6px;overflow:hidden;margin-top:5px;min-width:74px}
+.matrix .sum-bar i{display:block;height:100%;background:var(--green);border-radius:6px}
+
 .login-back{position:fixed;inset:0;background:linear-gradient(135deg,#17233d,#24365e);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
 .login-card{background:#fff;border-radius:16px;padding:32px;width:min(400px,100%);box-shadow:0 25px 80px #0006}
 .login-card h1{margin:0 0 4px;font-size:24px}.login-card .sub{margin-bottom:20px}
@@ -141,6 +171,76 @@ function visibleTasks(){return isPL()?data.tasks:data.tasks.filter(t=>t.owner===
 function visibleLogs(){return isPL()?data.logs:data.logs.filter(l=>l.owner===currentUser)}
 function visibleAchs(){return isPL()?data.achievements:data.achievements.filter(a=>a.owner===currentUser)}
 
+/* ===== 진행 상황 시각화 (CSS 막대 그래프 + 요일별 작성 현황 매트릭스) ===== */
+const VIZ_COLORS={done:'#169b72',prog:'#3867e8',late:'#d64d58'};
+function vizLegend(){
+ return `<div class="viz-legend"><span><i style="background:${VIZ_COLORS.done}"></i>완료</span><span><i style="background:${VIZ_COLORS.prog}"></i>진행 중</span><span><i style="background:${VIZ_COLORS.late}"></i>지연</span></div>`;
+}
+function stackedBar(done,prog,late){
+ let total=done+prog+late;
+ if(!total)return `<div class="stack-bar" title="등록된 업무 없음"></div>`;
+ let w=n=>Math.round(n/total*1000)/10;
+ return `<div class="stack-bar" title="완료 ${done} · 진행 ${prog} · 지연 ${late}">
+  ${done?`<i style="width:${w(done)}%;background:${VIZ_COLORS.done}"></i>`:''}
+  ${prog?`<i style="width:${w(prog)}%;background:${VIZ_COLORS.prog}"></i>`:''}
+  ${late?`<i style="width:${w(late)}%;background:${VIZ_COLORS.late}"></i>`:''}
+ </div>`;
+}
+/* rows: [{name,done,prog,late}] — 파트원별 완료/진행/지연 건수 비교 막대 그래프 */
+function groupedBarsHtml(rows){
+ let max=Math.max(1,...rows.flatMap(r=>[r.done,r.prog,r.late]));
+ let bar=(label,n,color)=>`<div class="gbar"><span>${label}</span><div class="track"><i class="fill" style="width:${Math.round(n/max*100)}%;background:${color}"></i></div><b>${n}건</b></div>`;
+ return vizLegend()+`<div class="group-chart">`+rows.map(r=>`
+  <div class="group-row"><div class="group-name">${esc(r.name)}</div><div class="group-bars">
+   ${bar('완료',r.done,VIZ_COLORS.done)}${bar('진행',r.prog,VIZ_COLORS.prog)}${bar('지연',r.late,VIZ_COLORS.late)}
+  </div></div>`).join('')+`</div>`;
+}
+function addDaysISOClient(iso,n){let d=new Date(iso+'T00:00:00');d.setDate(d.getDate()+n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+/* 개인별 × 요일별(월~일) 작성 현황 데이터 (대시보드용, 로컬 데이터 기준) */
+function dailyMatrixRows(names,monday){
+ let today=todayISO(),wds=['월','화','수','목','금','토','일'];
+ let days=wds.map((wd,i)=>{let date=addDaysISOClient(monday,i);return {date,weekday:wd,isToday:date===today,isFuture:date>today}});
+ let rows=names.map(name=>{
+  let daily=days.map(d=>{
+   let count=data.logs.filter(l=>l.owner===name&&l.date===d.date).length;
+   let state=count>0?'written':(d.date>today?'future':(d.date===today?'today':'missed'));
+   return {date:d.date,weekday:d.weekday,count,written:count>0,isToday:d.isToday,state};
+  });
+  return {name,daily,
+   writtenWeekdays:daily.slice(0,5).filter(d=>d.written).length,
+   elapsedWeekdays:daily.slice(0,5).filter(d=>d.date<=today).length,
+   writtenDays:daily.filter(d=>d.written).length};
+ });
+ return {days,rows};
+}
+/* rows: [{name,daily,writtenWeekdays,elapsedWeekdays}], days: [{date,weekday,isToday}] */
+function matrixHtml(days,rows){
+ let cell=d=>{
+  let cls,mark,label;
+  if(d.written){cls=d.isToday?'cell-today-done':'cell-written';mark='✓';label=d.count>1?d.count+'건':'작성'}
+  else if(d.state==='today'){cls='cell-today';mark='△';label='오늘 미작성'}
+  else if(d.state==='future'){cls='cell-future';mark='·';label='예정'}
+  else{cls='cell-missed';mark='✗';label='미작성'}
+  return `<td><div class="cell ${cls}" title="${d.date} (${d.weekday}) ${label}">${mark}<small>${label}</small></div></td>`;
+ };
+ let head=days.map(d=>`<th class="${d.isToday?'today-col':''}">${d.weekday}${d.isToday?' · 오늘':''}<br><span style="font-weight:500;color:#a3adbd">${d.date.slice(5).replace('-','/')}</span></th>`).join('');
+ let body=rows.map(r=>{
+  let pct=Math.round(r.writtenWeekdays/5*100);
+  return `<tr><td class="name-cell"><div class="person"><span class="mini-avatar">${avatarName(r.name)}</span>${esc(r.name)}</div></td>
+   ${r.daily.map(cell).join('')}
+   <td class="sum-cell"><b>${r.writtenWeekdays}/5일</b> <span class="muted">평일 작성</span>
+    <div class="sum-bar"><i style="width:${pct}%"></i></div>
+    <span class="muted" style="font-size:10px">오늘까지 평일 ${r.elapsedWeekdays}일 중 ${Math.min(r.writtenWeekdays,r.elapsedWeekdays)}일</span></td></tr>`;
+ }).join('');
+ return `<div class="viz-legend">
+   <span><i style="background:#e2f5ed"></i>✓ 작성함</span>
+   <span><i style="background:#ffe3e7"></i>✗ 미작성 (지난 날)</span>
+   <span><i style="background:#fff4df;box-shadow:inset 0 0 0 2px var(--amber)"></i>△ 오늘 아직 미작성</span>
+   <span><i style="background:#f1f3f7"></i>· 앞으로 올 요일</span>
+  </div>
+  <div class="matrix-wrap"><table class="matrix"><thead><tr><th style="text-align:left">파트원</th>${head}<th style="text-align:left;padding-left:8px">작성일수</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
 function memberProgressPanel(){
  let names=isPL()?data.members:[currentUser];
  let mon=weekMondayISO(0),today=todayISO();
@@ -162,6 +262,7 @@ function memberProgressPanel(){
    </div>
    <div style="display:flex;align-items:baseline;gap:8px;margin:14px 0 6px"><span style="font-size:26px;font-weight:800">${pct}%</span><span class="muted">진행률 (완료 ${done}/${ts.length}건)</span></div>
    <div class="progress" style="height:10px"><i style="width:${pct}%;background:${barColor}"></i></div>
+   ${stackedBar(done,prog,late)}
    <div style="display:flex;gap:14px;margin-top:12px;font-size:13px;flex-wrap:wrap">
     <span>✅ 완료 <b>${done}</b></span><span>🔵 진행 <b>${prog}</b></span><span style="color:${late?'var(--red)':'inherit'}">🔴 지연 <b>${late}</b></span>
    </div>
@@ -171,8 +272,20 @@ function memberProgressPanel(){
    </div>
   </div>`;
  }).join('');
+ let chartRows=names.map(n=>{
+  let ts=data.tasks.filter(t=>t.owner===n);
+  let done=ts.filter(t=>t.status==='완료').length;
+  let late=ts.filter(t=>t.status!=='완료'&&t.due&&t.due<today).length;
+  return {name:n,done,late,prog:ts.filter(t=>t.status!=='완료').length-late};
+ });
+ let mx=dailyMatrixRows(names,mon);
  return `<div class="card" style="margin-bottom:18px"><h3 class="section-title">파트원별 업무 진척 현황 <span class="section-meta">이번 주 ${mon}(월) ~ 오늘 · 실시간</span></h3>
- <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:14px">${cards}</div></div>`;
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:14px">${cards}</div>
+ <h3 class="section-title" style="margin-top:22px">파트원별 완료 · 진행 · 지연 비교 <span class="section-meta">등록 업무 건수 기준</span></h3>
+ ${groupedBarsHtml(chartRows)}
+ <h3 class="section-title" style="margin-top:22px">개인별 요일별 일일 실적 작성 현황 <span class="section-meta">이번 주 월~일 · ✓ 작성 / ✗ 미작성</span></h3>
+ ${matrixHtml(mx.days,mx.rows)}
+ </div>`;
 }
 function dashboard(){let tasks=visibleTasks(),done=tasks.filter(t=>t.status==='완료').length,progress=tasks.filter(t=>t.status==='진행').length,late=tasks.filter(t=>t.status!=='완료'&&t.due<todayISO()).length,ach=visibleAchs().length;
 let memberRows=(isPL()?data.members:[currentUser]).map(n=>{let ts=tasks.filter(t=>t.owner===n),d=ts.filter(t=>t.status==='완료').length,p=ts.length?Math.round(d/ts.length*100):0;return `<tr><td><div class="person"><span class="mini-avatar">${avatarName(n)}</span>${esc(n)}</div></td><td>${ts.length}</td><td>${d}</td><td>${ts.filter(t=>t.status==='진행').length}</td><td>${ts.filter(t=>t.status!=='완료'&&t.due<todayISO()).length}</td><td><div style="display:flex;align-items:center;gap:8px"><div class="progress" style="width:75px"><i style="width:${p}%"></i></div><b>${p}%</b></div></td></tr>`}).join('');
@@ -257,14 +370,21 @@ function weeklyList(title,items,fmt,color){
 }
 function weeklyHtml(r){
  let head=`<div class="grid kpis">${kpi('완료 업무',r.totals.completed+'건','이번 주 기준')}${kpi('진행 중',r.totals.inProgress+'건','현재 진행')}${kpi('지연 업무',r.totals.delayed+'건',r.totals.delayed?'<span style="color:var(--red)">확인 필요</span>':'지연 없음')}${kpi('주요 성과',r.totals.achievements+'건','이번 주 등록')}${kpi('이슈/지원 요청',r.totals.issues+'건','일일 실적 기준')}</div>`;
- let cards=r.members.map(m=>`<div class="card" style="margin-top:16px"><h3 class="section-title">${esc(m.name)} <span class="section-meta">완료 ${m.counts.completed} · 진행 ${m.counts.inProgress} · 지연 ${m.counts.delayed} · 실적 ${m.counts.logs}건</span></h3>`+
+ let chartRows=r.members.map(m=>({name:m.name,done:m.counts.completed,prog:m.counts.inProgress,late:m.counts.delayed}));
+ let viz=`<div class="card" style="margin-top:16px"><h3 class="section-title">파트원별 완료 · 진행 · 지연 비교 <span class="section-meta">${r.start}(월) ~ ${r.end}(일)</span></h3>
+  ${groupedBarsHtml(chartRows)}
+  <h3 class="section-title" style="margin-top:22px">개인별 요일별 일일 실적 작성 현황 <span class="section-meta">✓ 작성 / ✗ 미작성 · 주차 이동과 연동</span></h3>
+  ${matrixHtml(r.days||[],r.members)}
+ </div>`;
+ let cards=r.members.map(m=>`<div class="card" style="margin-top:16px"><h3 class="section-title">${esc(m.name)} <span class="section-meta">완료 ${m.counts.completed} · 진행 ${m.counts.inProgress} · 지연 ${m.counts.delayed} · 실적 ${m.counts.logs}건 · 평일 작성 ${m.writtenWeekdays}/5일</span></h3>`+
+  stackedBar(m.counts.completed,m.counts.inProgress,m.counts.delayed)+
   weeklyList('완료 업무',m.completed,t=>({t:t.title,s:t.due?'목표일 '+t.due:''}),'var(--green)')+
   weeklyList('진행 중 업무',m.inProgress,t=>({t:t.title,s:(t.due?'목표일 '+t.due:'')+(t.goal?' · '+t.goal:'')}),'var(--blue)')+
   weeklyList('지연 업무',m.delayed,t=>({t:t.title,s:'목표일 '+t.due+' 지남'}),'var(--red)')+
   weeklyList('주요 성과',m.achievements,a=>({t:a.title,s:a.impact||a.detail||''}),'var(--amber)')+
   weeklyList('이슈 / 지원 요청',m.issues,i=>({t:i.issue,s:i.date+' · '+i.taskTitle}),'var(--red)')+
   `</div>`).join('');
- return head+cards+`<div class="card" style="margin-top:16px"><h3 class="section-title">보고 텍스트 미리보기</h3><pre style="white-space:pre-wrap;font:inherit;font-size:13px;line-height:1.7;margin:0">${esc(r.text)}</pre></div>`;
+ return head+viz+cards+`<div class="card" style="margin-top:16px"><h3 class="section-title">보고 텍스트 미리보기</h3><pre style="white-space:pre-wrap;font:inherit;font-size:13px;line-height:1.7;margin:0">${esc(r.text)}</pre></div>`;
 }
 function weekly(){
  let start=weekMondayISO(weekOffset);

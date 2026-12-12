@@ -227,12 +227,30 @@ function weeklyReport(me,startParam){
     const issues=logs.filter(l=>l.issue&&String(l.issue).trim())
       .map(l=>({date:l.date,taskTitle:(taskById[l.taskId]||{}).title||'업무',issue:String(l.issue).trim()}));
     const logLines=logs.map(l=>({date:l.date,taskTitle:(taskById[l.taskId]||{}).title||'업무',detail:l.detail||'',status:l.status||''}));
-    return {name,completed,inProgress,delayed,achievements,issues,logs:logLines,
-      counts:{completed:completed.length,inProgress:inProgress.length,delayed:delayed.length,achievements:achievements.length,issues:issues.length,logs:logs.length}};
+    // 요일별(월~일) 일일 실적 작성 현황 매트릭스
+    const WEEKDAYS=['월','화','수','목','금','토','일'];
+    const daily=WEEKDAYS.map((wd,i)=>{
+      const date=addDaysISO(start,i);
+      const count=logs.filter(l=>l.date===date).length;
+      const state=count>0?'written':(date>today?'future':(date===today?'today':'missed'));
+      return {date,weekday:wd,count,written:count>0,isToday:date===today,state};
+    });
+    const writtenWeekdays=daily.slice(0,5).filter(d=>d.written).length;
+    const elapsedWeekdays=daily.slice(0,5).filter(d=>d.date<=today).length;
+    const writtenDays=daily.filter(d=>d.written).length;
+    const taskTotal=completed.length+inProgress.length+delayed.length;
+    return {name,completed,inProgress,delayed,achievements,issues,logs:logLines,daily,
+      writtenDays,writtenWeekdays,elapsedWeekdays,
+      progressPct:taskTotal?Math.round(completed.length/taskTotal*100):0,
+      counts:{completed:completed.length,inProgress:inProgress.length,delayed:delayed.length,achievements:achievements.length,issues:issues.length,logs:logs.length,total:taskTotal}};
   });
-  const totals=members.reduce((a,m)=>{for(const k of Object.keys(a))a[k]+=m.counts[k];return a},
-    {completed:0,inProgress:0,delayed:0,achievements:0,issues:0,logs:0});
-  const report={start,end,today,scope:me===ADMIN?'전체':'본인',members,totals};
+  const totals=members.reduce((a,m)=>{for(const k of Object.keys(a))a[k]+=m.counts[k]||0;return a},
+    {completed:0,inProgress:0,delayed:0,achievements:0,issues:0,logs:0,total:0});
+  const days=['월','화','수','목','금','토','일'].map((wd,i)=>{
+    const date=addDaysISO(start,i);
+    return {date,weekday:wd,isToday:date===today,isFuture:date>today};
+  });
+  const report={start,end,today,days,scope:me===ADMIN?'전체':'본인',members,totals};
   report.text=weeklyReportText(report);
   return report;
 }
@@ -247,6 +265,10 @@ function weeklyReportText(r){
   for(const m of r.members){
     L.push('');
     L.push('■ '+m.name);
+    if(m.daily){
+      const marks=m.daily.map(d=>d.weekday+(d.written?'✓':(d.state==='future'?'·':(d.state==='today'?'△':'✗')))).join(' ');
+      L.push('[일일 실적 작성] '+marks+'  (평일 '+m.writtenWeekdays+'/5일 작성)');
+    }
     const sec=(title,items,fmt)=>{
       L.push('['+title+'] '+items.length+'건');
       if(!items.length)L.push('- 없음');
