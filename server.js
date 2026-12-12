@@ -188,6 +188,79 @@ function myData(me) {
   };
 }
 
+
+// ===== 주간 업무 보고 (월~일) =====
+function isoOf(d){const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')}
+function mondayOf(dateStr){
+  let d=dateStr?new Date(dateStr+'T00:00:00'):new Date();
+  if(isNaN(d)) d=new Date();
+  const day=(d.getDay()+6)%7; d.setDate(d.getDate()-day); return isoOf(d);
+}
+function addDaysISO(iso,n){const d=new Date(iso+'T00:00:00');d.setDate(d.getDate()+n);return isoOf(d)}
+function inRange(iso,start,end){return !!iso&&iso>=start&&iso<=end}
+function weeklyReport(me,startParam){
+  const start=mondayOf(startParam), end=addDaysISO(start,6), today=todayISO();
+  const app=store.app;
+  let people;
+  if(me===ADMIN){
+    people=MEMBERS.slice();
+    const adminHas=[...(app.tasks||[]),...(app.logs||[]),...(app.achievements||[])].some(r=>r.owner===ADMIN);
+    if(adminHas) people=[ADMIN,...people];
+  } else people=[me];
+  const members=people.map(name=>{
+    const tasks=(app.tasks||[]).filter(t=>t.owner===name);
+    const logs=(app.logs||[]).filter(l=>l.owner===name&&inRange(l.date,start,end))
+      .sort((a,b)=>a.date.localeCompare(b.date));
+    const taskById={}; tasks.forEach(t=>taskById[t.id]=t);
+    const completedIds=new Set();
+    logs.forEach(l=>{if(l.status==='완료')completedIds.add(l.taskId)});
+    const completed=tasks.filter(t=>t.status==='완료'&&(completedIds.has(t.id)||inRange(t.completedAt,start,end)||(!t.completedAt&&inRange(t.created,start,end))))
+      .map(t=>({id:t.id,title:t.title,category:t.category||'',due:t.due||'',goal:t.goal||''}));
+    const doneIdSet=new Set(completed.map(t=>t.id));
+    const delayed=tasks.filter(t=>t.status!=='완료'&&t.due&&t.due<=end&&t.due<today)
+      .map(t=>({id:t.id,title:t.title,category:t.category||'',due:t.due,status:t.status}));
+    const delayedIds=new Set(delayed.map(t=>t.id));
+    const inProgress=tasks.filter(t=>t.status!=='완료'&&!delayedIds.has(t.id)&&(!t.created||t.created<=end))
+      .map(t=>({id:t.id,title:t.title,category:t.category||'',due:t.due||'',status:t.status,goal:t.goal||''}));
+    const achievements=(app.achievements||[]).filter(a=>a.owner===name&&inRange(a.date,start,end))
+      .map(a=>({id:a.id,title:a.title,category:a.category||'',detail:a.detail||'',impact:a.impact||'',date:a.date}));
+    const issues=logs.filter(l=>l.issue&&String(l.issue).trim())
+      .map(l=>({date:l.date,taskTitle:(taskById[l.taskId]||{}).title||'업무',issue:String(l.issue).trim()}));
+    const logLines=logs.map(l=>({date:l.date,taskTitle:(taskById[l.taskId]||{}).title||'업무',detail:l.detail||'',status:l.status||''}));
+    return {name,completed,inProgress,delayed,achievements,issues,logs:logLines,
+      counts:{completed:completed.length,inProgress:inProgress.length,delayed:delayed.length,achievements:achievements.length,issues:issues.length,logs:logs.length}};
+  });
+  const totals=members.reduce((a,m)=>{for(const k of Object.keys(a))a[k]+=m.counts[k];return a},
+    {completed:0,inProgress:0,delayed:0,achievements:0,issues:0,logs:0});
+  const report={start,end,today,scope:me===ADMIN?'전체':'본인',members,totals};
+  report.text=weeklyReportText(report);
+  return report;
+}
+function weeklyReportText(r){
+  const L=[];
+  L.push('[주간 업무 보고] 검사기술팀 검사운영 파트');
+  L.push('기간: '+r.start+'(월) ~ '+r.end+'(일)');
+  L.push('');
+  L.push('■ 파트 전체 요약');
+  L.push('- 완료 업무 '+r.totals.completed+'건 · 진행 중 '+r.totals.inProgress+'건 · 지연 '+r.totals.delayed+'건');
+  L.push('- 주요 성과 '+r.totals.achievements+'건 · 이슈/지원 요청 '+r.totals.issues+'건 · 일일 실적 '+r.totals.logs+'건');
+  for(const m of r.members){
+    L.push('');
+    L.push('■ '+m.name);
+    const sec=(title,items,fmt)=>{
+      L.push('['+title+'] '+items.length+'건');
+      if(!items.length)L.push('- 없음');
+      else items.forEach(it=>L.push('- '+fmt(it)));
+    };
+    sec('완료 업무',m.completed,t=>t.title+(t.due?' (목표일 '+t.due+')':''));
+    sec('진행 중 업무',m.inProgress,t=>t.title+(t.due?' (목표일 '+t.due+')':'')+(t.status&&t.status!=='진행'?' ['+t.status+']':''));
+    sec('지연 업무',m.delayed,t=>t.title+' (목표일 '+t.due+' 지남)');
+    sec('주요 성과',m.achievements,a=>a.title+(a.impact?' — '+a.impact:(a.detail?' — '+a.detail:'')));
+    sec('이슈 / 지원 요청',m.issues,i=>i.date+' '+i.taskTitle+': '+i.issue);
+  }
+  return L.join('\n');
+}
+
 // ===== HTTP =====
 function sendJSON(res, code, obj, downloadName) {
   const body = JSON.stringify(obj, null, 2);
@@ -245,6 +318,7 @@ const server = http.createServer(async (req, res) => {
       saveStore();
       return sendJSON(res, 200, { ok: true });
     }
+    if (p === '/api/weekly' && req.method === 'GET') return sendJSON(res, 200, weeklyReport(me, url.searchParams.get('start') || ''));
     if (p === '/api/my-data' && req.method === 'GET') {
       const fname = 'smartwork_' + me.replace(/[()]/g, '') + '_' + todayISO().replace(/-/g, '') + '.json';
       return sendJSON(res, 200, myData(me), encodeURIComponent(fname));

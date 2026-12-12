@@ -47,6 +47,7 @@ table{width:100%;border-collapse:collapse}th{text-align:left;color:#8a95a8;font-
   <button class="nav-btn" data-page="mywork"><span class="nav-icon">✓</span><span class="nav-text">My Work</span></button>
   <button class="nav-btn" data-page="team"><span class="nav-icon">♧</span><span class="nav-text">Team Work</span></button>
   <button class="nav-btn" data-page="performance"><span class="nav-icon">▥</span><span class="nav-text">Performance</span></button>
+  <button class="nav-btn" data-page="weekly"><span class="nav-icon">▤</span><span class="nav-text">주간 보고</span></button>
   <button class="nav-btn" data-page="competency"><span class="nav-icon">⬡</span><span class="nav-text">기술역량 관리</span></button>
   <div class="nav-label">MANAGEMENT</div>
   <button class="nav-btn" data-page="settings"><span class="nav-icon">⚙</span><span class="nav-text">Settings</span></button>
@@ -96,6 +97,7 @@ function save(){clearTimeout(saveTimer);saveTimer=setTimeout(pushData,250)}
 async function pushData(){try{let r=await api('/api/data',{method:'POST',body:{data}});if(!r.ok){let e=await r.json().catch(()=>({}));alert('저장 거부: '+(e.error||r.status)+'\n최신 데이터를 다시 불러옵니다.');await loadData();render()}}catch(err){alert('서버에 연결할 수 없습니다. PL PC 서버가 켜져 있는지 확인하세요.')}}
 async function loadData(){let r=await api('/api/data');if(r.ok){let j=await r.json();data=j.data}}
 let currentUser='PL',page='dashboard',selectedPeriod='이번 달',modalAction=null,teamTab='all',sampleTarget='박정수 책임';
+let weekOffset=0,weeklyCache=null;
 const skillNames=['검사 도메인 지식','설비 이해도','검사 시스템 이해도','데이터 분석·활용','프로그래밍·자동화','AI / AX 역량'];
 const skillGuides=[
  {name:'검사 도메인 지식',desc:'Display 제품과 제조 공정의 특성, 검사 목적, 불량 유형 및 품질 판정 기준을 이해하고 검사 현상을 공정·제품 맥락에서 해석하는 능력입니다.',examples:'공정 흐름과 검사 목적 설명, 주요 불량 유형·발생 특성 이해, 품질 판정 기준 해석, 불량과 공정 조건의 연관성 파악'},
@@ -138,10 +140,45 @@ function taskRows(tasks,withOwner=false){if(!tasks.length)return `<tr><td colspa
 function visibleTasks(){return isPL()?data.tasks:data.tasks.filter(t=>t.owner===currentUser)}
 function visibleLogs(){return isPL()?data.logs:data.logs.filter(l=>l.owner===currentUser)}
 function visibleAchs(){return isPL()?data.achievements:data.achievements.filter(a=>a.owner===currentUser)}
+
+function memberProgressPanel(){
+ let names=isPL()?data.members:[currentUser];
+ let mon=weekMondayISO(0),today=todayISO();
+ let cards=names.map(n=>{
+  let ts=data.tasks.filter(t=>t.owner===n);
+  let done=ts.filter(t=>t.status==='완료').length;
+  let late=ts.filter(t=>t.status!=='완료'&&t.due&&t.due<today).length;
+  let prog=ts.filter(t=>t.status!=='완료').length-late;
+  let pct=ts.length?Math.round(done/ts.length*100):0;
+  let weekLogs=data.logs.filter(l=>l.owner===n&&l.date>=mon&&l.date<=today);
+  let todayLog=weekLogs.some(l=>l.date===today);
+  let lastLog=data.logs.filter(l=>l.owner===n).map(l=>l.date).sort().pop()||'';
+  let issues=weekLogs.filter(l=>l.issue&&String(l.issue).trim()).length;
+  let barColor=late?'var(--red)':pct>=70?'var(--green)':'var(--blue)';
+  return `<div class="card" style="padding:16px">
+   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+    <div class="person"><span class="mini-avatar">${avatarName(n)}</span><b>${esc(n)}</b></div>
+    <span class="status ${weekLogs.length?'s-good':'s-warn'}">${weekLogs.length?'이번 주 실적 입력':'이번 주 실적 미입력'}</span>
+   </div>
+   <div style="display:flex;align-items:baseline;gap:8px;margin:14px 0 6px"><span style="font-size:26px;font-weight:800">${pct}%</span><span class="muted">진행률 (완료 ${done}/${ts.length}건)</span></div>
+   <div class="progress" style="height:10px"><i style="width:${pct}%;background:${barColor}"></i></div>
+   <div style="display:flex;gap:14px;margin-top:12px;font-size:13px;flex-wrap:wrap">
+    <span>✅ 완료 <b>${done}</b></span><span>🔵 진행 <b>${prog}</b></span><span style="color:${late?'var(--red)':'inherit'}">🔴 지연 <b>${late}</b></span>
+   </div>
+   <div class="sub" style="margin-top:10px;line-height:1.7">
+    이번 주 실적 ${weekLogs.length}건 · 오늘 ${todayLog?'입력 완료':'미입력'}<br>
+    최근 실적 ${lastLog||'없음'}${issues?` · <span style="color:var(--red)">이슈 ${issues}건</span>`:''}
+   </div>
+  </div>`;
+ }).join('');
+ return `<div class="card" style="margin-bottom:18px"><h3 class="section-title">파트원별 업무 진척 현황 <span class="section-meta">이번 주 ${mon}(월) ~ 오늘 · 실시간</span></h3>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:14px">${cards}</div></div>`;
+}
 function dashboard(){let tasks=visibleTasks(),done=tasks.filter(t=>t.status==='완료').length,progress=tasks.filter(t=>t.status==='진행').length,late=tasks.filter(t=>t.status!=='완료'&&t.due<todayISO()).length,ach=visibleAchs().length;
 let memberRows=(isPL()?data.members:[currentUser]).map(n=>{let ts=tasks.filter(t=>t.owner===n),d=ts.filter(t=>t.status==='완료').length,p=ts.length?Math.round(d/ts.length*100):0;return `<tr><td><div class="person"><span class="mini-avatar">${avatarName(n)}</span>${esc(n)}</div></td><td>${ts.length}</td><td>${d}</td><td>${ts.filter(t=>t.status==='진행').length}</td><td>${ts.filter(t=>t.status!=='완료'&&t.due<todayISO()).length}</td><td><div style="display:flex;align-items:center;gap:8px"><div class="progress" style="width:75px"><i style="width:${p}%"></i></div><b>${p}%</b></div></td></tr>`}).join('');
 return pageHead('OVERVIEW','팀 업무 대시보드','파트 전체 업무 진행 상황과 주요 이슈를 한눈에 확인합니다.',`<button class="btn" onclick="openTask()">＋ 업무 등록</button>`)+
 `<div class="grid kpis">${kpi('전체 업무',tasks.length+'건','등록된 업무 기준')}${kpi('완료 업무',done+'건',`<strong>${tasks.length?Math.round(done/tasks.length*100):0}%</strong> 완료 비율`)}${kpi('진행 중',progress+'건','현재 수행 중')}${kpi('지연 업무',late+'건',late?'<span style="color:var(--red)">확인 필요</span>':'지연 없음')}${kpi('누적 주요 성과',ach+'건','성과 등록 기준')}</div>
+${memberProgressPanel()}
 <div class="grid two-col"><div class="card"><h3 class="section-title">파트원별 업무 현황 <span class="section-meta">현재 등록 업무 기준</span></h3><div class="table-wrap"><table><thead><tr><th>파트원</th><th>계획</th><th>완료</th><th>진행</th><th>지연</th><th>완료율</th></tr></thead><tbody>${memberRows}</tbody></table></div></div>
 <div class="card"><h3 class="section-title">주요 이슈 및 확인 사항</h3>${late?tasks.filter(t=>t.status!=='완료'&&t.due<todayISO()).map(t=>`<div class="issue"><i class="dot" style="background:var(--red)"></i><div><strong>${esc(t.title)}</strong><p>${esc(t.owner)} · 목표일 ${esc(t.due)} 지남</p></div></div>`).join(''):'<div class="issue"><i class="dot" style="background:var(--green)"></i><div><strong>현재 등록된 지연 업무가 없습니다.</strong><p>매일 실적을 입력하면 현황이 자동 갱신됩니다.</p></div></div>'}
 <div class="issue"><i class="dot"></i><div><strong>PL 피드백 대기</strong><p>${data.feedbacks.filter(f=>f.reply&&(isPL()||f.owner===currentUser)).length}건의 피드백 기록 · 성과 및 지원 요청을 확인하세요.</p></div></div><div class="issue"><i class="dot" style="background:var(--blue)"></i><div><strong>주간 기록 관리</strong><p>파트원들이 주간 계획과 일일 실적을 빠짐없이 입력하도록 안내해 주세요.</p></div></div></div></div>
@@ -200,6 +237,56 @@ function sampleDashboard(){page='competency';return competency()}
 function toggleEvalTarget(){let t=$('evalType').value;$('evalTargetWrap').classList.toggle('hidden',t==='self');$('evalHelp').textContent=t==='self'?'자기평가: 본인의 기술 수준을 1~5점으로 입력하세요.':'동료평가: PL을 포함해 함께 업무한 구성원이 동일한 기준으로 평가합니다.'}
 function saveCompetency(){let type=$('evalType').value,target=type==='self'?competencyPerson():$('evalTarget').value;if(type==='peer'&&target===competencyPerson()){alert('본인은 동료평가 대상에서 제외됩니다.');return}let scores=skillNames.map((_,i)=>Number($('eval'+i).value));if(type==='self'){data.competency.self[target]=scores;data.competency.selfMeta=data.competency.selfMeta||{};data.competency.selfMeta[target]=new Date().toISOString()}else{data.competency.peer=data.competency.peer.filter(v=>!(v.by===competencyPerson()&&v.target===target));data.competency.peer.push({by:competencyPerson(),target,scores,date:todayISO(),updatedAt:new Date().toISOString()})}save();render();alert('평가를 저장했습니다.')}
 function exportCompetency(){let blob=new Blob([JSON.stringify(data.competency,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='competency-assessment-'+todayISO()+'.json';a.click();URL.revokeObjectURL(a.href)}
+
+function weekMondayISO(offset){let d=new Date();let day=(d.getDay()+6)%7;d.setDate(d.getDate()-day+(offset||0)*7);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function moveWeek(n){weekOffset+=n;render()}
+function goThisWeek(){weekOffset=0;render()}
+async function loadWeekly(){
+ let start=weekMondayISO(weekOffset);
+ let box=$('weeklyBody');if(!box)return;
+ try{
+  let r=await api('/api/weekly?start='+start);
+  if(!r.ok)throw new Error('load');
+  weeklyCache=await r.json();
+  if(page==='weekly'&&$('weeklyBody'))$('weeklyBody').innerHTML=weeklyHtml(weeklyCache);
+ }catch(e){if($('weeklyBody'))$('weeklyBody').innerHTML='<div class="card"><div class="empty">주간 보고를 불러오지 못했습니다. 서버 연결을 확인하세요.</div></div>'}
+}
+function weeklyList(title,items,fmt,color){
+ return `<div style="margin-top:12px"><b style="color:${color}">${title}</b> <span class="muted">${items.length}건</span>`+
+ (items.length?items.map(it=>`<div class="issue"><i class="dot" style="background:${color}"></i><div><strong>${esc(fmt(it).t)}</strong>${fmt(it).s?`<p>${esc(fmt(it).s)}</p>`:''}</div></div>`).join(''):'<div class="empty" style="padding:8px 0">없음</div>')+'</div>';
+}
+function weeklyHtml(r){
+ let head=`<div class="grid kpis">${kpi('완료 업무',r.totals.completed+'건','이번 주 기준')}${kpi('진행 중',r.totals.inProgress+'건','현재 진행')}${kpi('지연 업무',r.totals.delayed+'건',r.totals.delayed?'<span style="color:var(--red)">확인 필요</span>':'지연 없음')}${kpi('주요 성과',r.totals.achievements+'건','이번 주 등록')}${kpi('이슈/지원 요청',r.totals.issues+'건','일일 실적 기준')}</div>`;
+ let cards=r.members.map(m=>`<div class="card" style="margin-top:16px"><h3 class="section-title">${esc(m.name)} <span class="section-meta">완료 ${m.counts.completed} · 진행 ${m.counts.inProgress} · 지연 ${m.counts.delayed} · 실적 ${m.counts.logs}건</span></h3>`+
+  weeklyList('완료 업무',m.completed,t=>({t:t.title,s:t.due?'목표일 '+t.due:''}),'var(--green)')+
+  weeklyList('진행 중 업무',m.inProgress,t=>({t:t.title,s:(t.due?'목표일 '+t.due:'')+(t.goal?' · '+t.goal:'')}),'var(--blue)')+
+  weeklyList('지연 업무',m.delayed,t=>({t:t.title,s:'목표일 '+t.due+' 지남'}),'var(--red)')+
+  weeklyList('주요 성과',m.achievements,a=>({t:a.title,s:a.impact||a.detail||''}),'var(--amber)')+
+  weeklyList('이슈 / 지원 요청',m.issues,i=>({t:i.issue,s:i.date+' · '+i.taskTitle}),'var(--red)')+
+  `</div>`).join('');
+ return head+cards+`<div class="card" style="margin-top:16px"><h3 class="section-title">보고 텍스트 미리보기</h3><pre style="white-space:pre-wrap;font:inherit;font-size:13px;line-height:1.7;margin:0">${esc(r.text)}</pre></div>`;
+}
+function weekly(){
+ let start=weekMondayISO(weekOffset);
+ let endD=new Date(start+'T00:00:00');endD.setDate(endD.getDate()+6);
+ let end=endD.getFullYear()+'-'+String(endD.getMonth()+1).padStart(2,'0')+'-'+String(endD.getDate()).padStart(2,'0');
+ setTimeout(loadWeekly,0);
+ return pageHead('WEEKLY REPORT','주간 업무 보고',(isPL()?'파트 전체':'내 업무')+'의 한 주(월~일) 완료·진행·지연·성과·이슈를 자동으로 정리합니다.',
+  `<button class="btn" onclick="copyWeeklyText()">보고 텍스트 복사</button>`)+
+ `<div class="toolbar"><button class="btn secondary small" onclick="moveWeek(-1)">← 이전 주</button><button class="btn light small" onclick="goThisWeek()">이번 주</button><button class="btn secondary small" onclick="moveWeek(1)">다음 주 →</button><b style="margin-left:6px">${start}(월) ~ ${end}(일)</b>${weekOffset===0?' <span class="status s-blue">이번 주</span>':''}</div>
+ <div id="weeklyBody"><div class="card"><div class="empty">불러오는 중…</div></div></div>`;
+}
+async function copyWeeklyText(){
+ if(!weeklyCache||weeklyCache.start!==weekMondayISO(weekOffset)){await loadWeekly()}
+ if(!weeklyCache){alert('보고 내용을 불러오지 못했습니다.');return}
+ let text=weeklyCache.text;
+ try{await navigator.clipboard.writeText(text);alert('주간 보고 텍스트를 복사했습니다. 메일이나 메신저에 붙여넣으세요.')}
+ catch(e){
+  let ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();
+  try{document.execCommand('copy');alert('주간 보고 텍스트를 복사했습니다.')}catch(e2){prompt('아래 텍스트를 복사하세요',text)}
+  ta.remove();
+ }
+}
 function settings(){return pageHead('SETTINGS','관리 설정','파트원과 업무 분류를 관리합니다.')+`<div class="grid two-col"><div class="card"><h3 class="section-title">파트원 관리</h3><div class="table-wrap"><table><thead><tr><th>이름</th><th>역할</th></tr></thead><tbody>${data.members.map(n=>`<tr><td><b>${esc(n)}</b></td><td>파트원</td></tr>`).join('')}</tbody></table></div><div class="note">현재 파트원 명단은 박정수 책임, 이정식 책임, 이지민 선임, 정영석 선임, 최은혁 선임으로 설정했습니다. 서종학 PL은 별도 평가 대상자로 관리합니다.</div></div>
 <div class="card"><h3 class="section-title">업무 유형</h3>${categories.map(c=>`<div class="issue"><i class="dot" style="background:var(--blue)"></i><div><strong>${esc(c)}</strong></div></div>`).join('')}<div class="note">업무 유형은 분석과 성과 분류에 사용됩니다. 초기에는 위 6개 유형으로 운영하고, 실제 사용 후 조정하는 것을 권장합니다.</div></div></div>
 <div class="card" style="margin-top:16px"><h3 class="section-title">내 데이터 가져가기</h3><p class="sub">데이터는 PL PC 서버에 저장됩니다. 본인이 작성한 업무·실적·성과·평가를 파일로 내려받을 수 있습니다.</p>
@@ -210,7 +297,7 @@ ${isPL()?'<button class="btn secondary" onclick="exportData()">전체 백업 다
 ${isPL()?'<h4 style="margin:16px 0 8px">파트원 계정 관리 (PL)</h4><div id="accountList" class="sub">불러오는 중…</div><div class="toolbar" style="margin-top:10px"><select id="acctName" class="field" style="max-width:200px">'+loginPeople.map(n=>`<option>${esc(n)}</option>`).join('')+'</select><input id="acctPw" type="password" class="field" style="max-width:220px" placeholder="초기 비밀번호 (4자 이상)"><button class="btn" onclick="setAccount()">계정 생성 / 비밀번호 초기화</button></div><div class="note">초기 비밀번호를 정해 파트원에게 알려 주세요. 파트원은 로그인 후 설정에서 비밀번호를 바꿀 수 있습니다.</div>':''}
 <div class="notice">⚠️ 이 시스템은 회사 내부망 전용입니다. 서버 PC가 켜져 있어야 접속할 수 있습니다.</div></div>`}
 
-function render(){initUser();if(page==='settings'&&isPL())loadAccounts();$('crumb').textContent={dashboard:'Dashboard',mywork:'My Work',team:'Team Work',performance:'Performance',competency:'기술역량 관리',sampleDashboard:'기술역량 대시보드',settings:'Settings'}[page];$('appContent').innerHTML=({dashboard,mywork,team,performance,competency,sampleDashboard,settings})[page]()}
+function render(){initUser();if(page==='settings'&&isPL())loadAccounts();$('crumb').textContent={dashboard:'Dashboard',mywork:'My Work',team:'Team Work',performance:'Performance',competency:'기술역량 관리',sampleDashboard:'기술역량 대시보드',weekly:'주간 보고',settings:'Settings'}[page];$('appContent').innerHTML=({dashboard,mywork,team,performance,competency,sampleDashboard,weekly,settings})[page]()}
 function openModal(title,body,saveFn){$('modalTitle').textContent=title;$('modalBody').innerHTML=body;modalAction=saveFn;$('modalBack').classList.add('show')}
 function closeModal(){$('modalBack').classList.remove('show');modalAction=null}
 $('modalClose').onclick=$('modalCancel').onclick=closeModal;$('modalSave').onclick=()=>{if(modalAction&&modalAction())closeModal()};
@@ -226,7 +313,7 @@ function openLog(taskId){let opts=data.tasks.filter(t=>isPL()||t.owner===current
 <div class="form-item"><label>작성 날짜</label><input class="field" id="lDate" type="date" value="${todayISO()}"></div>
 <div class="form-item"><label>진행 상태</label><select id="lStatus"><option>진행</option><option>완료</option><option>보류</option></select></div>
 <div class="form-item full"><label>오늘 수행한 내용 *</label><textarea id="lDetail" placeholder="오늘 실제로 수행한 내용을 한두 문장으로 입력"></textarea></div>
-<div class="form-item full"><label>이슈 / 지원 요청 (선택)</label><textarea id="lIssue" placeholder="문제 또는 PL 지원이 필요한 내용이 있을 때만 입력"></textarea></div></div>`,()=>{let detail=$('lDetail').value.trim();if(!detail){alert('오늘 수행한 내용을 입력해 주세요.');return false}let task=data.tasks.find(t=>t.id===$('lTask').value);data.logs.push({id:uid(),taskId:task.id,owner:task.owner,date:$('lDate').value,status:$('lStatus').value,detail,issue:$('lIssue').value,updatedAt:new Date().toISOString()});if($('lStatus').value==='완료')task.status='완료';else if($('lStatus').value==='진행'&&task.status==='완료')task.status='진행';save();render();return true})}
+<div class="form-item full"><label>이슈 / 지원 요청 (선택)</label><textarea id="lIssue" placeholder="문제 또는 PL 지원이 필요한 내용이 있을 때만 입력"></textarea></div></div>`,()=>{let detail=$('lDetail').value.trim();if(!detail){alert('오늘 수행한 내용을 입력해 주세요.');return false}let task=data.tasks.find(t=>t.id===$('lTask').value);data.logs.push({id:uid(),taskId:task.id,owner:task.owner,date:$('lDate').value,status:$('lStatus').value,detail,issue:$('lIssue').value,updatedAt:new Date().toISOString()});if($('lStatus').value==='완료'){task.status='완료';task.completedAt=$('lDate').value}else if($('lStatus').value==='진행'&&task.status==='완료'){task.status='진행';delete task.completedAt}save();render();return true})}
 function openAchievement(){let owners=isPL()?data.members:[currentUser];openModal('주요 성과 등록',`<div class="form-grid">
 <div class="form-item"><label>담당자</label><select id="aOwner">${owners.map(n=>`<option>${esc(n)}</option>`).join('')}</select></div>
 <div class="form-item"><label>성과 유형</label><select id="aCategory">${categories.map(c=>`<option>${esc(c)}</option>`).join('')}</select></div>
