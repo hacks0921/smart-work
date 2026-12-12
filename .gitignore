@@ -1,0 +1,7 @@
+# 실제 운영 데이터는 GitHub에 올리지 않음 (업무·평가·계정 해시 포함)
+data.json
+data.json.bak*
+data.json.tmp*
+smartwork_*.json
+smart-work-backup-*.json
+*.log
