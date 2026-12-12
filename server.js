@@ -244,7 +244,8 @@ function weeklyReport(me,startParam){
     const elapsedWeekdays=daily.slice(0,5).filter(d=>d.date<=today).length;
     const writtenDays=daily.filter(d=>d.written).length;
     const taskTotal=completed.length+inProgress.length+delayed.length;
-    return {name,completed,inProgress,delayed,achievements,issues,logs:logLines,daily,
+    const planAchievement=planStats(prEntries().filter(e=>e.owner===name&&e.weekStart===start));
+    return {name,completed,inProgress,delayed,achievements,issues,logs:logLines,daily,planAchievement,
       writtenDays,writtenWeekdays,elapsedWeekdays,
       progressPct:taskTotal?Math.round(completed.length/taskTotal*100):0,
       counts:{completed:completed.length,inProgress:inProgress.length,delayed:delayed.length,achievements:achievements.length,issues:issues.length,logs:logs.length,total:taskTotal}};
@@ -270,6 +271,7 @@ function weeklyReportText(r){
   for(const m of r.members){
     L.push('');
     L.push('■ '+m.name);
+    if(m.planAchievement&&m.planAchievement.total)L.push('[주간 계획 달성] '+m.planAchievement.label+' · 부분 '+m.planAchievement.partial+'건 · 미달성 '+m.planAchievement.missed+'건 · 달성률 '+m.planAchievement.ratePct+'%');
     if(m.daily){
       const marks=m.daily.map(d=>d.weekday+(d.written?'✓':(d.state==='future'?'·':(d.state==='today'?'△':'✗')))).join(' ');
       L.push('[일일 실적 작성] '+marks+'  (평일 '+m.writtenWeekdays+'/5일 작성)');
@@ -326,6 +328,11 @@ function sanitizeEntry(b, me, existing) {
     body: String(b.body || '').slice(0, 20000),
     table, images,
     linkedTaskId: b.linkedTaskId ? String(b.linkedTaskId).slice(0, 64) : null,
+    linkedPlanId: type === 'result' && b.linkedPlanId ? String(b.linkedPlanId).slice(0, 64) : null,
+    // 달성 체크는 계획 항목에만: 'done'(완료) | 'partial'(부분) | 'missed'(미달성) | null(미체크)
+    achievement: type === 'plan' && ['done', 'partial', 'missed'].includes(b.achievement) ? b.achievement
+      : (type === 'plan' && existing ? (existing.achievement || null) : null),
+    carriedFrom: existing ? (existing.carriedFrom || null) : (b.carriedFrom ? String(b.carriedFrom).slice(0, 64) : null),
     createdAt: existing ? existing.createdAt : now,
     updatedAt: now
   } };
@@ -341,6 +348,51 @@ function prVisible(me, ownerFilter) {
   else if (ownerFilter && PEOPLE.includes(ownerFilter)) list = list.filter(e => e.owner === ownerFilter);
   return list;
 }
+
+// ===== 주간 계획 달성 현황 / 이월 (단순 운영: 월요일 계획 → 금요일 전 달성 체크) =====
+function planStats(entries) {
+  const plans = entries.filter(e => e.type === 'plan');
+  const done = plans.filter(e => e.achievement === 'done').length;
+  const partial = plans.filter(e => e.achievement === 'partial').length;
+  const missed = plans.filter(e => e.achievement === 'missed').length;
+  const unchecked = plans.length - done - partial - missed;
+  // 달성률: 완료 1점, 부분 0.5점
+  const ratePct = plans.length ? Math.round((done + partial * 0.5) / plans.length * 100) : 0;
+  return { total: plans.length, done, partial, missed, unchecked, ratePct,
+    label: plans.length ? plans.length + '건 중 ' + done + '건 달성' : '계획 없음' };
+}
+function planSummary(me, startParam) {
+  const start = mondayOf(startParam), end = addDaysISO(start, 6);
+  const people = me === ADMIN ? PEOPLE.slice() : [me];
+  const entries = prEntries().filter(e => e.weekStart === start);
+  const members = people.map(name => {
+    const mine = entries.filter(e => e.owner === name);
+    return { name, ...planStats(mine),
+      plans: mine.filter(e => e.type === 'plan').map(e => ({ id: e.id, title: e.title, category: e.category, achievement: e.achievement || null })),
+      results: mine.filter(e => e.type === 'result').length };
+  });
+  const totals = planStats(entries.filter(e => people.includes(e.owner)));
+  return { start, end, today: todayISO(), scope: me === ADMIN ? '전체' : '본인', members, totals };
+}
+// 지난주 미달성(부분/미달성/미체크) 계획을 이번 주로 복사. 같은 제목이 이미 있으면 건너뜀.
+function carryOver(me, toWeekParam) {
+  const toWeek = mondayOf(toWeekParam || '');
+  const fromWeek = addDaysISO(toWeek, -7);
+  const all = prEntries();
+  const existingTitles = new Set(all.filter(e => e.owner === me && e.weekStart === toWeek && e.type === 'plan').map(e => e.title));
+  const source = all.filter(e => e.owner === me && e.weekStart === fromWeek && e.type === 'plan' && e.achievement !== 'done');
+  const now = new Date().toISOString();
+  let carried = 0, skipped = 0;
+  for (const e of source) {
+    if (existingTitles.has(e.title)) { skipped++; continue; }
+    all.push({ ...clone(e), id: crypto.randomBytes(8).toString('hex'), weekStart: toWeek,
+      achievement: null, carriedFrom: e.id, createdAt: now, updatedAt: now });
+    existingTitles.add(e.title); carried++;
+  }
+  if (carried) saveStore();
+  return { ok: true, fromWeek, toWeek, carried, skipped, candidates: source.length };
+}
+
 function monthlyRollup(me, monthParam, quarterParam) {
   let start, end, label;
   const qm = /^(\d{4})-Q([1-4])$/.exec(quarterParam || '');
@@ -373,6 +425,7 @@ function monthlyRollup(me, monthParam, quarterParam) {
   const counts = { plan: 0, result: 0, byCategory: {} };
   PR_CATEGORIES.forEach(c => counts.byCategory[c] = { plan: 0, result: 0 });
   entries.forEach(e => { counts[e.type]++; counts.byCategory[e.category][e.type]++; });
+  counts.achievement = planStats(entries);
   const r = { label, start, end, scope: me === ADMIN ? '전체' : '본인', weeks, counts, total: entries.length };
   r.text = monthlyRollupText(r);
   return r;
@@ -380,13 +433,15 @@ function monthlyRollup(me, monthParam, quarterParam) {
 function monthlyRollupText(r) {
   const L = ['[' + r.label + ' 실적 정리] 검사기술팀 검사운영 파트',
     '기간: ' + r.start + ' ~ ' + r.end,
-    '계획 ' + r.counts.plan + '건 · 결과 ' + r.counts.result + '건'];
+    '계획 ' + r.counts.plan + '건 · 결과 ' + r.counts.result + '건' +
+      (r.counts.achievement ? ' · 계획 달성 ' + r.counts.achievement.label + ' (달성률 ' + r.counts.achievement.ratePct + '%)' : '')];
   for (const w of r.weeks) {
     L.push('', '■ ' + w.weekStart + '(월) ~ ' + w.weekEnd + '(일) 주');
     for (const m of w.members) {
       L.push('  [' + m.name + ']');
       for (const e of m.entries) {
-        L.push('  - ' + (e.type === 'plan' ? '계획' : '결과') + ' · ' + e.category + ' · ' + e.title);
+        L.push('  - ' + (e.type === 'plan' ? '계획' : '결과') + ' · ' + e.category + ' · ' + e.title +
+          (e.type === 'plan' && e.achievement ? ' [' + ({done:'완료',partial:'부분 달성',missed:'미달성'})[e.achievement] + ']' : ''));
         if (e.body) e.body.split('\n').forEach(line => { if (line.trim()) L.push('      ' + line.trim()); });
         if (e.table) e.table.forEach(row => L.push('      | ' + row.join(' | ') + ' |'));
         if (e.images && e.images.length) L.push('      (이미지 ' + e.images.length + '장 첨부)');
@@ -457,6 +512,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/weekly' && req.method === 'GET') return sendJSON(res, 200, weeklyReport(me, url.searchParams.get('start') || ''));
 
+    if (p === '/api/plan-summary' && req.method === 'GET') return sendJSON(res, 200, planSummary(me, url.searchParams.get('start') || ''));
+    if (p === '/api/plan-results/carry-over' && req.method === 'POST') {
+      const b = await readBody(req);
+      return sendJSON(res, 200, carryOver(me, b.toWeekStart || b.start || ''));
+    }
     if (p === '/api/plan-results' && req.method === 'GET') {
       const start = mondayOf(url.searchParams.get('start') || '');
       const entries = prVisible(me, url.searchParams.get('owner') || '')
@@ -471,6 +531,20 @@ const server = http.createServer(async (req, res) => {
       prEntries().push(r.entry);
       saveStore();
       return sendJSON(res, 200, { ok: true, entry: r.entry });
+    }
+    const achMatch = /^\/api\/plan-results\/([a-z0-9]+)\/achievement$/.exec(p);
+    if (achMatch && req.method === 'POST') {
+      const entry = prEntries().find(e => e.id === achMatch[1]);
+      if (!entry) return sendJSON(res, 404, { error: '항목을 찾을 수 없습니다.' });
+      if (entry.owner !== me) return sendJSON(res, 403, { error: '본인 계획만 달성 체크할 수 있습니다.' });
+      if (entry.type !== 'plan') return sendJSON(res, 400, { error: '계획 항목만 달성 체크할 수 있습니다.' });
+      const b = await readBody(req);
+      if (!['done', 'partial', 'missed', null].includes(b.achievement)) return sendJSON(res, 400, { error: '달성 상태가 올바르지 않습니다. (done/partial/missed/null)' });
+      entry.achievement = b.achievement;
+      entry.updatedAt = new Date().toISOString();
+      saveStore();
+      const stats = planStats(prEntries().filter(e => e.owner === me && e.weekStart === entry.weekStart));
+      return sendJSON(res, 200, { ok: true, entry, stats });
     }
     const prMatch = /^\/api\/plan-results\/([a-z0-9]+)$/.exec(p);
     if (prMatch && (req.method === 'PUT' || req.method === 'DELETE')) {
