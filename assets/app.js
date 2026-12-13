@@ -1149,7 +1149,7 @@
       const peerFootHtml = pReady
         ? `동료 <b>${fmt(mean(pPeer))}</b> (${pVotes.length}명)`
         : (pMyVote
-          ? `내 입력 <b>${fmt(mean(pMyVote.scores))}</b> (${pVotes.length}/${core.MIN_PEER_DISCLOSURE_COUNT}명)`
+          ? `동료(내 평가) <b>${fmt(mean(pMyVote.scores))}</b> (${pVotes.length}/${core.MIN_PEER_DISCLOSURE_COUNT}명)`
           : `동료 <b>비공개</b> (${pVotes.length}/${core.MIN_PEER_DISCLOSURE_COUNT}명)`);
       const pComp = compositeFor(personName);
       const pCompMean = mean(pComp);
@@ -1212,7 +1212,7 @@
             <div class="legend" style="margin:0">
               <span><i style="background:#3867e8"></i>자기평가</span>
               <span><i style="background:#e28a25"></i>동료평균(3명+)</span>
-              <span><i class="dashed"></i>내 입력(3명 미만)</span>
+              <span><i class="dashed"></i>동료(내 평가·3명 미만)</span>
               ${compShowPrev ? `<span><i style="background:#94a3b8"></i>전분기(${esc(prevQ)})</span>` : ''}
             </div>
           </div>
@@ -1228,7 +1228,7 @@
             </div>
             <div class="comp-mini-scores">
               <div class="comp-mini-box"><small>자기평균</small><b>${fmt(mean(self))}</b></div>
-              <div class="comp-mini-box"><small>${peerReady ? '동료평균' : (targetMyVote ? '내 입력' : '동료평균')}</small><b>${peerReady ? fmt(mean(peer)) : (targetMyVote ? fmt(mean(targetMyVote.scores)) : '비공개')}</b></div>
+              <div class="comp-mini-box"><small>${peerReady ? '동료평균' : (targetMyVote ? '동료(내 평가)' : '동료평균')}</small><b>${peerReady ? fmt(mean(peer)) : (targetMyVote ? fmt(mean(targetMyVote.scores)) : '비공개')}</b></div>
               <div class="comp-mini-box" style="background:#edf2ff"><small>종합</small><b style="color:#315bd1">${fmt(mean(comp))}</b></div>
             </div>
             <div style="font-size:10.5px;color:var(--muted);background:#f8fafc;border:1px solid var(--line);border-radius:7px;padding:5px 8px;line-height:1.45">
