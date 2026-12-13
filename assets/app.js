@@ -327,13 +327,28 @@
     }
   }
 
+  function formatTodayBadgeHtml() {
+    const todayIso = core.todayISO();
+    const parts = todayIso.split('-').map(Number);
+    const dt = new Date(parts[0], (parts[1] || 1) - 1, parts[2] || 1);
+    const dayIdx = dt.getDay();
+    const dowLabels = ['일', '월', '화', '수', '목', '금', '토'];
+    const holiday = typeof core.getHolidayName === 'function' ? core.getHolidayName(todayIso) : '';
+    const dowCls = (dayIdx === 0 || holiday) ? 'is-sun' : (dayIdx === 6 ? 'is-sat' : '');
+    const holidayTag = holiday ? `<span class="holiday-tag">${esc(holiday)}</span>` : '';
+    return `<div class="dash-today-badge" title="오늘 날짜 (${esc(todayIso)})"><span class="dash-today-dot"></span><span>${parts[0]}년 ${parts[1]}월 ${parts[2]}일</span><span class="dash-today-dow ${dowCls}">(${dowLabels[dayIdx]})</span>${holidayTag}</div>`;
+  }
+
   function dashboard() {
     setTimeout(loadDashboard, 0);
     return pageHead('DASHBOARD', '대시보드', '오늘 근무 · 이번 주 업무계획 달성 · 연간 KPI 진척을 한눈에 확인합니다.',
-      `<div class="row-actions">
-        <button class="btn secondary small" onclick="shiftDashAnchor(-7)">← 이전 주</button>
-        <button class="btn light small" onclick="resetDashToday()">이번 주</button>
-        <button class="btn secondary small" onclick="shiftDashAnchor(7)">다음 주 →</button>
+      `<div class="dash-head-right">
+        ${formatTodayBadgeHtml()}
+        <div class="row-actions">
+          <button class="btn secondary small" onclick="shiftDashAnchor(-7)">← 이전 주</button>
+          <button class="btn light small" onclick="resetDashToday()">이번 주</button>
+          <button class="btn secondary small" onclick="shiftDashAnchor(7)">다음 주 →</button>
+        </div>
       </div>`) +
       `<div id="dashBody">${dashCache ? renderDashboardContent(dashCache) : '<div class="card"><div class="empty">불러오는 중…</div></div>'}</div>`;
   }

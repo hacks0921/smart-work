@@ -365,6 +365,12 @@ textarea{min-height:72px;resize:vertical}
 .sch-none{background:#f2f4f8;color:#8a95ab;border:1px dashed #d3dae8;font-weight:600}
 
 /* 간결 대시보드 (오늘 근무 · 주간 비교 · 연간 진척) */
+.dash-head-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.dash-today-badge{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:10px;background:#fff;border:1px solid #d5e0f7;box-shadow:0 2px 8px rgba(56,103,232,.08);font-size:13px;font-weight:800;color:var(--ink);white-space:nowrap}
+.dash-today-dot{width:8px;height:8px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 3px #edf2ff;flex:none}
+.dash-today-dow{color:var(--blue);font-weight:800}
+.dash-today-dow.is-sun{color:var(--red)}
+.dash-today-dow.is-sat{color:#2563eb}
 .dash-top{display:grid;grid-template-columns:1.8fr 1fr 1fr;gap:12px;margin-bottom:12px}
 .dash-top .card{padding:12px 14px}
 .dash-today-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
