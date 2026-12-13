@@ -440,8 +440,12 @@ textarea{min-height:72px;resize:vertical}
 .dash-today-dow{color:var(--blue);font-weight:800}
 .dash-today-dow.is-sun{color:var(--red)}
 .dash-today-dow.is-sat{color:#2563eb}
-.dash-top{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.dash-top{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:12px;margin-bottom:12px}
 .dash-top .card{padding:12px 14px}
+.card.kpi-hero{border:1.5px solid #9db7f8;background:linear-gradient(135deg,#f5f8ff 0%,#ffffff 65%);box-shadow:0 8px 24px rgba(56,103,232,.10);transition:transform .12s,box-shadow .15s}
+.card.kpi-hero:hover{transform:translateY(-1px);box-shadow:0 12px 28px rgba(56,103,232,.16)}
+.acost-bar{height:8px;border-radius:8px;background:#e2e8f5;overflow:hidden;margin-top:6px}
+.acost-bar i{display:block;height:100%;border-radius:8px;background:linear-gradient(90deg,#169b72,#3867e8)}
 .dash-today-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .dash-today-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border:1px solid var(--line);border-radius:10px;background:#fbfcfe;font-size:12px}
 .dash-main{display:grid;grid-template-columns:1fr;gap:12px;align-items:start;margin-bottom:12px}

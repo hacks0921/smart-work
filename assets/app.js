@@ -300,11 +300,18 @@
 
     return `
       <div class="dash-top">
-        ${kpi('27년 목표', `${s.doneCount || 0} / ${s.taskCount || 0}건 <span class="status s-blue" style="vertical-align:middle;margin-left:4px">진행중</span>`,
+        <div class="card kpi-hero" onclick="setPage('roadmap')" style="cursor:pointer" title="27년 목표 및 과제별 저감 인원 관리로 이동">
+          <div class="kpi-label" style="display:flex;justify-content:space-between;align-items:center">
+            <span style="color:var(--blue);font-weight:800">★ A-Cost 저감 목표 (핵심 KPI)</span>
+            <span class="status s-good">${aCostPct}% 달성</span>
+          </div>
+          <div class="kpi-value" style="font-size:26px;color:var(--ink)">${achievedHc}명 <span class="muted" style="font-size:16px;font-weight:700">/ ${totalHc}명</span></div>
+          <div class="acost-bar"><i style="width:${Math.min(100, aCostPct)}%"></i></div>
+          <div class="kpi-foot" style="margin-top:5px">완료 과제 누적 저감 <strong style="color:var(--green)">${achievedHc}명</strong> · 잔여 <strong>${remainHc}명</strong></div>
+        </div>
+        ${kpi('27년 목표 과제', `${s.doneCount || 0} / ${s.taskCount || 0}건 <span class="status s-blue" style="vertical-align:middle;margin-left:4px">진행중</span>`,
           `완료율 <strong>${s.completionPct || 0}%</strong>${delayedCount ? ` · 지연 <strong style="color:var(--red)">${delayedCount}건</strong>` : ` · 잔여 ${Math.max(0, (s.taskCount || 0) - (s.doneCount || 0))}건`}`,
           '', delayedCount ? 'kpi-warn' : '')}
-        ${kpi('A-Cost 저감 목표', `${achievedHc}명 <span class="muted" style="font-size:17px;font-weight:700">/ ${totalHc}명</span>`,
-          `달성률 <strong style="color:var(--green)">${aCostPct}%</strong> · 잔여 <strong>${remainHc}명</strong>`)}
         ${kpi('이번 주 업무계획', `${s.periodPlanDone || 0} / ${s.periodPlanTotal || 0}건`,
           `달성률 <strong>${s.periodPlanPct || 0}%</strong> · 미완료 ${s.periodPlanPending || 0}건`)}
       </div>
@@ -476,11 +483,15 @@
       ? (dataObj.tasks || []).filter(t => !t.goalId || !(dataObj.goals || []).some(g => g.id === t.goalId)).reduce((s, t) => s + (Number(t.headcountSaving) || 0), 0)
       : 0;
     const sumHeadcount = Math.round((sumGoalHc + orphanHc) * 10) / 10;
+    const sumAchievedHc = Math.round(
+      viewGoalTasks.filter(t => t.status === '완료').reduce((s, t) => s + (Number(t.headcountSaving) || 0), 0) * 10
+    ) / 10;
+    const sumAcostPct = sumHeadcount > 0 ? Math.round(sumAchievedHc / sumHeadcount * 100) : 0;
     const ganttHeadMonths = `<div class="gantt-head-months">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(m => `<span>${m}</span>`).join('')}</div>`;
     let html = `<div class="road-summary-bar">
+      <div class="road-summary-pill accent"><span>★ A-Cost 저감</span><b>${sumAchievedHc}명 / ${sumHeadcount}명 (${sumAcostPct}%)</b></div>
       <div class="road-summary-pill"><span>목표 건수</span><b>${goals.length}건</b></div>
       <div class="road-summary-pill"><span>세부 과제</span><b>${sumDoneTasks} / ${viewGoalTasks.length}건 진행중</b></div>
-      <div class="road-summary-pill accent"><span>인원 효율화 목표</span><b>${sumHeadcount}명</b></div>
       <div class="gantt-legend">
         <span>간트 색상:</span>
         <span><i class="gantt-dot is-done"></i>완료</span>
