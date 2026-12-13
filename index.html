@@ -38,24 +38,59 @@
 <div class="login-back" id="loginBack">
   <div class="login-card">
     <h1>검사운영 <span style="color:#3867e8">파트</span></h1>
-    <div class="sub" id="loginSub">검사기술팀 검사운영 파트 업무관리 · 본인 계정으로 로그인하세요</div>
+    <div class="sub" id="loginSub">검사기술팀 검사운영 파트 업무관리 · 로그인 또는 개인 회원가입</div>
     <div class="login-demo-badge hidden" id="loginDemoBadge">테스트 모드입니다. 서버 없이 이 브라우저에만 저장돼요.</div>
-    <label for="loginName">이름</label>
-    <select id="loginName"></select>
-    <div id="loginPwWrap">
-      <label for="loginPw">비밀번호</label>
-      <input type="password" id="loginPw" autocomplete="current-password" placeholder="비밀번호 입력">
+    <div class="tabs" id="authTabs" style="margin-bottom:14px">
+      <button class="tab active" id="tabLogin" style="flex:1" onclick="switchAuthTab('login')">로그인</button>
+      <button class="tab" id="tabRegister" style="flex:1" onclick="switchAuthTab('register')">개인 회원가입</button>
     </div>
-    <div id="loginSetWrap" class="hidden">
-      <div class="notice" style="margin-top:14px">처음 실행입니다. PL 관리자 비밀번호를 정해 주세요.</div>
-      <label for="loginPwNew">새 비밀번호 (4자 이상)</label>
-      <input type="password" id="loginPwNew" autocomplete="new-password">
-      <label for="loginPwConfirm">새 비밀번호 확인</label>
-      <input type="password" id="loginPwConfirm" autocomplete="new-password">
+    <div id="loginPanel">
+      <label for="loginName">이름</label>
+      <select id="loginName"></select>
+      <div id="loginPwWrap">
+        <label for="loginPw">비밀번호</label>
+        <input type="password" id="loginPw" autocomplete="current-password" placeholder="비밀번호 입력">
+      </div>
+      <div id="loginUnregHint" class="notice hidden" style="margin-top:12px">
+        아직 가입되지 않은 계정입니다. <a href="#" onclick="switchAuthTab('register');return false"><b>개인 회원가입 탭</b></a>에서 직접 비밀번호를 정해 가입할 수 있습니다.
+      </div>
+      <div id="loginSetWrap" class="hidden">
+        <div class="notice" style="margin-top:14px">처음 실행입니다. PL 관리자 비밀번호를 정해 주세요.</div>
+        <label for="loginPwNew">새 비밀번호 (4자 이상)</label>
+        <input type="password" id="loginPwNew" autocomplete="new-password">
+        <label for="loginPwConfirm">새 비밀번호 확인</label>
+        <input type="password" id="loginPwConfirm" autocomplete="new-password">
+      </div>
+      <button class="btn" id="loginBtn" onclick="doLogin()">로그인</button>
     </div>
-    <button class="btn" id="loginBtn" onclick="doLogin()">로그인</button>
+    <div id="registerPanel" class="hidden">
+      <label for="regMode">가입 대상</label>
+      <select id="regMode" onchange="toggleRegMode()">
+        <option value="existing">기존 파트 명단에서 내 이름 선택</option>
+        <option value="new">새 이름으로 직접 가입</option>
+      </select>
+      <div id="regExistingWrap">
+        <label for="regExistingName">미가입 이름 선택</label>
+        <select id="regExistingName"></select>
+      </div>
+      <div id="regNewWrap" class="hidden">
+        <label for="regNewName">이름 (성+직급 권장)</label>
+        <input type="text" id="regNewName" placeholder="예: 김 선임" maxlength="40">
+        <label for="regNewRole">역할</label>
+        <input type="text" id="regNewRole" value="파트원" maxlength="30">
+      </div>
+      <label for="regPw">사용할 비밀번호 (4자 이상)</label>
+      <input type="password" id="regPw" autocomplete="new-password" placeholder="4자 이상 입력">
+      <label for="regPwConfirm">비밀번호 확인</label>
+      <input type="password" id="regPwConfirm" autocomplete="new-password" placeholder="비밀번호 다시 입력">
+      <div id="regCodeWrap" class="hidden">
+        <label for="regCode">파트 가입 코드</label>
+        <input type="password" id="regCode" placeholder="PL에게 안내받은 코드 입력">
+      </div>
+      <button class="btn" id="registerBtn" onclick="doRegister()">가입하고 시작하기</button>
+    </div>
     <div class="login-err" id="loginErr"></div>
-    <div class="small-note" id="loginNote">데이터는 PL PC SQLite DB에 저장됩니다.</div>
+    <div class="small-note" id="loginNote">데이터는 PL PC SQLite DB(smartwork.db)에 영구 저장됩니다.</div>
     <button class="btn secondary hidden" id="demoResetBtn" style="margin-top:12px" onclick="resetDemoData()">테스트 데이터 초기화</button>
   </div>
 </div>

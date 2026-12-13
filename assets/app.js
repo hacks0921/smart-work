@@ -990,7 +990,7 @@
         </div>`
       : `<div class="table-wrap"><table><thead><tr><th>이름</th><th>역할</th></tr></thead><tbody>${membersOnly.map(n => `<tr><td><b>${esc(n)}</b></td><td>파트원</td></tr>`).join('')}</tbody></table></div>`;
 
-    setTimeout(() => { if (isPL()) { loadAccounts(); loadDailyBackups(); } }, 0);
+    setTimeout(() => { loadDbInfo(); if (isPL()) { loadAccounts(); loadDailyBackups(); } }, 0);
     return pageHead('SETTINGS', '관리 설정', 'SQLite DB 상태, 파트원, 계정 및 백업을 관리합니다.') +
       `<div class="notice">현재 저장 엔진: <b>${demoMode ? '브라우저 테스트 모드 (localStorage)' : '실제 SQLite DB (smartwork.db · WAL 모드)'}</b></div>
       <div class="grid equal-col">
@@ -1011,6 +1011,13 @@
             </div>
             <h4 style="margin:16px 0 6px">일별 자동 DB 백업 (smartwork_YYYY-MM-DD.db)</h4><div id="dailyBackupList" class="small-note">불러오는 중…</div>` : ''}
         </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="section-title">
+          <span>실제 DB 저장 현황 및 최근 기록 이력</span>
+          ${isPL() && !demoMode ? '<button class="btn light small" onclick="downloadLiveDb()">현재 SQLite DB(.db) 내려받기</button>' : ''}
+        </div>
+        <div id="dbInfoBox" class="small-note">DB 상태를 불러오는 중…</div>
       </div>`;
   }
 
@@ -1419,6 +1426,34 @@
   function exportMine() { downloadFrom('/api/my-data', 'smartwork-my-data.json'); }
   function exportData() { downloadFrom('/api/backup', 'smart-work-backup.json'); }
   function downloadDailyBackup(file) { downloadFrom('/api/backups/' + encodeURIComponent(file), file); }
+  function downloadLiveDb() { downloadFrom('/api/db-download', 'smartwork-' + core.todayISO() + '.db'); }
+
+  async function loadDbInfo() {
+    const box = $('dbInfoBox');
+    if (!box) return;
+    const r = await api('/api/db-info');
+    if (!r.ok) { box.textContent = 'DB 저장 현황을 불러오지 못했습니다.'; return; }
+    const d = await r.json();
+    const c = d.counts || {};
+    const sizeKb = Math.max(1, Math.round((Number(d.fileSize) || 0) / 1024));
+    const logs = d.recentActivity || [];
+    box.innerHTML = `<div class="small-note">파일: <b>${esc(d.dbFile)}</b> (${sizeKb} KB) · 활성 세션 ${c.sessions || 0}건</div>
+      <div class="db-stats">
+        <div class="db-stat-box"><small>구성원 / 가입계정</small><b>${c.members || 0} / ${c.accounts || 0}</b></div>
+        <div class="db-stat-box"><small>1년 메인 계획</small><b>${c.goals || 0}건</b></div>
+        <div class="db-stat-box"><small>세부 과제 / 연결고리</small><b>${c.tasks || 0} / ${c.links || 0}</b></div>
+        <div class="db-stat-box"><small>업무기록 / 활동이력</small><b>${c.logs || 0} / ${c.activityLogs || 0}</b></div>
+      </div>
+      <h4 style="margin:14px 0 6px;color:var(--ink)">최근 DB 영구 기록 이력 (최근 20건)</h4>
+      <div class="table-wrap"><table><thead><tr><th>시각</th><th>사용자</th><th>작업</th><th>내용</th></tr></thead>
+        <tbody>${logs.length ? logs.map(l => `<tr>
+          <td class="nowrap">${esc((l.createdAt || '').replace('T', ' ').slice(0, 19))}</td>
+          <td><b>${esc(l.actor)}</b></td>
+          <td><span class="pill">${esc(l.action)}</span></td>
+          <td>${esc(l.summary)}</td>
+        </tr>`).join('') : '<tr><td colspan="4" class="empty">아직 기록된 활동 이력이 없습니다.</td></tr>'}</tbody>
+      </table></div>`;
+  }
 
   // ===== 렌더링 & 로그인 =====
   function render() {
@@ -1443,6 +1478,48 @@
     sw.innerHTML = loginPeople.map(n => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
   }
 
+  let registeredNamesSet = new Set();
+  let unregisteredNamesList = [];
+  let authTab = 'login';
+
+  function renderAuthSelectors() {
+    const sel = $('loginName');
+    if (sel) {
+      sel.innerHTML = loginPeople.map(n => {
+        const regMark = registeredNamesSet.size ? (registeredNamesSet.has(n) ? '' : ' (미가입)') : '';
+        return `<option value="${esc(n)}">${esc(n + regMark)}</option>`;
+      }).join('');
+    }
+    const regSel = $('regExistingName');
+    if (regSel) {
+      if (unregisteredNamesList.length) {
+        regSel.innerHTML = unregisteredNamesList.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+      } else {
+        regSel.innerHTML = '<option value="">미가입 인원 없음 (새 이름으로 가입 선택)</option>';
+      }
+    }
+  }
+
+  function switchAuthTab(tab) {
+    authTab = tab === 'register' ? 'register' : 'login';
+    if ($('tabLogin')) $('tabLogin').classList.toggle('active', authTab === 'login');
+    if ($('tabRegister')) $('tabRegister').classList.toggle('active', authTab === 'register');
+    if ($('loginPanel')) $('loginPanel').classList.toggle('hidden', authTab !== 'login');
+    if ($('registerPanel')) $('registerPanel').classList.toggle('hidden', authTab !== 'register');
+    if ($('loginErr')) $('loginErr').textContent = '';
+    if (authTab === 'register') toggleRegMode();
+  }
+
+  function toggleRegMode() {
+    const mode = $('regMode') ? $('regMode').value : 'existing';
+    const useExisting = mode === 'existing' && unregisteredNamesList.length > 0;
+    if (mode === 'existing' && !unregisteredNamesList.length && $('regMode')) {
+      $('regMode').value = 'new';
+    }
+    if ($('regExistingWrap')) $('regExistingWrap').classList.toggle('hidden', !useExisting);
+    if ($('regNewWrap')) $('regNewWrap').classList.toggle('hidden', useExisting);
+  }
+
   function enterDemoLogin() {
     demoMode = true;
     needsSetup = false;
@@ -1450,7 +1527,9 @@
       if (st && Array.isArray(st.people)) {
         loginPeople = st.people;
         adminUser = st.admin || core.DEFAULT_ADMIN;
-        $('loginName').innerHTML = loginPeople.map(n => `<option>${esc(n)}</option>`).join('');
+        registeredNamesSet = new Set(st.registeredNames || loginPeople);
+        unregisteredNamesList = st.unregisteredNames || [];
+        renderAuthSelectors();
       }
     }).catch(() => {});
     $('loginDemoBadge').classList.remove('hidden');
@@ -1464,12 +1543,16 @@
     if (demoMode) {
       $('loginPwWrap').classList.add('hidden');
       $('loginSetWrap').classList.add('hidden');
+      if ($('loginUnregHint')) $('loginUnregHint').classList.add('hidden');
       $('loginBtn').textContent = '테스트 모드로 시작 (비밀번호 없음)';
       $('loginErr').textContent = '';
       return;
     }
+    const selName = $('loginName') ? $('loginName').value : '';
+    const isUnreg = !needsSetup && registeredNamesSet.size > 0 && !registeredNamesSet.has(selName);
     $('loginPwWrap').classList.toggle('hidden', needsSetup);
     $('loginSetWrap').classList.toggle('hidden', !needsSetup);
+    if ($('loginUnregHint')) $('loginUnregHint').classList.toggle('hidden', !isUnreg);
     $('loginBtn').textContent = needsSetup ? '관리자 비밀번호 설정하고 시작' : '로그인';
     $('loginErr').textContent = '';
   }
@@ -1488,11 +1571,14 @@
   }
 
   async function initLogin() {
-    $('loginName').innerHTML = loginPeople.map(n => `<option>${esc(n)}</option>`).join('');
+    renderAuthSelectors();
     $('loginName').addEventListener('change', refreshLoginForm);
     ['loginPw', 'loginPwNew', 'loginPwConfirm'].forEach(id =>
       $(id).addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); })
     );
+    ['regNewName', 'regPw', 'regPwConfirm', 'regCode'].forEach(id => {
+      if ($(id)) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') doRegister(); });
+    });
 
     let status = null;
     try {
@@ -1511,8 +1597,13 @@
     adminUser = status.admin || core.DEFAULT_ADMIN;
     if (Array.isArray(status.people) && status.people.length) {
       loginPeople = status.people;
-      $('loginName').innerHTML = loginPeople.map(n => `<option>${esc(n)}</option>`).join('');
     }
+    registeredNamesSet = new Set(status.registeredNames || []);
+    unregisteredNamesList = Array.isArray(status.unregisteredNames) ? status.unregisteredNames : [];
+    renderAuthSelectors();
+
+    if ($('regCodeWrap')) $('regCodeWrap').classList.toggle('hidden', !status.requireSignupCode);
+
     needsSetup = status.needsSetup;
     if (needsSetup) {
       $('loginName').value = adminUser;
@@ -1531,6 +1622,42 @@
       } catch (e) { /* 로그인 폼 */ }
     }
     refreshLoginForm();
+    if (!needsSetup && unregisteredNamesList.length && registeredNamesSet.size <= 1) {
+      // PL 외 미가입자가 많을 때도 로그인 탭에서 바로 가입 탭으로 전환 안내
+    }
+  }
+
+  async function doRegister() {
+    try {
+      const mode = $('regMode') ? $('regMode').value : 'existing';
+      const name = mode === 'existing' ? ($('regExistingName').value || '').trim() : ($('regNewName').value || '').trim();
+      const role = mode === 'new' && $('regNewRole') ? ($('regNewRole').value || '파트원').trim() : '파트원';
+      const p1 = $('regPw').value;
+      const p2 = $('regPwConfirm').value;
+      const signupCode = $('regCode') ? $('regCode').value : '';
+
+      if (!name) { $('loginErr').textContent = '가입할 이름을 선택하거나 입력해 주세요.'; return; }
+      if (p1.length < 4) { $('loginErr').textContent = '비밀번호는 4자 이상으로 정해 주세요.'; return; }
+      if (p1 !== p2) { $('loginErr').textContent = '비밀번호 확인이 일치하지 않습니다.'; return; }
+
+      const r = await api('/api/register', {
+        method: 'POST',
+        body: { name, role, password: p1, signupCode }
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { $('loginErr').textContent = j.error || '회원가입 실패'; return; }
+
+      authToken = j.token;
+      if (!demoMode) sessionStorage.setItem(STORAGE_TOKEN_KEY, authToken);
+      if (!loginPeople.includes(j.name)) loginPeople.push(j.name);
+      registeredNamesSet.add(j.name);
+      unregisteredNamesList = unregisteredNamesList.filter(n => n !== j.name);
+      invalidateAllCaches();
+      enterApp(j.name);
+      showToast(`${j.name} 님 가입이 완료되었습니다.`, 'ok');
+    } catch (e) {
+      $('loginErr').textContent = '서버에 연결할 수 없습니다. PL PC 서버가 켜져 있는지 확인하세요.';
+    }
   }
 
   async function doLogin() {
@@ -1656,7 +1783,11 @@
     exportMine,
     exportData,
     downloadDailyBackup,
+    downloadLiveDb,
 
+    switchAuthTab,
+    toggleRegMode,
+    doRegister,
     doLogin,
     logout,
     switchDemoUser,
