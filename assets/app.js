@@ -1062,12 +1062,12 @@
   function radarSvg(series, options) {
     const opts = options || {};
     const compact = !!opts.compact;
-    const vw = compact ? 280 : 420;
-    const vh = compact ? 236 : 380;
-    const cx = compact ? 140 : 210;
-    const cy = compact ? 118 : 185;
-    const R = compact ? 74 : 130;
-    const labelFactor = compact ? 5.88 : 5.55;
+    const vw = compact ? 260 : 420;
+    const vh = compact ? 198 : 380;
+    const cx = compact ? 130 : 210;
+    const cy = compact ? 99 : 185;
+    const R = compact ? 64 : 130;
+    const labelFactor = compact ? 5.95 : 5.55;
     const n = core.SKILL_NAMES.length;
     const ang = i => -Math.PI / 2 + i * 2 * Math.PI / n;
     const pt = (i, v) => [cx + Math.cos(ang(i)) * R * (v / 5), cy + Math.sin(ang(i)) * R * (v / 5)];
@@ -1083,7 +1083,7 @@
     }).join('');
     const colors = ['#3867e8', '#e28a25'];
     const strokeW = compact ? '2' : '2.5';
-    const dotR = compact ? 2.5 : 3;
+    const dotR = compact ? 2.4 : 3;
     const shapes = series.map((s, k) => {
       const vals = s.values.map(v => Math.max(0, Math.min(5, v || 0)));
       if (!vals.some(v => v > 0)) return '';
@@ -1093,6 +1093,15 @@
       return poly + dots;
     }).join('');
     return `<svg class="radar-svg${compact ? ' compact' : ''}" viewBox="0 0 ${vw} ${vh}" role="img" aria-label="기술역량 레이더 차트"><g>${grid}${axes}${shapes}</g></svg>`;
+  }
+
+  function openCompetencyGuideModal() {
+    const bodyHtml = `
+      <div class="table-wrap"><table><thead><tr><th style="width:140px">역량 항목</th><th>평가 기준</th></tr></thead>
+        <tbody>${core.SKILL_GUIDES.map(g => `<tr><td><b>${esc(g.name)}</b></td><td style="white-space:normal;line-height:1.55">${esc(g.desc)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th style="width:110px">등급</th><th>수준</th></tr></thead>
+        <tbody>${core.SCORE_GUIDE.map(x => `<tr><td><b>${esc(x[0])}</b></td><td style="white-space:normal">${esc(x[1])}</td></tr>`).join('')}</tbody></table></div>`;
+    openModal('역량 정의 및 1~5점 기준 가이드', bodyHtml, null, { hideSave: true });
   }
 
   function renderCompetencyContent(cData) {
@@ -1123,7 +1132,7 @@
     const profile = (cData.profiles && cData.profiles[target]) || core.createDefaultProfile();
     const canEditProfile = isPL() || target === myDisplayName();
     const profileNorm = core.normalizeCertificationValues(profile.official, profile.certs);
-    const certCell = v => (v && v !== '미취득') ? `<span class="pill">${esc(v)}</span>` : '<span class="muted">미취득</span>';
+    const targetAcquired = [profileNorm.ax, profileNorm.mas, profileNorm.sixSigma].filter(v => v && v !== '미취득');
 
     const radarCardsHtml = people.map((personName, idx) => {
       const pSelf = scoresFor(cData.self[personName]);
@@ -1143,9 +1152,9 @@
               <i class="radar-card-dot" style="background:${color}"></i>
               <b>${esc(personName)}</b>
             </div>
-            <div style="display:flex;align-items:center;gap:6px">
+            <div style="display:flex;align-items:center;gap:5px">
               <span class="radar-card-score" title="종합 점수 (자기 50% · 동료 50%)">${fmt(mean(pComp))}</span>
-              ${canEditCard ? `<button type="button" class="btn light small" style="padding:3px 7px;font-size:11px" onclick="event.stopPropagation();openProfileEditor('${esc(personName)}')">자격</button>` : ''}
+              ${canEditCard ? `<button type="button" class="btn light xs" onclick="event.stopPropagation();openProfileEditor('${esc(personName)}')">자격</button>` : ''}
             </div>
           </div>
           <div class="radar-card-certs">
@@ -1161,79 +1170,45 @@
 
     setTimeout(syncEvalSliders, 0);
     return `
-      <div class="card" style="margin-bottom:16px"><details><summary style="cursor:pointer;font-weight:800;font-size:14px">역량 정의 및 1~5점 기준 가이드 (펼쳐 보기)</summary>
-        <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th style="width:140px">역량 항목</th><th>평가 기준</th></tr></thead>
-          <tbody>${core.SKILL_GUIDES.map(g => `<tr><td><b>${g.name}</b></td><td style="white-space:normal;line-height:1.55">${g.desc}</td></tr>`).join('')}</tbody></table></div>
-        <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th style="width:110px">등급</th><th>수준</th></tr></thead>
-          <tbody>${core.SCORE_GUIDE.map(x => `<tr><td><b>${x[0]}</b></td><td style="white-space:normal">${x[1]}</td></tr>`).join('')}</tbody></table></div>
-      </details></div>
-
-      <div class="card" style="margin-bottom:16px">
-        <div class="radar-grid-head">
-          <div>
-            <h3 class="section-title" style="margin:0">파트원 전체 기술역량 레이더 (${people.length}명)</h3>
-            <div class="small-note" style="margin-top:3px">카드를 클릭하면 하단 상세 점수·자격 정보가 전환됩니다.</div>
+      <div class="comp-workspace">
+        <div class="card comp-radar-panel">
+          <div class="radar-grid-head">
+            <h3 class="section-title" style="margin:0">파트원 전체 기술역량 (${people.length}명)</h3>
+            <div class="legend" style="margin:0"><span><i style="background:#3867e8"></i>자기평가</span><span><i style="background:#e28a25"></i>동료평가 (3명+ 공개)</span></div>
           </div>
-          <div class="legend" style="margin:0"><span><i style="background:#3867e8"></i>자기평가</span><span><i style="background:#e28a25"></i>동료평가 (3명 이상 공개)</span></div>
-        </div>
-        <div class="radar-grid">${radarCardsHtml}</div>
-      </div>
-
-      <div class="skill-layout">
-        <div class="card">
-          <div class="toolbar" style="margin-bottom:12px">
-            <label><b>분석 대상</b></label>
-            <select id="skillTarget" onchange="setCompTarget(this.value)">${people.map(n => `<option ${n === target ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
-            <span class="pill">동료평가 ${votes.length}명${peerReady ? '' : ' · 3명 이상 공개'}</span>
-            ${canEditProfile ? `<button class="btn light small" onclick="openProfileEditor('${esc(target)}')">프로필 / 자격 편집</button>` : ''}
-          </div>
-          <div class="table-wrap" style="margin-bottom:12px"><table><thead><tr><th>AX Level</th><th>MAS</th><th>6시그마</th><th>기타 자격</th><th>상태</th></tr></thead>
-            <tbody><tr>
-              <td>${certCell(profileNorm.ax)}</td>
-              <td>${certCell(profileNorm.mas)}</td>
-              <td>${certCell(profileNorm.sixSigma)}</td>
-              <td>${profileNorm.otherCerts.length ? profileNorm.otherCerts.map(c => `<span class="pill">${esc(c)}</span>`).join(' ') : '<span class="muted">없음</span>'}</td>
-              <td>${esc(profile.status || '')}</td>
-            </tr></tbody></table></div>
-          <div class="score-cards three">
-            <div class="score-box"><small>자기평가 평균</small><b>${fmt(mean(self))}</b></div>
-            <div class="score-box"><small>동료평가 평균</small><b>${peerReady ? fmt(mean(peer)) : '비공개'}</b></div>
-            <div class="score-box" style="background:#edf2ff"><small>종합 (자기50·동료50)</small><b style="color:#315bd1">${fmt(mean(comp))}</b></div>
-          </div>
-          <div class="skill-breakdown">
-            ${core.SKILL_NAMES.map((skillName, i) => {
-              const cv = comp[i] || 0;
-              const pct = Math.min(100, Math.max(0, (cv / 5) * 100));
-              return `
-                <div class="skill-bd-row">
-                  <div class="skill-bd-top">
-                    <b>${esc(skillName)}</b>
-                    <span>자기 ${fmt(self[i])} · 동료 ${peerReady ? fmt(peer[i]) : '비공개'} · <b>종합 ${fmt(cv)}</b></span>
-                  </div>
-                  <div class="skill-bd-bar"><i style="width:${pct.toFixed(0)}%"></i></div>
-                </div>`;
-            }).join('')}
-          </div>
+          <div class="radar-grid">${radarCardsHtml}</div>
         </div>
 
-        <div class="card"><h3 class="section-title">평가 입력 <span class="pill" id="evalStatusBadge">불러오는 중</span></h3>
-          <div class="eval-form">
-            <div><label class="small-note"><b>평가 유형</b></label><select id="evalType" onchange="toggleEvalTarget()" style="width:100%;margin-top:4px"><option value="self">자기평가 (${esc(myDisplayName())})</option><option value="peer">동료평가</option></select></div>
-            <div id="evalTargetWrap" class="hidden"><label class="small-note"><b>평가 대상</b></label><select id="evalTarget" onchange="syncEvalSliders()" style="width:100%;margin-top:4px">${people.filter(n => n !== myDisplayName()).map(n => `<option>${esc(n)}</option>`).join('')}</select></div>
-            <div id="evalSliders">${core.SKILL_NAMES.map((n, i) => `<div style="padding:7px 0;border-bottom:1px solid #f0f2f6"><div class="eval-row"><label>${n}</label><input type="range" min="1" max="5" step="1" value="3" id="eval${i}" oninput="onEvalSliderInput(${i}, this.value)"><b id="evalVal${i}">3</b></div></div>`).join('')}</div>
-            <button class="btn" onclick="saveCompetency()">평가 저장</button>
+        <div class="card comp-side-panel">
+          <div class="comp-side-profile">
+            <div class="comp-target-row">
+              <select id="skillTarget" onchange="setCompTarget(this.value)" aria-label="분석 대상 선택">${people.map(n => `<option ${n === target ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+              <span class="pill">동료 ${votes.length}명</span>
+              ${canEditProfile ? `<button class="btn light xs" onclick="openProfileEditor('${esc(target)}')">자격 편집</button>` : ''}
+            </div>
+            <div class="comp-mini-scores">
+              <div class="comp-mini-box"><small>자기평균</small><b>${fmt(mean(self))}</b></div>
+              <div class="comp-mini-box"><small>동료평균</small><b>${peerReady ? fmt(mean(peer)) : '비공개'}</b></div>
+              <div class="comp-mini-box" style="background:#edf2ff"><small>종합</small><b style="color:#315bd1">${fmt(mean(comp))}</b></div>
+            </div>
+            <div class="comp-cert-strip">
+              ${targetAcquired.map(c => `<span class="pill">${esc(c)}</span>`).join('')}
+              ${profileNorm.otherCerts.map(c => `<span class="pill" style="background:#f1f5f9;color:#475569">${esc(c)}</span>`).join('')}
+              ${(!targetAcquired.length && !profileNorm.otherCerts.length) ? '<span class="muted">등록된 자격인증 없음</span>' : ''}
+              ${profile.status ? `<span class="small-note" style="margin-left:auto">${esc(profile.status)}</span>` : ''}
+            </div>
+          </div>
+
+          <div class="comp-side-eval">
+            <h3 class="section-title" style="margin:0;font-size:14px">평가 입력 <span class="pill" id="evalStatusBadge">불러오는 중</span></h3>
+            <div class="comp-eval-selectors">
+              <div><label class="small-note"><b>평가 유형</b></label><select id="evalType" onchange="toggleEvalTarget()" style="margin-top:3px"><option value="self">자기평가 (${esc(myDisplayName())})</option><option value="peer">동료평가</option></select></div>
+              <div id="evalTargetWrap" class="hidden"><label class="small-note"><b>평가 대상</b></label><select id="evalTarget" onchange="syncEvalSliders()" style="margin-top:3px">${people.filter(n => n !== myDisplayName()).map(n => `<option>${esc(n)}</option>`).join('')}</select></div>
+            </div>
+            <div id="evalSliders">${core.SKILL_NAMES.map((n, i) => `<div class="comp-slider-item"><div class="eval-row"><label>${n}</label><input type="range" min="1" max="5" step="1" value="3" id="eval${i}" oninput="onEvalSliderInput(${i}, this.value)"><b id="evalVal${i}">3</b></div></div>`).join('')}</div>
+            <button class="btn" style="width:100%;margin-top:auto" onclick="saveCompetency()">평가 저장</button>
           </div>
         </div>
-      </div>
-
-      <div class="card" style="margin-top:16px"><h3 class="section-title">파트 기술역량 히트맵</h3>
-        <div class="table-wrap"><table><thead><tr><th>구성원</th>${core.SKILL_NAMES.map(n => `<th>${n}</th>`).join('')}<th>종합</th></tr></thead>
-          <tbody>${people.map(n => {
-            const a = compositeFor(n);
-            const m = mean(a);
-            return `<tr style="cursor:pointer" onclick="setCompTarget('${esc(n)}')"><td><b>${esc(n)}</b></td>${a.map(v => `<td><span class="heat" style="background:${v >= 4 ? '#e2f5ed' : v >= 3 ? '#edf2ff' : v > 0 ? '#fff2dc' : '#f1f3f7'};color:${v >= 4 ? '#16845f' : v >= 3 ? '#315bd1' : v > 0 ? '#a56a12' : '#8993a5'}">${v ? v.toFixed(1) : '—'}</span></td>`).join('')}<td><b>${fmt(m)}</b></td></tr>`;
-          }).join('')}</tbody>
-        </table></div>
       </div>`;
   }
 
@@ -1299,8 +1274,8 @@
 
   function competency() {
     setTimeout(loadCompetency, 0);
-    return pageHead('COMPETENCY', '기술역량 관리', '6개 핵심 역량을 자기평가(50%)와 동료평가(50%)로 관리합니다.',
-      `<button class="btn light" onclick="exportCompetencyCsv()">역량 히트맵 CSV</button>`) +
+    return pageHead('COMPETENCY', '기술역량 관리', '6개 핵심 역량을 자기평가(50%)와 동료평가(50%)로 한눈에 비교합니다.',
+      `<div class="row-actions"><button class="btn secondary small" onclick="openCompetencyGuideModal()">기준 가이드</button><button class="btn light small" onclick="exportCompetencyCsv()">CSV</button></div>`) +
       `<div id="compBody">${compCache ? renderCompetencyContent(compCache) : '<div class="card"><div class="empty">불러오는 중…</div></div>'}</div>`;
   }
 
@@ -1678,15 +1653,20 @@
   }
 
   // ===== 모달 & CRUD 액션 =====
-  function openModal(title, body, saveFn) {
+  function openModal(title, body, saveFn, opts) {
+    const hideSave = !!(opts && opts.hideSave);
     $('modalTitle').textContent = title;
     $('modalBody').innerHTML = body;
     modalAction = saveFn;
+    if ($('modalSave')) $('modalSave').classList.toggle('hidden', hideSave);
+    if ($('modalCancel')) $('modalCancel').textContent = hideSave ? '닫기' : '취소';
     $('modalBack').classList.add('show');
   }
 
   function closeModal() {
     $('modalBack').classList.remove('show');
+    if ($('modalSave')) $('modalSave').classList.remove('hidden');
+    if ($('modalCancel')) $('modalCancel').textContent = '취소';
     modalAction = null;
   }
 
@@ -2489,6 +2469,7 @@
     deleteLinkAction,
 
     setCompTarget: val => { compTarget = val; if (compCache && $('compBody')) $('compBody').innerHTML = renderCompetencyContent(compCache); },
+    openCompetencyGuideModal,
     onEvalSliderInput: (i, val) => { if ($('evalVal' + i)) $('evalVal' + i).textContent = val; },
     toggleEvalTarget,
     syncEvalSliders,
