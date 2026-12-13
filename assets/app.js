@@ -2103,7 +2103,7 @@
         if (tot > 0) {
           const bh = Math.max(2.5, (tot / yMax) * plotH);
           const y = padT + plotH - bh;
-          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="#34d399"><title>${esc(tip)}</title></rect>`;
+          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="#cbd5e1"><title>${esc(tip)}</title></rect>`;
           if (dn > 0) {
             const dh = Math.max(2.5, (dn / yMax) * plotH);
             const dy = padT + plotH - dh;
