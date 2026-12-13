@@ -8,6 +8,7 @@ const os = require('node:os');
 const net = require('node:net');
 const { createAppServer } = require('../server');
 const { createDemoAdapter } = require('../assets/demo');
+const core = require('../assets/core');
 
 function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'smartwork-test-'));
@@ -229,4 +230,37 @@ test('test_데모어댑터_로컬스토리지기반CRUD와파트원관리_정상
   assert.equal(addMem.status, 200);
   const addMemJson = await addMem.json();
   assert.ok(addMemJson.members.includes('홍 선임'));
+});
+
+test('test_일별자동백업_저장시당일스냅샷생성과PL다운로드권한_정상동작', async () => {
+  const ctx = await startTestServer();
+  try {
+    const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
+    const adminToken = setup.json.token;
+
+    // 당일 일별 백업 파일이 backups/ 폴더에 자동 생성되었는지 확인
+    const expectedFile = `data_${core.todayISO()}.json`;
+    assert.ok(fs.existsSync(path.join(ctx.appServer.BACKUP_DIR, expectedFile)));
+
+    // PL 목록 조회 및 파일 다운로드 200 확인
+    const listRes = await apiReq(ctx.baseUrl, '/api/backups', { token: adminToken });
+    assert.equal(listRes.status, 200);
+    assert.ok(listRes.json.backups.some(b => b.file === expectedFile));
+
+    const dlRes = await apiReq(ctx.baseUrl, `/api/backups/${expectedFile}`, { token: adminToken });
+    assert.equal(dlRes.status, 200);
+    assert.ok(dlRes.json && dlRes.json.app && Array.isArray(dlRes.json.app.tasks));
+
+    // 일반 파트원은 403으로 차단되어야 함
+    await apiReq(ctx.baseUrl, '/api/accounts', { method: 'POST', token: adminToken, body: { name: '박 책임', password: 'park1234' } });
+    const parkLogin = await apiReq(ctx.baseUrl, '/api/login', { method: 'POST', body: { name: '박 책임', password: 'park1234' } });
+
+    const parkList = await apiReq(ctx.baseUrl, '/api/backups', { token: parkLogin.json.token });
+    assert.equal(parkList.status, 403);
+    const parkDl = await apiReq(ctx.baseUrl, `/api/backups/${expectedFile}`, { token: parkLogin.json.token });
+    assert.equal(parkDl.status, 403);
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(ctx.dataDir, { recursive: true, force: true });
+  }
 });

@@ -147,3 +147,16 @@ test('test_이름마이그레이션및백업검증_정상치환및잘못된백�
   assert.equal(okBackup.error, undefined);
   assert.ok(Array.isArray(okBackup.app.planResults));
 });
+
+test('test_CSV생성_한글BOM과특수문자이스케이프_정확한형식반환', () => {
+  const csv = core.toCsv(
+    ['제목', '비고'],
+    [
+      ['일반, 쉼표포함', '줄바꿈\n포함'],
+      ['따옴표"테스트"', '한글정상']
+    ]
+  );
+  assert.ok(csv.startsWith('\uFEFF제목,비고\r\n'));
+  assert.ok(csv.includes('"일반, 쉼표포함","줄바꿈\n포함"\r\n'));
+  assert.ok(csv.includes('"따옴표""테스트""",한글정상'));
+});
