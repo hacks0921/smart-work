@@ -3445,48 +3445,91 @@
       groupMap.get(key).items.push(it);
     });
 
+    // 날짜를 'M월 N주' 주차 정보로 변환하는 헬퍼
+    const getWeekBucketInfo = dateStr => {
+      const mon = core.mondayOf(dateStr);
+      const sun = core.addDaysISO(mon, 6);
+      // 목요일 기준으로 해당 주가 속한 월·주차 계산 (ISO 주간 기준과 동일한 체감)
+      const thu = core.addDaysISO(mon, 3);
+      const mNum = Number(thu.slice(5, 7));
+      const dayOfMonth = Number(thu.slice(8, 10));
+      const weekOfMonth = Math.ceil(dayOfMonth / 7);
+      return {
+        weekKey: mon,
+        monthLabel: `${mNum}월`,
+        weekLabel: `${weekOfMonth}주차`,
+        rangeLabel: `${mon.slice(5).replace('-', '/')} ~ ${sun.slice(5).replace('-', '/')}`
+      };
+    };
+
     const groupsHtml = Array.from(groupMap.values()).map(grp => {
       const gDone = grp.items.filter(x => !!x.isDone).length;
       const gPct = grp.items.length ? Math.round(gDone / grp.items.length * 100) : 0;
-      const rowsHtml = grp.items.map(it => {
+
+      // 소과제 내부 항목들을 주차(weekKey = 월요일 날짜)별로 묶기
+      const weekMap = new Map();
+      grp.items.forEach(it => {
         const showDate = it.activityDate || (it.isDone ? (it.completedDate || it.planDate) : it.planDate);
-        const dt = new Date(String(showDate || '') + 'T00:00:00');
-        const dow = isNaN(dt.getTime()) ? '' : dowKo[dt.getDay()];
-        const mmdd = String(showDate || '').slice(5).replace('-', '/');
-        const planBody = (it.planHtml && core.stripHtmlText(it.planHtml)) || /<img\b|<table\b/i.test(it.planHtml || '')
-          ? core.sanitizeRichHtml(it.planHtml)
-          : '<span class="muted">계획 내용 없음</span>';
-        const resultBody = (it.resultHtml && core.stripHtmlText(it.resultHtml)) || /<img\b|<table\b/i.test(it.resultHtml || '')
-          ? core.sanitizeRichHtml(it.resultHtml)
-          : (it.resultNote ? `<p>${esc(it.resultNote)}</p>` : '<span class="muted">결과 미입력</span>');
+        const wb = getWeekBucketInfo(showDate);
+        if (!weekMap.has(wb.weekKey)) {
+          weekMap.set(wb.weekKey, { ...wb, items: [] });
+        }
+        weekMap.get(wb.weekKey).items.push({ ...it, _showDate: showDate });
+      });
+
+      const weekBuckets = Array.from(weekMap.values());
+      const rowsHtml = weekBuckets.map(wb => {
+        const wDone = wb.items.filter(x => !!x.isDone).length;
+        const wTotal = wb.items.length;
+        const allDone = wTotal > 0 && wDone === wTotal;
+        const firstIt = wb.items[0];
+        const statusBadge = allDone
+          ? `<span class="status s-good">완료${wTotal > 1 ? ` ${wDone}/${wTotal}` : ''}</span>`
+          : `<span class="status s-warn">진행중 ${wDone}/${wTotal}</span>`;
+
+        const entriesHtml = wb.items.map((it, idx) => {
+          const planBody = (it.planHtml && core.stripHtmlText(it.planHtml)) || /<img\b|<table\b/i.test(it.planHtml || '')
+            ? core.sanitizeRichHtml(it.planHtml)
+            : '<span class="muted">계획 내용 없음</span>';
+          const resultBody = (it.resultHtml && core.stripHtmlText(it.resultHtml)) || /<img\b|<table\b/i.test(it.resultHtml || '')
+            ? core.sanitizeRichHtml(it.resultHtml)
+            : (it.resultNote ? `<p>${esc(it.resultNote)}</p>` : '<span class="muted">결과 미입력</span>');
+          const subHead = wTotal > 1
+            ? `<div style="display:flex;justify-content:space-between;align-items:center;margin:${idx > 0 ? '8px' : '0'} 0 4px;padding-top:${idx > 0 ? '8px' : '0'};border-top:${idx > 0 ? '1px dashed var(--line)' : '0'}">
+                <span class="small-note" style="font-weight:700;color:var(--ink2)">${it.isDone ? '☑' : '☐'} ${esc(it._showDate)} ${!histMember ? `· ${esc(it.memberName)}` : ''}</span>
+                <button type="button" class="btn light xs" onclick="openHistoryItemInWeekly('${esc(it.memberName)}','${esc(it.planDate)}','${esc(it.id)}')">열기 ›</button>
+              </div>`
+            : '';
+          return `${subHead}<div class="hist-card-cols">
+            <div class="hist-box">
+              <div class="hist-box-lbl">계획</div>
+              ${planBody}
+            </div>
+            <div class="hist-box">
+              <div class="hist-box-lbl">결과</div>
+              ${resultBody}
+            </div>
+          </div>`;
+        }).join('');
 
         return `<div class="hist-row">
           <div class="hist-axis">
-            <div class="hist-node ${it.isDone ? 'is-done' : 'is-pending'}" title="${esc(showDate)} (${esc(dow)})">
-              <span>${esc(mmdd)}</span>
-              <small>${esc(dow)}</small>
+            <div class="hist-node ${allDone ? 'is-done' : 'is-pending'}" title="${esc(wb.monthLabel)} ${esc(wb.weekLabel)} (${esc(wb.rangeLabel)})">
+              <span>${esc(wb.monthLabel)}</span>
+              <small>${esc(wb.weekLabel)}</small>
             </div>
           </div>
           <div class="hist-card">
             <div class="hist-card-head">
               <div class="hist-card-title">
-                <span class="status ${it.isDone ? 's-good' : 's-warn'}">${it.isDone ? '완료' : '진행중'}</span>
-                ${!histMember ? `<span class="pill" style="background:#f1f5f9;color:#334155">${esc(it.memberName)}</span>` : ''}
-                ${it.assignedBy ? `<span class="pill" style="background:#dbeafe;color:#1d4ed8">PL 지정</span>` : ''}
-                <span class="small-note" style="font-weight:600">${esc(showDate)} 기록</span>
+                ${statusBadge}
+                ${!histMember && wTotal === 1 ? `<span class="pill" style="background:#f1f5f9;color:#334155">${esc(firstIt.memberName)}</span>` : ''}
+                ${wb.items.some(x => x.assignedBy) ? `<span class="pill" style="background:#dbeafe;color:#1d4ed8">PL 지정</span>` : ''}
+                <span class="small-note" style="font-weight:700;color:var(--ink)">${esc(wb.monthLabel)} ${esc(wb.weekLabel)} <span class="muted" style="font-weight:500">(${esc(wb.rangeLabel)})</span></span>
               </div>
-              <button type="button" class="btn light xs" onclick="openHistoryItemInWeekly('${esc(it.memberName)}','${esc(it.planDate)}','${esc(it.id)}')">상세 보기 ›</button>
+              <button type="button" class="btn light xs" onclick="openHistoryItemInWeekly('${esc(firstIt.memberName)}','${esc(firstIt.planDate)}','${esc(firstIt.id)}')">상세 보기 ›</button>
             </div>
-            <div class="hist-card-cols">
-              <div class="hist-box">
-                <div class="hist-box-lbl">계획</div>
-                ${planBody}
-              </div>
-              <div class="hist-box">
-                <div class="hist-box-lbl">결과</div>
-                ${resultBody}
-              </div>
-            </div>
+            ${entriesHtml}
           </div>
         </div>`;
       }).join('');
@@ -3502,6 +3545,7 @@
             <b style="font-size:15.5px;color:var(--ink)">${esc(grp.subTitle)}</b>
           </div>
           <div style="display:flex;align-items:center;gap:6px">
+            <span class="pill" style="background:#f1f5f9;color:#334155">${weekBuckets.length}개 주차</span>
             <span class="pill" style="background:#e8f7f1;color:#117a59">완료 ${gDone} / ${grp.items.length}건 (${gPct}%)</span>
           </div>
         </div>
@@ -3509,7 +3553,7 @@
           ${rowsHtml}
           <div class="hist-arrow-row">
             <div class="hist-arrow" aria-hidden="true">↓</div>
-            <div class="small-note">${histOrder === 'asc' ? '시간 흐름순으로 소과제 진행 이력이 누적됩니다.' : '최신 기록이 상단에 표시됩니다.'}</div>
+            <div class="small-note">${histOrder === 'asc' ? '주차별 시간 흐름순으로 소과제 진행 이력이 누적됩니다.' : '최신 주차 기록이 상단에 표시됩니다.'}</div>
           </div>
         </div>
       </div>`;
