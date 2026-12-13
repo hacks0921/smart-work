@@ -645,3 +645,142 @@ test('test_자격인증프로필API_드롭박스선택값저장및DB조회_정�
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
   }
 });
+
+test('test_클라이언트_세부과제등록후필터동기화및즉시표시_정상동작', async () => {
+  const ctx = await startTestServer();
+  try {
+    const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
+    const adminToken = setup.json.token;
+
+    const yr = Number(core.todayISO().slice(0, 4));
+    const g1Res = await apiReq(ctx.baseUrl, '/api/goals', {
+      method: 'POST',
+      token: adminToken,
+      body: { year: yr, category: '기술개발', title: '메인 목표 1', status: '진행' }
+    });
+    const g2Res = await apiReq(ctx.baseUrl, '/api/goals', {
+      method: 'POST',
+      token: adminToken,
+      body: { year: yr, category: '검사자동화', title: '메인 목표 2', status: '진행' }
+    });
+    const g1Id = g1Res.json.goal.id;
+    const g2Id = g2Res.json.goal.id;
+
+    const rootDir = path.resolve(__dirname, '..');
+    const coreCode = fs.readFileSync(path.join(rootDir, 'assets', 'core.js'), 'utf8');
+    const graphCode = fs.readFileSync(path.join(rootDir, 'assets', 'graph.js'), 'utf8');
+    const appCode = fs.readFileSync(path.join(rootDir, 'assets', 'app.js'), 'utf8');
+
+    const elements = {};
+    const makeEl = id => {
+      const classes = new Set();
+      return {
+        id,
+        value: '',
+        disabled: false,
+        innerHTML: '',
+        textContent: '',
+        dataset: {},
+        style: {},
+        children: [],
+        classList: {
+          add: (...cs) => cs.forEach(c => classes.add(c)),
+          remove: (...cs) => cs.forEach(c => classes.delete(c)),
+          contains: c => classes.has(c),
+          toggle: (c, force) => {
+            if (force === true) { classes.add(c); return true; }
+            if (force === false) { classes.delete(c); return false; }
+            if (classes.has(c)) { classes.delete(c); return false; }
+            classes.add(c);
+            return true;
+          }
+        },
+        addEventListener: () => {},
+        appendChild: child => child,
+        remove: () => {}
+      };
+    };
+    const getEl = id => {
+      if (!elements[id]) elements[id] = makeEl(id);
+      return elements[id];
+    };
+
+    const storageMap = new Map([['smartwork_token_v3', adminToken]]);
+    const sandbox = {
+      console, Math, Date, JSON, Array, Object, Set, Map, Number, String, Boolean,
+      RegExp, Error, Promise, AbortController, encodeURIComponent, decodeURIComponent,
+      setTimeout, clearTimeout,
+      sessionStorage: {
+        getItem: k => (storageMap.has(k) ? storageMap.get(k) : null),
+        setItem: (k, v) => storageMap.set(k, String(v)),
+        removeItem: k => storageMap.delete(k)
+      },
+      location: { protocol: 'http:', href: ctx.baseUrl + '/', reload: () => {} },
+      fetch: (reqPath, opts) => fetch(String(reqPath).startsWith('/') ? ctx.baseUrl + reqPath : reqPath, opts),
+      alert: () => {},
+      confirm: () => true,
+      prompt: () => '',
+      document: {
+        getElementById: getEl,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        createElement: tag => makeEl(tag),
+        addEventListener: () => {}
+      }
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+
+    vm.createContext(sandbox);
+    vm.runInContext(coreCode, sandbox, { filename: 'assets/core.js' });
+    vm.runInContext(graphCode, sandbox, { filename: 'assets/graph.js' });
+    vm.runInContext(appCode, sandbox, { filename: 'assets/app.js' });
+
+    // 자동 로그인 완료 대기
+    for (let i = 0; i < 40; i++) {
+      if (getEl('appContent').innerHTML.includes('dashBody')) break;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+
+    sandbox.window.setPage('roadmap');
+    for (let i = 0; i < 40; i++) {
+      if (getEl('roadBody').innerHTML.includes('메인 목표 1')) break;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+
+    assert.ok(getEl('roadGoalFilterSel').innerHTML.includes(g1Id), '메인 계획 필터 드롭다운에 서버 목표가 동기화되어야 함');
+    assert.ok(getEl('roadGoalFilterSel').innerHTML.includes(g2Id), '메인 계획 필터 드롭다운에 두 번째 목표도 동기화되어야 함');
+
+    // 다른 담당자·상태·목표로 필터가 걸려 있는 상태 재현
+    sandbox.window.setRoadOwnerFilter('박정수');
+    sandbox.window.setRoadStatusFilter('완료');
+    sandbox.window.setRoadGoalFilter(g2Id);
+
+    await sandbox.window.openTaskModal();
+    getEl('tGoal').value = g1Id;
+    getEl('tTitle').value = '새 세부과제 회귀테스트';
+    getEl('tOwner').value = '서종학';
+    getEl('tCat').value = '기술개발';
+    getEl('tPrio').value = '상';
+    getEl('tStatus').value = '진행';
+    getEl('tDue').value = core.todayISO();
+    getEl('tEst').value = '6';
+    getEl('tMemo').value = '회귀 검증용 메모';
+
+    getEl('modalSave').onclick();
+
+    for (let i = 0; i < 60; i++) {
+      if (getEl('roadBody').innerHTML.includes('새 세부과제 회귀테스트')) break;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+
+    assert.ok(getEl('roadBody').innerHTML.includes('새 세부과제 회귀테스트'), '등록 직후 필터가 자동 보정되어 새 세부과제가 화면에 즉시 표시되어야 함');
+    assert.ok(getEl('roadBody').innerHTML.includes('row-flash'), '방금 등록한 세부과제 행에 강조 표시(row-flash)가 적용되어야 함');
+    assert.equal(getEl('roadOwnerFilterSel').value, '', '가려지던 담당자 필터가 초기화되어야 함');
+    assert.equal(getEl('roadStatusFilterSel').value, '', '가려지던 상태 필터가 초기화되어야 함');
+    assert.equal(getEl('roadGoalFilterSel').value, '', '가려지던 목표 필터가 초기화되어야 함');
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(ctx.dataDir, { recursive: true, force: true });
+  }
+});

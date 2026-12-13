@@ -33,6 +33,7 @@
   let roadStatusFilter = '';
   let roadSearch = '';
   let roadCache = null;
+  let lastCreatedTaskId = '';
 
   // 과제 연결망 상태
   let graphYear = '';
@@ -107,7 +108,7 @@
 
     const headers = {};
     if (authToken) headers.Authorization = 'Bearer ' + authToken;
-    const fetchOpts = { method: o.method || 'GET', headers };
+    const fetchOpts = { method: o.method || 'GET', headers, cache: 'no-store' };
     if (o.body !== undefined) {
       headers['Content-Type'] = 'application/json';
       fetchOpts.body = JSON.stringify(o.body);
@@ -675,7 +676,7 @@
          </select>`
       : `<span class="status ${statusClass(t.status)}">${esc(t.status)}</span>`;
 
-    return `<tr>
+    return `<tr data-task-id="${esc(t.id)}"${lastCreatedTaskId === t.id ? ' class="row-flash"' : ''}>
       <td>
         <div style="font-weight:700">${esc(t.title)}</div>
         <div class="small-note">${esc(t.category)} · 중요도 ${esc(t.priority)}${t.memo ? ' · ' + esc(t.memo) : ''}</div>
@@ -704,7 +705,15 @@
     });
 
     const filteredTasks = filterRoadTasks(dataObj.tasks || []);
+    const allTasksCount = (dataObj.tasks || []).length;
+    const hasTaskFilter = Boolean(roadGoalFilter || roadOwnerFilter || roadStatusFilter || roadSearch.trim());
     let html = '';
+    if (hasTaskFilter && filteredTasks.length < allTasksCount) {
+      html += `<div class="notice" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <span>현재 필터가 적용 중입니다 (전체 ${allTasksCount}건 중 ${filteredTasks.length}건 표시).</span>
+        <button class="btn light small" onclick="resetRoadFilters()">필터 초기화</button>
+      </div>`;
+    }
 
     for (const g of goals) {
       const gTasks = filteredTasks.filter(t => t.goalId === g.id);
@@ -758,8 +767,25 @@
     return html || '<div class="card"><div class="empty">표시할 연간 계획 및 세부 과제가 없습니다.</div></div>';
   }
 
+  function syncRoadmapFilterControls(dataObj) {
+    const goalsList = (dataObj && dataObj.goals) || [];
+    if (roadGoalFilter && !goalsList.some(g => g.id === roadGoalFilter)) {
+      roadGoalFilter = '';
+    }
+    const goalSel = $('roadGoalFilterSel');
+    if (goalSel) {
+      goalSel.innerHTML = `<option value="">전체 메인 계획</option>${goalsList.map(g => `<option value="${esc(g.id)}" ${roadGoalFilter === g.id ? 'selected' : ''}>[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}`;
+      goalSel.value = roadGoalFilter || '';
+    }
+    if ($('roadYearSel')) $('roadYearSel').value = roadYear ? String(roadYear) : '';
+    if ($('roadOwnerFilterSel')) $('roadOwnerFilterSel').value = roadOwnerFilter || '';
+    if ($('roadStatusFilterSel')) $('roadStatusFilterSel').value = roadStatusFilter || '';
+    if ($('roadSearchInput')) $('roadSearchInput').value = roadSearch || '';
+  }
+
   function refreshRoadmapBodyOnly() {
     if (page === 'roadmap' && roadCache && $('roadBody')) {
+      syncRoadmapFilterControls(roadCache);
       $('roadBody').innerHTML = renderRoadmapContent(roadCache);
     }
   }
@@ -772,7 +798,18 @@
       if (!r.ok) throw new Error('load');
       roadCache = await r.json();
       if (page === 'roadmap' && $('roadBody')) {
+        syncRoadmapFilterControls(roadCache);
         $('roadBody').innerHTML = renderRoadmapContent(roadCache);
+        if (lastCreatedTaskId) {
+          const createdId = lastCreatedTaskId;
+          lastCreatedTaskId = '';
+          if (typeof document.querySelector === 'function') {
+            const row = document.querySelector(`[data-task-id="${createdId}"]`);
+            if (row && typeof row.scrollIntoView === 'function') {
+              row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          }
+        }
       }
     } catch (e) {
       if ($('roadBody')) $('roadBody').innerHTML = '<div class="card"><div class="empty">과제 목록을 불러오지 못했습니다.</div></div>';
@@ -793,23 +830,23 @@
         ${isPL() ? '<button class="btn" onclick="openGoalModal()">＋ 1년 메인 계획 추가</button>' : ''}
       </div>`) +
       `<div class="filter-bar">
-        <select onchange="setRoadYear(this.value)">
+        <select id="roadYearSel" autocomplete="off" onchange="setRoadYear(this.value)">
           <option value="">전체 연도</option>
           ${years.map(y => `<option value="${y}" ${String(roadYear) === String(y) ? 'selected' : ''}>${y}년</option>`).join('')}
         </select>
-        <select onchange="setRoadGoalFilter(this.value)">
+        <select id="roadGoalFilterSel" autocomplete="off" onchange="setRoadGoalFilter(this.value)">
           <option value="">전체 메인 계획</option>
-          ${goalsList.map(g => `<option value="${esc(g.id)}" ${roadGoalFilter === g.id ? 'selected' : ''}>${esc(g.title)}</option>`).join('')}
+          ${goalsList.map(g => `<option value="${esc(g.id)}" ${roadGoalFilter === g.id ? 'selected' : ''}>[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}
         </select>
-        <select onchange="setRoadOwnerFilter(this.value)">
+        <select id="roadOwnerFilterSel" autocomplete="off" onchange="setRoadOwnerFilter(this.value)">
           <option value="">전체 담당자</option>
           ${loginPeople.map(n => `<option value="${esc(n)}" ${roadOwnerFilter === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}
         </select>
-        <select onchange="setRoadStatusFilter(this.value)">
+        <select id="roadStatusFilterSel" autocomplete="off" onchange="setRoadStatusFilter(this.value)">
           <option value="">전체 상태</option>
           ${core.TASK_STATUSES.map(st => `<option value="${esc(st)}" ${roadStatusFilter === st ? 'selected' : ''}>${esc(st)}</option>`).join('')}
         </select>
-        <input class="field" value="${esc(roadSearch)}" placeholder="과제명·메모 검색..." oninput="onRoadSearchInput(this.value)">
+        <input class="field" id="roadSearchInput" autocomplete="off" value="${esc(roadSearch)}" placeholder="과제명·메모 검색..." oninput="onRoadSearchInput(this.value)">
         <button class="btn secondary small" onclick="resetRoadFilters()">초기화</button>
       </div>
       <div id="roadBody">${roadCache ? renderRoadmapContent(roadCache) : '<div class="card"><div class="empty">불러오는 중…</div></div>'}</div>`;
@@ -1374,7 +1411,7 @@
       const editable = isPL() || r.name === myDisplayName();
       const vacSum = (r.summary['휴가'] || 0) + (r.summary['반차'] || 0);
       const extSum = (r.summary['재택'] || 0) + (r.summary['출장/교육'] || 0);
-      return `<tr>
+      return `<tr data-task-id="${esc(t.id)}"${lastCreatedTaskId === t.id ? ' class="row-flash"' : ''}>
         <td class="sch-name-col nowrap"><div class="person"><span class="dot-color" style="background:${r.color}"></span><span class="sch-name-txt">${esc(r.name)}</span></div></td>
         ${r.cells.map((c, idx) => {
           const day = days[idx];
@@ -1665,7 +1702,9 @@
       <div class="form-item full"><label>상세 설명</label><textarea id="gDesc" placeholder="연간 추진 방향과 기대 효과">${existing ? esc(existing.description || '') : ''}</textarea></div>
     </div>`, null);
 
+    let saving = false;
     modalAction = () => {
+      if (saving) return false;
       const title = $('gTitle').value.trim();
       if (!title) { showToast('메인 계획 제목을 입력해 주세요.', 'warn'); return false; }
       const body = {
@@ -1676,14 +1715,27 @@
         status: $('gStatus').value,
         description: $('gDesc').value.trim()
       };
+      saving = true;
+      if ($('modalSave')) $('modalSave').disabled = true;
       (async () => {
-        const r = await api(existing ? '/api/goals/' + existing.id : '/api/goals', { method: existing ? 'PUT' : 'POST', body });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) { showToast(j.error || '저장 실패', 'err'); return; }
-        closeModal();
-        invalidateAllCaches();
-        render();
-        showToast(existing ? '메인 계획을 수정했습니다.' : '메인 계획을 등록했습니다.', 'ok');
+        try {
+          const r = await api(existing ? '/api/goals/' + existing.id : '/api/goals', { method: existing ? 'PUT' : 'POST', body });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) { showToast(j.error || '저장 실패', 'err'); return; }
+          if (!existing) {
+            if (roadYear && Number(roadYear) !== Number(body.year)) roadYear = body.year;
+            if (roadGoalFilter) roadGoalFilter = '';
+          }
+          closeModal();
+          invalidateAllCaches();
+          render();
+          showToast(existing ? '메인 계획을 수정했습니다.' : '메인 계획을 등록했습니다.', 'ok');
+        } catch (err) {
+          showToast('네트워크 오류로 메인 계획을 저장하지 못했습니다.', 'err');
+        } finally {
+          saving = false;
+          if ($('modalSave')) $('modalSave').disabled = false;
+        }
       })();
       return false;
     };
@@ -1706,7 +1758,7 @@
     }
     const existing = taskId && roadCache ? roadCache.tasks.find(t => t.id === taskId) : null;
     const goalsList = (roadCache && roadCache.goals) || [];
-    const selGoal = existing ? (existing.goalId || '') : (presetGoalId !== undefined ? presetGoalId : (goalsList[0] ? goalsList[0].id : ''));
+    const selGoal = existing ? (existing.goalId || '') : (presetGoalId !== undefined ? presetGoalId : (roadGoalFilter || (goalsList[0] ? goalsList[0].id : '')));
     const owners = isPL() ? loginPeople : [myDisplayName()];
     const selOwner = existing ? existing.owner : myDisplayName();
 
@@ -1722,7 +1774,9 @@
       <div class="form-item full"><label>세부 내용 / 메모</label><textarea id="tMemo" placeholder="수행 방법과 완료 기준">${existing ? esc(existing.memo || '') : ''}</textarea></div>
     </div>`, null);
 
+    let saving = false;
     modalAction = () => {
+      if (saving) return false;
       const title = $('tTitle').value.trim();
       if (!title) { showToast('세부 과제명을 입력해 주세요.', 'warn'); return false; }
       const body = {
@@ -1736,14 +1790,41 @@
         estimatedHours: Number($('tEst').value) || 0,
         memo: $('tMemo').value.trim()
       };
+      saving = true;
+      if ($('modalSave')) $('modalSave').disabled = true;
       (async () => {
-        const r = await api(existing ? '/api/tasks/' + existing.id : '/api/tasks', { method: existing ? 'PUT' : 'POST', body });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) { showToast(j.error || '저장 실패', 'err'); return; }
-        closeModal();
-        invalidateAllCaches();
-        render();
-        showToast(existing ? '세부 과제를 수정했습니다.' : '세부 과제를 등록했습니다.', 'ok');
+        try {
+          const r = await api(existing ? '/api/tasks/' + existing.id : '/api/tasks', { method: existing ? 'PUT' : 'POST', body });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) { showToast(j.error || '저장 실패', 'err'); return; }
+          if (!existing && j.task) {
+            const saved = j.task;
+            lastCreatedTaskId = saved.id;
+            // 새로 등록한 과제가 기존 필터 조건에 가려지지 않도록 자동 보정
+            if (roadOwnerFilter && roadOwnerFilter !== saved.owner) roadOwnerFilter = '';
+            if (roadStatusFilter && roadStatusFilter !== saved.status) roadStatusFilter = '';
+            if (roadGoalFilter && roadGoalFilter !== (saved.goalId || '')) roadGoalFilter = '';
+            if (roadSearch && roadSearch.trim()) {
+              const hay = `${saved.title || ''} ${saved.memo || ''} ${saved.owner || ''} ${saved.category || ''}`.toLowerCase();
+              if (!hay.includes(roadSearch.trim().toLowerCase())) roadSearch = '';
+            }
+            if (saved.goalId && roadYear) {
+              const targetGoal = goalsList.find(g => g.id === saved.goalId);
+              if (targetGoal && String(targetGoal.year) !== String(roadYear)) {
+                roadYear = targetGoal.year;
+              }
+            }
+          }
+          closeModal();
+          invalidateAllCaches();
+          render();
+          showToast(existing ? '세부 과제를 수정했습니다.' : '세부 과제를 등록했습니다.', 'ok');
+        } catch (err) {
+          showToast('네트워크 오류로 세부 과제를 저장하지 못했습니다.', 'err');
+        } finally {
+          saving = false;
+          if ($('modalSave')) $('modalSave').disabled = false;
+        }
       })();
       return false;
     };
