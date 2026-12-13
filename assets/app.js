@@ -1609,7 +1609,7 @@
           const baseH = Math.min(hVal, core.STANDARD_DAILY_HOURS);
           const bh = Math.max(2, (baseH / yMax) * plotH);
           const y = padT + plotH - bh;
-          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="#cbd5e1"><title>${esc(tip)}</title></rect>`;
+          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="#34d399"><title>${esc(tip)}</title></rect>`;
           if (hVal > core.STANDARD_DAILY_HOURS) {
             const totalBh = (hVal / yMax) * plotH;
             const overBh = Math.max(2.5, totalBh - bh);
@@ -1685,7 +1685,7 @@
 
       <div class="card">
         <div class="section-title">
-          <span>월간 근무실적 <span class="section-meta">${esc(monthLabel)} · <span style="color:#64748b">■</span> 기본(0~8h) · <span style="color:#2563eb">■</span> 8h 초과 · <span style="color:#d97706">---</span> 일 평균</span></span>
+          <span>월간 근무실적 <span class="section-meta">${esc(monthLabel)} · <span style="color:#169b72">■</span> 기본(0~8h) · <span style="color:#2563eb">■</span> 8h 초과 · <span style="color:#d97706">---</span> 일 평균</span></span>
           <div class="row-actions">
             ${topWorker ? `<span class="pill" style="background:#eff6ff;color:#1d4ed8">최다 ${esc(topWorker.r.name)} ${topWorker.totalH}h</span>` : ''}
             <span class="pill" style="background:#f1f5f9;color:#334155">월 평균 ${partMonthlyAvg}h</span>
@@ -2103,7 +2103,7 @@
         if (tot > 0) {
           const bh = Math.max(2.5, (tot / yMax) * plotH);
           const y = padT + plotH - bh;
-          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="#cbd5e1"><title>${esc(tip)}</title></rect>`;
+          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="#34d399"><title>${esc(tip)}</title></rect>`;
           if (dn > 0) {
             const dh = Math.max(2.5, (dn / yMax) * plotH);
             const dy = padT + plotH - dh;
