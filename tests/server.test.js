@@ -822,3 +822,122 @@ test('test_동료평가저장시_가짜시드제거및본인입력즉시반영�
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
   }
 });
+
+test('test_클라이언트_전페이지렌더링스모크_오류없음', async () => {
+  const ctx = await startTestServer(null, { seedSample: true });
+  try {
+    const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
+    const adminToken = setup.json.token;
+
+    const rootDir = path.resolve(__dirname, '..');
+    const coreCode = fs.readFileSync(path.join(rootDir, 'assets', 'core.js'), 'utf8');
+    const graphCode = fs.readFileSync(path.join(rootDir, 'assets', 'graph.js'), 'utf8');
+    const appCode = fs.readFileSync(path.join(rootDir, 'assets', 'app.js'), 'utf8');
+
+    const elements = {};
+    const makeEl = id => {
+      const classes = new Set();
+      return {
+        id,
+        value: '',
+        disabled: false,
+        innerHTML: '',
+        textContent: '',
+        dataset: {},
+        style: {},
+        children: [],
+        classList: {
+          add: (...cs) => cs.forEach(c => classes.add(c)),
+          remove: (...cs) => cs.forEach(c => classes.delete(c)),
+          contains: c => classes.has(c),
+          toggle: (c, force) => {
+            if (force === true) { classes.add(c); return true; }
+            if (force === false) { classes.delete(c); return false; }
+            if (classes.has(c)) { classes.delete(c); return false; }
+            classes.add(c);
+            return true;
+          }
+        },
+        addEventListener: () => {},
+        appendChild: child => child,
+        remove: () => {}
+      };
+    };
+    const getEl = id => {
+      if (!elements[id]) elements[id] = makeEl(id);
+      return elements[id];
+    };
+
+    const storageMap = new Map([['smartwork_token_v3', adminToken]]);
+    const sandbox = {
+      console, Math, Date, JSON, Array, Object, Set, Map, Number, String, Boolean,
+      RegExp, Error, Promise, AbortController, encodeURIComponent, decodeURIComponent,
+      setTimeout, clearTimeout,
+      sessionStorage: {
+        getItem: k => (storageMap.has(k) ? storageMap.get(k) : null),
+        setItem: (k, v) => storageMap.set(k, String(v)),
+        removeItem: k => storageMap.delete(k)
+      },
+      location: { protocol: 'http:', href: ctx.baseUrl + '/', reload: () => {} },
+      fetch: (reqPath, opts) => fetch(String(reqPath).startsWith('/') ? ctx.baseUrl + reqPath : reqPath, opts),
+      alert: () => {},
+      confirm: () => true,
+      prompt: () => '',
+      document: {
+        getElementById: getEl,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        createElement: tag => makeEl(tag),
+        addEventListener: () => {}
+      }
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+
+    vm.createContext(sandbox);
+    vm.runInContext(coreCode, sandbox, { filename: 'assets/core.js' });
+    vm.runInContext(graphCode, sandbox, { filename: 'assets/graph.js' });
+    vm.runInContext(appCode, sandbox, { filename: 'assets/app.js' });
+
+    const waitUntil = async (fn, desc) => {
+      for (let i = 0; i < 60; i++) {
+        if (fn()) return;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      assert.fail('시간 초과: ' + desc);
+    };
+
+    // 1. 대시보드 자동 로그인 후 렌더 검증
+    await waitUntil(() => getEl('dashBody').innerHTML.length > 50 && !getEl('dashBody').innerHTML.includes('불러오는 중'), '대시보드 로드');
+    assert.equal(getEl('dashBody').innerHTML.includes('불러오지 못했습니다'), false);
+
+    // 2. 근무계획 페이지 렌더 검증
+    sandbox.window.setPage('schedule');
+    await waitUntil(() => getEl('schBody').innerHTML.includes('sch-table'), '근무계획 로드');
+    assert.equal(getEl('schBody').innerHTML.includes('불러오지 못했습니다'), false);
+    assert.ok(getEl('schBody').innerHTML.includes('서종학'), '근무계획표에 서종학이 표시되어야 함');
+    assert.ok(getEl('schBody').innerHTML.includes('박정수'), '근무계획표에 박정수가 표시되어야 함');
+
+    // 3. 연간계획 · 세부과제 페이지 렌더 검증
+    sandbox.window.setPage('roadmap');
+    await waitUntil(() => getEl('roadBody').innerHTML.includes('goal-card'), '연간계획 로드');
+    assert.equal(getEl('roadBody').innerHTML.includes('불러오지 못했습니다'), false);
+
+    // 4. 기술역량 페이지 렌더 검증
+    sandbox.window.setPage('competency');
+    await waitUntil(() => getEl('compBody').innerHTML.includes('comp-workspace'), '기술역량 로드');
+    assert.ok(getEl('compBody').innerHTML.includes('radar-grid'), '3x2 레이더 그리드가 렌더링되어야 함');
+    assert.equal(getEl('compBody').innerHTML.includes('불러오지 못했습니다'), false);
+
+    // 5. 설정 페이지 렌더 검증
+    sandbox.window.setPage('settings');
+    await waitUntil(() => getEl('appContent').innerHTML.includes('파트원 관리'), '설정 페이지 로드');
+    assert.ok(getEl('appContent').innerHTML.includes('DB'), '설정 페이지 DB 현황 영역이 렌더링되어야 함');
+
+    // 설정 페이지가 비동기로 호출하는 요청이 서버 종료 이후로 남지 않도록 잠시 대기
+    await new Promise(resolve => setTimeout(resolve, 400));
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(ctx.dataDir, { recursive: true, force: true });
+  }
+});

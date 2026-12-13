@@ -1420,7 +1420,7 @@
       const editable = isPL() || r.name === myDisplayName();
       const vacSum = (r.summary['휴가'] || 0) + (r.summary['반차'] || 0);
       const extSum = (r.summary['재택'] || 0) + (r.summary['출장/교육'] || 0);
-      return `<tr data-task-id="${esc(t.id)}"${lastCreatedTaskId === t.id ? ' class="row-flash"' : ''}>
+      return `<tr>
         <td class="sch-name-col nowrap"><div class="person"><span class="dot-color" style="background:${r.color}"></span><span class="sch-name-txt">${esc(r.name)}</span></div></td>
         ${r.cells.map((c, idx) => {
           const day = days[idx];
