@@ -330,21 +330,24 @@ textarea{min-height:72px;resize:vertical}
 .wp-tab-btn{display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border-radius:8px;border:1px solid var(--line);background:#fff;color:#43516b;font-size:12px;font-weight:700;max-width:260px}
 .wp-tab-btn span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wp-tab-btn.active{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 4px 12px rgba(56,103,232,.24)}
-.wp-meta-bar{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;padding:10px 12px;background:#fbfcfe;border:1px solid var(--line);border-radius:10px;margin-bottom:12px}
-.wp-meta-goal{min-width:210px;flex:0 1 250px;display:flex;flex-direction:column;gap:4px}
-.wp-meta-goal select{width:100%;padding:7px 10px}
-.wp-meta-title{flex:1;min-width:220px;display:flex;flex-direction:column;gap:4px}
-.wp-done-chk{display:inline-flex;align-items:center;gap:6px;padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:12.5px;font-weight:700;cursor:pointer;user-select:none}
+.wp-meta-bar{display:flex;flex-direction:column;gap:8px;padding:10px 14px;background:#fbfcfe;border:1px solid var(--line);border-radius:10px;margin-bottom:12px}
+.wp-meta-row{display:flex;align-items:center;gap:10px;flex-wrap:nowrap}
+.wp-meta-lbl{flex:none;width:54px;font-size:13.5px;font-weight:800;color:var(--ink);letter-spacing:-.01em}
+.wp-meta-row select,.wp-meta-row .field{flex:1;min-width:0;padding:7px 11px;font-size:13.5px}
+.wp-meta-actions{display:flex;align-items:center;gap:6px;flex:none}
+.wp-done-chk{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:12.5px;font-weight:700;cursor:pointer;user-select:none}
 .wp-done-chk input{width:16px;height:16px;accent-color:var(--green)}
-.wp-split-editors{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.wp-split-editors{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .wp-pane{display:flex;flex-direction:column;min-width:0}
-.wp-pane-head{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f4f7fc;border:1px solid var(--line);border-bottom:0;border-radius:10px 10px 0 0;font-size:13px}
-.wp-toolbar{display:flex;gap:4px;flex-wrap:wrap;align-items:center;padding:6px 8px;background:#fbfcfe;border:1px solid var(--line);border-bottom:0}
+.wp-pane-head{display:flex;justify-content:center;align-items:center;padding:4px 10px 8px;background:transparent;border:0;font-size:15px;font-weight:800;color:var(--ink);letter-spacing:-.01em}
+.wp-pane-box{border:1.5px solid #cbd5e1;border-radius:10px;overflow:hidden;background:#fff;display:flex;flex-direction:column;transition:border-color .15s ease,box-shadow .15s ease}
+.wp-pane-box:focus-within{border-color:#5b82f0;box-shadow:0 0 0 3px #edf2ff}
+.wp-toolbar{display:flex;gap:4px;flex-wrap:wrap;align-items:center;padding:6px 8px;background:#fbfcfe;border:0;border-bottom:1px solid var(--line)}
 .wp-tb-btn{padding:4px 8px;border-radius:6px;border:1px solid #dbe2ee;background:#fff;color:#334155;font-size:11.5px;font-weight:700}
 .wp-tb-btn:hover{background:#edf2ff;border-color:#9db7f8;color:var(--blue)}
 .wp-tb-hint{margin-left:auto;font-size:10.5px;color:var(--muted)}
-.wp-editor-area{min-height:340px;max-height:46vh;overflow-y:auto;padding:12px 14px;background:#fff;border:1px solid var(--line);border-radius:0 0 10px 10px;outline:none;line-height:1.65;font-size:13.5px;color:var(--ink)}
-.wp-editor-area:focus{border-color:#8ba6f5;box-shadow:0 0 0 3px #edf2ff}
+.wp-editor-area{min-height:360px;height:calc(82vh - 285px);max-height:52vh;overflow-y:auto;padding:14px 16px;background:#fff;border:0;border-radius:0;outline:none;line-height:1.65;font-size:13.5px;color:var(--ink)}
+.wp-editor-area:focus{border-color:transparent;box-shadow:none}
 .wp-editor-area:empty:before{content:attr(data-placeholder);color:#9aa5b8;pointer-events:none}
 .wp-editor-area table{width:100%;border-collapse:collapse;margin:8px 0}
 .wp-editor-area th,.wp-editor-area td{border:1px solid #cfd7e6;padding:6px 9px;font-size:12.5px;min-width:60px}

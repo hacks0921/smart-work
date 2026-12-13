@@ -1791,38 +1791,43 @@
         ${newTabBtn}
       </div>
 
-      <div class="wp-meta-bar">
-        <div class="wp-meta-goal">
-          <label class="small-note"><b>KPI 연결</b></label>
+      <div class="wp-meta-bar wp-meta-rows">
+        <div class="wp-meta-row">
+          <label class="wp-meta-lbl" for="wpEditGoal">KPI :</label>
           <select id="wpEditGoal" ${!isOwner ? 'disabled' : ''}>
             <option value="">KPI 미연결 (일반)</option>
             ${goalsList.map(g => `<option value="${esc(g.id)}" ${curGoalId === g.id ? 'selected' : ''}>[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}
           </select>
+          <div class="wp-meta-actions">
+            <label class="wp-done-chk">
+              <input type="checkbox" id="wpEditDone" ${curDone ? 'checked' : ''} ${!isOwner ? 'disabled' : ''}>
+              <span>완료</span>
+            </label>
+            ${isOwner ? `
+            <button type="button" class="btn small" onclick="saveWeeklyPlanDetail('${esc(targetName)}','${esc(targetDate)}','${esc(curId)}')">저장</button>
+            ${selectedItem ? `<button type="button" class="btn danger small" onclick="deleteWeeklyPlanItem('${esc(curId)}','${esc(targetName)}','${esc(targetDate)}')">삭제</button>` : ''}` : ''}
+          </div>
         </div>
-        <div class="wp-meta-title">
-          <label class="small-note"><b>업무 항목 제목 *</b></label>
+        <div class="wp-meta-row">
+          <label class="wp-meta-lbl" for="wpEditTitle">과제 :</label>
           <input class="field" id="wpEditTitle" value="${esc(curTitle)}" placeholder="예: AP4 DL Filtering 임계치 검증" ${!isOwner ? 'readonly' : ''}>
         </div>
-        <label class="wp-done-chk">
-          <input type="checkbox" id="wpEditDone" ${curDone ? 'checked' : ''} ${!isOwner ? 'disabled' : ''}>
-          <span>완료</span>
-        </label>
-        ${isOwner ? `<div class="row-actions" style="align-self:flex-end">
-          <button type="button" class="btn small" onclick="saveWeeklyPlanDetail('${esc(targetName)}','${esc(targetDate)}','${esc(curId)}')">저장</button>
-          ${selectedItem ? `<button type="button" class="btn danger small" onclick="deleteWeeklyPlanItem('${esc(curId)}','${esc(targetName)}','${esc(targetDate)}')">삭제</button>` : ''}
-        </div>` : ''}
       </div>
 
       <div class="wp-split-editors">
         <div class="wp-pane">
-          <div class="wp-pane-head"><b>📋 계획 · Plan</b><span class="small-note">자유 양식 · 표 · 이미지</span></div>
-          ${isOwner ? wpToolbarHtml('wpPlanEditor') : ''}
-          <div id="wpPlanEditor" class="wp-editor-area" contenteditable="${isOwner ? 'true' : 'false'}" data-placeholder="자유 양식으로 업무 계획을 작성하세요. (표 삽입, 스크린샷 Ctrl+V 붙여넣기 지원)">${safePlanView}</div>
+          <div class="wp-pane-head wp-pane-plan"><b>계획</b></div>
+          <div class="wp-pane-box">
+            ${isOwner ? wpToolbarHtml('wpPlanEditor') : ''}
+            <div id="wpPlanEditor" class="wp-editor-area" contenteditable="${isOwner ? 'true' : 'false'}" data-placeholder="자유 양식으로 업무 계획을 작성하세요. (표 삽입, 스크린샷 Ctrl+V 붙여넣기 지원)">${safePlanView}</div>
+          </div>
         </div>
         <div class="wp-pane">
-          <div class="wp-pane-head"><b>✅ 결과 · Result</b><span class="small-note">진행 결과 · 산출물 · 이슈</span></div>
-          ${isOwner ? wpToolbarHtml('wpResultEditor') : ''}
-          <div id="wpResultEditor" class="wp-editor-area" contenteditable="${isOwner ? 'true' : 'false'}" data-placeholder="진행 결과, 검증 데이터 표, 캡처 이미지 등을 자유롭게 기록하세요.">${safeResultView}</div>
+          <div class="wp-pane-head wp-pane-result"><b>결과</b></div>
+          <div class="wp-pane-box">
+            ${isOwner ? wpToolbarHtml('wpResultEditor') : ''}
+            <div id="wpResultEditor" class="wp-editor-area" contenteditable="${isOwner ? 'true' : 'false'}" data-placeholder="진행 결과, 검증 데이터 표, 캡처 이미지 등을 자유롭게 기록하세요.">${safeResultView}</div>
+          </div>
         </div>
       </div>
       <input type="file" id="wpImgInput" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden" onchange="onWpImageFileSelected(this)">`;
