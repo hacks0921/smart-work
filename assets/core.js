@@ -988,6 +988,8 @@
         goalId: p.goalId || null,
         isDone: !!p.isDone,
         resultNote: p.resultNote || '',
+        planHtml: p.planHtml || '',
+        resultHtml: p.resultHtml || '',
         createdAt: p.createdAt || '',
         updatedAt: p.updatedAt || ''
       });
@@ -1607,6 +1609,56 @@
     return { snapshot: clone(candidate) };
   }
 
+  const MAX_RICH_HTML_LEN = 200000;
+
+  /**
+   * 자유양식 주간업무 HTML에서 위험한 스크립트·이벤트 핸들러·비허용 이미지 URI를 제거한다.
+   * 표(table) 및 로컬 업로드(/uploads/)·허용된 data:image 이미지는 유지한다.
+   * @param {string} rawHtml
+   */
+  function sanitizeRichHtml(rawHtml) {
+    let s = String(rawHtml == null ? '' : rawHtml);
+    if (!s) return '';
+    if (s.length > MAX_RICH_HTML_LEN) s = s.slice(0, MAX_RICH_HTML_LEN);
+    // 위험한 태그(script, style, iframe, object, embed, form, svg)와 내부 본문 제거
+    s = s.replace(/<\s*(script|style|iframe|object|embed|form|svg)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
+    s = s.replace(/<\s*(script|style|iframe|object|embed|form|svg)\b[^>]*\/?>/gi, '');
+    // 인라인 이벤트 속성(onclick, onerror 등) 제거
+    s = s.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+    // javascript:, vbscript:, data:text/html URI 제거
+    s = s.replace(/(?:javascript|vbscript)\s*:/gi, '');
+    s = s.replace(/data\s*:\s*text\s*\/\s*html/gi, '');
+    // <img>의 src는 /uploads/ 또는 허용된 이미지 base64만 유지
+    s = s.replace(/<img\b([^>]*)>/gi, (full, attrs) => {
+      const m = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
+      const src = m ? (m[1] || m[2] || m[3] || '').trim() : '';
+      const allowed = /^\/uploads\/wp_[0-9]+_[a-f0-9]+\.(png|jpg|gif|webp)$/i.test(src) ||
+        /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(src);
+      if (!allowed) {
+        return '<img' + attrs.replace(/\bsrc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, '') + '>';
+      }
+      return full;
+    });
+    return s;
+  }
+
+  /**
+   * 리치 HTML 문자열에서 태그를 제거하고 요약용 평문 텍스트를 추출한다.
+   * @param {string} html
+   */
+  function stripHtmlText(html) {
+    return String(html == null ? '' : html)
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   function escapeCsvCell(value) {
     const s = String(value == null ? '' : value);
     if (/[",\r\n]/.test(s)) {
@@ -1682,6 +1734,8 @@
     buildEmptySnapshot,
     migrateNames,
     validateV3BackupPayload,
+    sanitizeRichHtml,
+    stripHtmlText,
     escapeCsvCell,
     toCsv
   };

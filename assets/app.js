@@ -1406,7 +1406,7 @@
       <span class="sch-badge sch-half">미완료</span>
       <span class="sch-badge sch-none">미입력</span>
       <span class="sch-badge sch-vac">공휴일</span>
-      <span class="small-note" style="margin-left:auto">셀을 클릭하면 일자별 업무 항목을 추가하고 완료 체크할 수 있습니다.</span>
+      <span class="small-note" style="margin-left:auto">내 셀 클릭 시 작성·수정(좌: 계획 / 우: 결과 · 이미지·표 지원), 동료 셀 클릭 시 열람 전용으로 확인할 수 있습니다.</span>
     </div>`;
 
     const thead = `<tr>
@@ -1426,7 +1426,7 @@
     </tr>`;
 
     const tbody = rows.map(r => {
-      const editable = isPL() || r.name === myDisplayName();
+      const editable = r.name === myDisplayName();
       return `<tr>
         <td class="sch-name-col nowrap"><div class="person"><span class="dot-color" style="background:${r.color}"></span><span class="sch-name-txt">${esc(r.name)}</span></div></td>
         ${r.cells.map((c, idx) => {
@@ -1435,10 +1435,11 @@
           const isHol = !!(day && day.isHoliday);
           const cls = [
             'sch-cell',
+            'clickable',
             editable ? 'editable' : '',
             day && day.isToday ? 'is-today' : (isHol ? 'is-holiday' : (isWknd ? 'is-weekend' : ''))
           ].filter(Boolean).join(' ');
-          const clickAttr = editable ? ` onclick="openWeeklyCellModal('${esc(r.name)}','${esc(c.date)}')"` : '';
+          const clickAttr = ` onclick="openWeeklyCellModal('${esc(r.name)}','${esc(c.date)}')"`;
           let tileCls = 'sch-none';
           let tileText = isWknd ? '-' : '미입력';
           if (c.total > 0) {
@@ -1455,7 +1456,7 @@
           if (c.items && c.items.length) {
             c.items.forEach(it => tipLines.push(`${it.isDone ? '[완료]' : '[미완료]'} ${it.title}`));
           } else {
-            tipLines.push(editable ? '클릭하여 주간업무 입력' : '등록된 계획 없음');
+            tipLines.push(editable ? '클릭하여 주간업무 작성' : '클릭하여 열람 (등록된 계획 없음)');
           }
           return `<td class="${cls}"${clickAttr} title="${esc(tipLines.join('\n'))}">
             <div class="sch-tile ${tileCls}">${esc(tileText)}</div>
@@ -1523,7 +1524,7 @@
         box.innerHTML = renderWeeklyPlanContent(wpCache);
       }
       if (refreshModalTarget && $('modalBack') && $('modalBack').classList.contains('show')) {
-        openWeeklyCellModal(refreshModalTarget.memberName, refreshModalTarget.planDate);
+        openWeeklyCellModal(refreshModalTarget.memberName, refreshModalTarget.planDate, refreshModalTarget.activeItemId);
       }
     } catch (e) {
       if (page === 'weekly' && box) {
@@ -1539,13 +1540,196 @@
       `<div id="wpBody"><div class="card"><div class="empty">주간업무 계획을 불러오는 중…</div></div></div>`;
   }
 
-  function openWeeklyCellModal(memberName, planDate) {
+  let wpUploadTargetEditorId = 'wpPlanEditor';
+
+  function wpToolbarHtml(editorId) {
+    return `<div class="wp-toolbar">
+      <button type="button" class="wp-tb-btn" onclick="wpExecCmd('${editorId}','bold')" title="굵게"><b>B</b></button>
+      <button type="button" class="wp-tb-btn" onclick="wpExecCmd('${editorId}','italic')" title="기울임"><i>I</i></button>
+      <button type="button" class="wp-tb-btn" onclick="wpExecCmd('${editorId}','underline')" title="밑줄"><u>U</u></button>
+      <button type="button" class="wp-tb-btn" onclick="wpExecCmd('${editorId}','formatBlock','H3')" title="소제목">H3</button>
+      <button type="button" class="wp-tb-btn" onclick="wpExecCmd('${editorId}','insertUnorderedList')" title="글머리 기호">• 목록</button>
+      <button type="button" class="wp-tb-btn" onclick="wpExecCmd('${editorId}','insertOrderedList')" title="번호 매기기">1. 번호</button>
+      <button type="button" class="wp-tb-btn" onclick="insertWpTable('${editorId}')" title="표 삽입">⊞ 표</button>
+      <button type="button" class="wp-tb-btn" onclick="addWpTableRow('${editorId}')" title="표 행 추가">+행</button>
+      <button type="button" class="wp-tb-btn" onclick="addWpTableCol('${editorId}')" title="표 열 추가">+열</button>
+      <button type="button" class="wp-tb-btn" onclick="triggerWpImageUpload('${editorId}')" title="이미지 파일 첨부">🖼 이미지</button>
+      <span class="wp-tb-hint">Ctrl+V 이미지 붙여넣기</span>
+    </div>`;
+  }
+
+  function insertHtmlIntoEditor(editorId, html) {
+    const ed = $(editorId);
+    if (!ed) return;
+    if (typeof ed.focus === 'function') ed.focus();
+    const sel = typeof window.getSelection === 'function' ? window.getSelection() : null;
+    if (sel && sel.rangeCount > 0) {
+      const range = sel.getRangeAt(0);
+      if (typeof ed.contains === 'function' && ed.contains(range.commonAncestorContainer) && typeof range.createContextualFragment === 'function') {
+        range.deleteContents();
+        const frag = range.createContextualFragment(html);
+        const lastNode = frag.lastChild;
+        range.insertNode(frag);
+        if (lastNode) {
+          range.setStartAfter(lastNode);
+          range.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+        return;
+      }
+    }
+    if (typeof document.execCommand === 'function') {
+      try {
+        if (document.execCommand('insertHTML', false, html)) return;
+      } catch (ignore) { /* 폴백 사용 */ }
+    }
+    ed.innerHTML = (ed.innerHTML || '') + html;
+  }
+
+  function wpExecCmd(editorId, cmd, val) {
+    const ed = $(editorId);
+    if (!ed) return;
+    if (typeof ed.focus === 'function') ed.focus();
+    if (typeof document.execCommand === 'function') {
+      document.execCommand(cmd, false, val === undefined ? null : val);
+    }
+  }
+
+  function insertWpTable(editorId) {
+    const raw = prompt('삽입할 표 크기를 입력하세요 (행x열, 예: 3x3)', '3x3');
+    if (!raw) return;
+    const m = /^\s*(\d+)\s*[xX*×,]\s*(\d+)\s*$/.exec(raw);
+    const rows = Math.min(12, Math.max(1, m ? Number(m[1]) : 3));
+    const cols = Math.min(10, Math.max(1, m ? Number(m[2]) : 3));
+    let ths = '';
+    for (let c = 0; c < cols; c++) ths += `<th>항목 ${c + 1}</th>`;
+    let bodyRows = '';
+    for (let r = 1; r < rows; r++) {
+      let tds = '';
+      for (let c = 0; c < cols; c++) tds += '<td><br></td>';
+      bodyRows += `<tr>${tds}</tr>`;
+    }
+    const tbl = `<table><thead><tr>${ths}</tr></thead><tbody>${bodyRows || `<tr>${'<td><br></td>'.repeat(cols)}</tr>`}</tbody></table><p><br></p>`;
+    insertHtmlIntoEditor(editorId, tbl);
+  }
+
+  function findTargetTableInEditor(ed) {
+    if (!ed) return null;
+    const sel = typeof window.getSelection === 'function' ? window.getSelection() : null;
+    if (sel && sel.rangeCount > 0) {
+      let node = sel.getRangeAt(0).commonAncestorContainer;
+      while (node && node !== ed) {
+        if (node.nodeName === 'TABLE') return node;
+        node = node.parentNode;
+      }
+    }
+    const tables = typeof ed.querySelectorAll === 'function' ? ed.querySelectorAll('table') : [];
+    return tables.length ? tables[tables.length - 1] : null;
+  }
+
+  function addWpTableRow(editorId) {
+    const ed = $(editorId);
+    const tbl = findTargetTableInEditor(ed);
+    if (!tbl || !tbl.rows || !tbl.rows.length) {
+      showToast('행 추가 대상 표가 없습니다. 먼저 ⊞ 표를 삽입하세요.', 'warn');
+      return;
+    }
+    const colCount = tbl.rows[0].cells.length || 2;
+    const tr = document.createElement('tr');
+    for (let i = 0; i < colCount; i++) {
+      const td = document.createElement('td');
+      td.innerHTML = '<br>';
+      tr.appendChild(td);
+    }
+    const targetParent = (tbl.tBodies && tbl.tBodies[0]) ? tbl.tBodies[0] : tbl;
+    targetParent.appendChild(tr);
+  }
+
+  function addWpTableCol(editorId) {
+    const ed = $(editorId);
+    const tbl = findTargetTableInEditor(ed);
+    if (!tbl || !tbl.rows || !tbl.rows.length) {
+      showToast('열 추가 대상 표가 없습니다. 먼저 ⊞ 표를 삽입하세요.', 'warn');
+      return;
+    }
+    for (let r = 0; r < tbl.rows.length; r++) {
+      const row = tbl.rows[r];
+      const inHead = row.parentNode && row.parentNode.nodeName === 'THEAD';
+      const cell = document.createElement(inHead ? 'th' : 'td');
+      cell.innerHTML = inHead ? `항목 ${row.cells.length + 1}` : '<br>';
+      row.appendChild(cell);
+    }
+  }
+
+  function triggerWpImageUpload(editorId) {
+    wpUploadTargetEditorId = editorId || 'wpPlanEditor';
+    const inp = $('wpImgInput');
+    if (!inp) return;
+    inp.value = '';
+    if (typeof inp.click === 'function') inp.click();
+  }
+
+  function uploadWpImageFile(file, editorId) {
+    if (!file) return;
+    if (!/^image\/(png|jpeg|jpg|gif|webp)$/i.test(file.type || '')) {
+      showToast('PNG, JPG, GIF, WEBP 이미지만 첨부할 수 있습니다.', 'warn');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('이미지 용량은 5MB 이하만 업로드할 수 있습니다.', 'warn');
+      return;
+    }
+    if (typeof FileReader === 'undefined') return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const r = await api('/api/uploads/image', { method: 'POST', body: { dataUrl: reader.result } });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.url) {
+          showToast(j.error || '이미지 업로드 실패', 'err');
+          return;
+        }
+        insertHtmlIntoEditor(editorId, `<p><img src="${esc(j.url)}" class="wp-img" alt="첨부 이미지"></p>`);
+        showToast('이미지를 본문에 삽입했습니다.', 'ok');
+      } catch (err) {
+        showToast('이미지 업로드 중 오류가 발생했습니다.', 'err');
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function onWpImageFileSelected(input) {
+    const file = input && input.files && input.files[0];
+    if (file) uploadWpImageFile(file, wpUploadTargetEditorId);
+  }
+
+  function bindWpPasteHandlers() {
+    ['wpPlanEditor', 'wpResultEditor'].forEach(editorId => {
+      const ed = $(editorId);
+      if (!ed || typeof ed.addEventListener !== 'function') return;
+      ed.addEventListener('paste', e => {
+        const cd = e.clipboardData;
+        if (!cd || !cd.items) return;
+        for (let i = 0; i < cd.items.length; i++) {
+          const item = cd.items[i];
+          if (item && item.kind === 'file' && String(item.type || '').startsWith('image/')) {
+            e.preventDefault();
+            const file = item.getAsFile();
+            if (file) uploadWpImageFile(file, editorId);
+            return;
+          }
+        }
+      });
+    });
+  }
+
+  function openWeeklyCellModal(memberName, planDate, activeItemId) {
     const targetName = memberName || myDisplayName();
     const targetDate = planDate || core.todayISO();
-    const editable = isPL() || targetName === myDisplayName();
-    if (!editable) { showToast('본인의 주간업무 계획만 편집할 수 있습니다.', 'warn'); return; }
+    const isOwner = targetName === myDisplayName();
     if (!wpCache) {
-      loadWeeklyPlans({ memberName: targetName, planDate: targetDate });
+      loadWeeklyPlans({ memberName: targetName, planDate: targetDate, activeItemId });
       return;
     }
 
@@ -1553,44 +1737,137 @@
     const cell = row && row.cells.find(c => c.date === targetDate);
     const items = (cell && cell.items) || [];
     const goalsList = wpCache.goals || [];
-    const goalTitleMap = {};
-    goalsList.forEach(g => { goalTitleMap[g.id] = g.title; });
     const holiday = core.getHolidayName(targetDate);
     const doneCnt = items.filter(i => i.isDone).length;
 
-    const listHtml = items.length
-      ? `<div class="wp-item-list">${items.map(it => `<div class="wp-item ${it.isDone ? 'done' : ''}">
-          <input type="checkbox" ${it.isDone ? 'checked' : ''} onchange="toggleWeeklyPlanDone('${esc(it.id)}', this.checked, '${esc(targetName)}', '${esc(targetDate)}')" aria-label="완료 체크">
-          <div style="flex:1;min-width:0">
-            <div class="wp-item-title">${esc(it.title)}</div>
-            <div class="small-note">${it.goalId && goalTitleMap[it.goalId] ? `[KPI] ${esc(goalTitleMap[it.goalId])}` : '일반 업무'}${it.resultNote ? ' · ' + esc(it.resultNote) : ''}</div>
-          </div>
-          <button type="button" class="btn danger xs" onclick="deleteWeeklyPlanItem('${esc(it.id)}', '${esc(targetName)}', '${esc(targetDate)}')">삭제</button>
-        </div>`).join('')}</div>`
-      : '<div class="empty" style="padding:18px 10px">등록된 업무 항목이 없습니다. 아래에서 추가해 주세요.</div>';
+    let selectedItem = null;
+    if (activeItemId !== '__new__') {
+      selectedItem = (activeItemId ? items.find(i => i.id === activeItemId) : null) || items[0] || null;
+    }
+
+    const curId = selectedItem ? selectedItem.id : '';
+    const curTitle = selectedItem ? selectedItem.title : '';
+    const curGoalId = selectedItem ? (selectedItem.goalId || '') : '';
+    const curDone = selectedItem ? !!selectedItem.isDone : false;
+    const curPlanHtml = selectedItem ? (selectedItem.planHtml || '') : '';
+    const curResultHtml = selectedItem ? (selectedItem.resultHtml || '') : '';
+
+    const tabsHtml = items.map(it => {
+      const active = selectedItem && selectedItem.id === it.id;
+      return `<button type="button" class="wp-tab-btn${active ? ' active' : ''}" onclick="selectWeeklyPlanItem('${esc(targetName)}','${esc(targetDate)}','${esc(it.id)}')">
+        <span>${it.isDone ? '☑' : '☐'}</span>
+        <span>${esc(it.title)}</span>
+      </button>`;
+    }).join('');
+
+    const isDraftNew = !selectedItem;
+    const newTabBtn = isOwner
+      ? `<button type="button" class="wp-tab-btn${isDraftNew ? ' active' : ''}" onclick="selectWeeklyDraftNew('${esc(targetName)}','${esc(targetDate)}')">＋ 새 업무 작성</button>`
+      : '';
+
+    const safePlanView = curPlanHtml
+      ? core.sanitizeRichHtml(curPlanHtml)
+      : (isOwner ? '' : '<span class="muted">작성된 계획 내용이 없습니다.</span>');
+    const safeResultView = curResultHtml
+      ? core.sanitizeRichHtml(curResultHtml)
+      : (selectedItem && selectedItem.resultNote
+        ? esc(selectedItem.resultNote)
+        : (isOwner ? '' : '<span class="muted">작성된 결과 내용이 없습니다.</span>'));
 
     const bodyHtml = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-        <div><b>${esc(targetName)}</b> · <span>${esc(targetDate)}</span>${holiday ? ` <span class="holiday-tag">${esc(holiday)}</span>` : ''}</div>
-        <span class="pill">완료 ${doneCnt} / ${items.length}건</span>
-      </div>
-      ${listHtml}
-      <div class="wp-add-box">
-        <div class="form-item"><label>새 업무 항목 추가</label><input class="field" id="wpNewTitle" placeholder="할 일을 입력하고 추가 (Enter)" onkeydown="if(event.key==='Enter'){event.preventDefault();addWeeklyPlanItem('${esc(targetName)}','${esc(targetDate)}');}"></div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <select id="wpNewGoal" style="flex:1;min-width:160px"><option value="">KPI 미연결 (일반)</option>${goalsList.map(g => `<option value="${esc(g.id)}">[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}</select>
-          <button type="button" class="btn small" onclick="addWeeklyPlanItem('${esc(targetName)}','${esc(targetDate)}')">＋ 항목 추가</button>
+      <div class="wp-workspace-head">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <b style="font-size:15px">${esc(targetName)}</b>
+          <span class="pill" style="background:#f1f5f9;color:#334155">${esc(targetDate)}</span>
+          ${holiday ? `<span class="holiday-tag">${esc(holiday)}</span>` : ''}
+          <span class="pill">완료 ${doneCnt} / ${items.length}건</span>
+          ${!isOwner ? '<span class="pill" style="background:#fff4df;color:#945706">열람 전용 (본인만 작성·수정 가능)</span>' : ''}
         </div>
-      </div>`;
+        ${isOwner ? `<button type="button" class="btn light small" onclick="selectWeeklyDraftNew('${esc(targetName)}','${esc(targetDate)}')">＋ 새 업무 항목</button>` : ''}
+      </div>
 
-    openModal('일자별 주간업무 계획 · 체크리스트', bodyHtml, null, { hideSave: true });
-    if ($('wpNewTitle') && typeof $('wpNewTitle').focus === 'function') {
-      setTimeout(() => { if ($('wpNewTitle')) $('wpNewTitle').focus(); }, 0);
+      <div class="wp-tabs-bar">
+        ${tabsHtml || (!isOwner ? '<span class="small-note">등록된 업무 항목이 없습니다.</span>' : '')}
+        ${newTabBtn}
+      </div>
+
+      <div class="wp-meta-bar">
+        <div class="wp-meta-goal">
+          <label class="small-note"><b>KPI 연결</b></label>
+          <select id="wpEditGoal" ${!isOwner ? 'disabled' : ''}>
+            <option value="">KPI 미연결 (일반)</option>
+            ${goalsList.map(g => `<option value="${esc(g.id)}" ${curGoalId === g.id ? 'selected' : ''}>[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="wp-meta-title">
+          <label class="small-note"><b>업무 항목 제목 *</b></label>
+          <input class="field" id="wpEditTitle" value="${esc(curTitle)}" placeholder="예: AP4 DL Filtering 임계치 검증" ${!isOwner ? 'readonly' : ''}>
+        </div>
+        <label class="wp-done-chk">
+          <input type="checkbox" id="wpEditDone" ${curDone ? 'checked' : ''} ${!isOwner ? 'disabled' : ''}>
+          <span>완료</span>
+        </label>
+        ${isOwner ? `<div class="row-actions" style="align-self:flex-end">
+          <button type="button" class="btn small" onclick="saveWeeklyPlanDetail('${esc(targetName)}','${esc(targetDate)}','${esc(curId)}')">저장</button>
+          ${selectedItem ? `<button type="button" class="btn danger small" onclick="deleteWeeklyPlanItem('${esc(curId)}','${esc(targetName)}','${esc(targetDate)}')">삭제</button>` : ''}
+        </div>` : ''}
+      </div>
+
+      <div class="wp-split-editors">
+        <div class="wp-pane">
+          <div class="wp-pane-head"><b>📋 계획 · Plan</b><span class="small-note">자유 양식 · 표 · 이미지</span></div>
+          ${isOwner ? wpToolbarHtml('wpPlanEditor') : ''}
+          <div id="wpPlanEditor" class="wp-editor-area" contenteditable="${isOwner ? 'true' : 'false'}" data-placeholder="자유 양식으로 업무 계획을 작성하세요. (표 삽입, 스크린샷 Ctrl+V 붙여넣기 지원)">${safePlanView}</div>
+        </div>
+        <div class="wp-pane">
+          <div class="wp-pane-head"><b>✅ 결과 · Result</b><span class="small-note">진행 결과 · 산출물 · 이슈</span></div>
+          ${isOwner ? wpToolbarHtml('wpResultEditor') : ''}
+          <div id="wpResultEditor" class="wp-editor-area" contenteditable="${isOwner ? 'true' : 'false'}" data-placeholder="진행 결과, 검증 데이터 표, 캡처 이미지 등을 자유롭게 기록하세요.">${safeResultView}</div>
+        </div>
+      </div>
+      <input type="file" id="wpImgInput" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden" onchange="onWpImageFileSelected(this)">`;
+
+    openModal('주간업무 계획 · 결과 워크스페이스', bodyHtml, null, { hideSave: true, wide: true });
+    if (isOwner) {
+      bindWpPasteHandlers();
+      if (isDraftNew && $('wpEditTitle') && typeof $('wpEditTitle').focus === 'function') {
+        setTimeout(() => { if ($('wpEditTitle')) $('wpEditTitle').focus(); }, 0);
+      }
     }
+  }
+
+  function selectWeeklyPlanItem(memberName, planDate, itemId) {
+    openWeeklyCellModal(memberName, planDate, itemId);
+  }
+
+  function selectWeeklyDraftNew(memberName, planDate) {
+    openWeeklyCellModal(memberName, planDate, '__new__');
   }
 
   function openWeeklyModal() {
     openWeeklyCellModal(myDisplayName(), core.todayISO());
+  }
+
+  async function saveWeeklyPlanDetail(memberName, planDate, itemId) {
+    const title = $('wpEditTitle') ? $('wpEditTitle').value.trim() : '';
+    if (!title) { showToast('업무 항목 제목을 입력해 주세요.', 'warn'); return; }
+    const goalId = $('wpEditGoal') ? ($('wpEditGoal').value || null) : null;
+    const isDone = $('wpEditDone') ? !!$('wpEditDone').checked : false;
+    const planHtml = $('wpPlanEditor') ? $('wpPlanEditor').innerHTML : '';
+    const resultHtml = $('wpResultEditor') ? $('wpResultEditor').innerHTML : '';
+    const isNew = !itemId;
+    const r = await api(isNew ? '/api/weekly-plans' : '/api/weekly-plans/' + encodeURIComponent(itemId), {
+      method: isNew ? 'POST' : 'PUT',
+      body: isNew
+        ? { memberName, planDate, title, goalId, isDone, planHtml, resultHtml }
+        : { title, goalId, isDone, planHtml, resultHtml }
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { showToast(j.error || '저장 실패', 'err'); return; }
+    dashCache = null;
+    const savedId = (j.plan && j.plan.id) || itemId;
+    await loadWeeklyPlans({ memberName, planDate, activeItemId: savedId });
+    showToast(isNew ? '새 업무 항목을 저장했습니다.' : '업무 계획·결과를 저장했습니다.', 'ok');
   }
 
   async function toggleWeeklyPlanDone(id, isDone, memberName, planDate) {
@@ -1598,23 +1875,7 @@
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { showToast(j.error || '상태 변경 실패', 'err'); return; }
     dashCache = null;
-    await loadWeeklyPlans({ memberName, planDate });
-  }
-
-  async function addWeeklyPlanItem(memberName, planDate) {
-    const titleEl = $('wpNewTitle');
-    const goalEl = $('wpNewGoal');
-    const title = titleEl ? titleEl.value.trim() : '';
-    if (!title) { showToast('업무 항목 내용을 입력해 주세요.', 'warn'); return; }
-    const r = await api('/api/weekly-plans', {
-      method: 'POST',
-      body: { memberName, planDate, title, goalId: goalEl ? (goalEl.value || null) : null }
-    });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { showToast(j.error || '등록 실패', 'err'); return; }
-    dashCache = null;
-    await loadWeeklyPlans({ memberName, planDate });
-    showToast('업무 항목을 추가했습니다.', 'ok');
+    await loadWeeklyPlans({ memberName, planDate, activeItemId: id });
   }
 
   async function deleteWeeklyPlanItem(id, memberName, planDate) {
@@ -1643,9 +1904,11 @@
   // ===== 모달 & CRUD 액션 =====
   function openModal(title, body, saveFn, opts) {
     const hideSave = !!(opts && opts.hideSave);
+    const wide = !!(opts && opts.wide);
     $('modalTitle').textContent = title;
     $('modalBody').innerHTML = body;
     modalAction = saveFn;
+    if ($('modalBox')) $('modalBox').classList.toggle('modal-wide', wide);
     if ($('modalSave')) $('modalSave').classList.toggle('hidden', hideSave);
     if ($('modalCancel')) $('modalCancel').textContent = hideSave ? '닫기' : '취소';
     $('modalBack').classList.add('show');
@@ -1653,6 +1916,7 @@
 
   function closeModal() {
     $('modalBack').classList.remove('show');
+    if ($('modalBox')) $('modalBox').classList.remove('modal-wide');
     if ($('modalSave')) $('modalSave').classList.remove('hidden');
     if ($('modalCancel')) $('modalCancel').textContent = '취소';
     modalAction = null;
@@ -2431,8 +2695,16 @@
     resetWpToday: () => { wpAnchor = core.todayISO(); wpMonth = wpAnchor.slice(0, 7); wpCache = null; render(); },
     openWeeklyCellModal,
     openWeeklyModal,
+    selectWeeklyPlanItem,
+    selectWeeklyDraftNew,
+    saveWeeklyPlanDetail,
+    wpExecCmd,
+    insertWpTable,
+    addWpTableRow,
+    addWpTableCol,
+    triggerWpImageUpload,
+    onWpImageFileSelected,
     toggleWeeklyPlanDone,
-    addWeeklyPlanItem,
     deleteWeeklyPlanItem,
     exportWeeklyCsv,
 

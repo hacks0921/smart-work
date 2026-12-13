@@ -140,6 +140,8 @@ CREATE TABLE IF NOT EXISTS weekly_plans (
   goal_id TEXT REFERENCES yearly_goals(id) ON DELETE SET NULL,
   is_done INTEGER NOT NULL DEFAULT 0,
   result_note TEXT NOT NULL DEFAULT '',
+  plan_html TEXT NOT NULL DEFAULT '',
+  result_html TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

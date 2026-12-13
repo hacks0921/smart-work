@@ -115,6 +115,21 @@ function openDatabase(options) {
     }
   }());
 
+  // 기존 DB의 weekly_plans 테이블에 자유양식 HTML 컬럼(plan_html, result_html)이 없으면 자동 추가
+  (function ensureWeeklyPlanColumns() {
+    try {
+      const cols = new Set(db.prepare('PRAGMA table_info(weekly_plans)').all().map(c => c.name));
+      if (!cols.has('plan_html')) {
+        db.exec("ALTER TABLE weekly_plans ADD COLUMN plan_html TEXT NOT NULL DEFAULT '';");
+      }
+      if (!cols.has('result_html')) {
+        db.exec("ALTER TABLE weekly_plans ADD COLUMN result_html TEXT NOT NULL DEFAULT '';");
+      }
+    } catch (e) {
+      logger.warning('weekly_plans 자유양식 컬럼 자동 마이그레이션 실패', e);
+    }
+  }());
+
   let inTxDepth = 0;
   function runInTransaction(fn) {
     if (inTxDepth > 0) return fn();
@@ -374,13 +389,16 @@ function openDatabase(options) {
     }
 
     const insWeekly = db.prepare(
-      `INSERT OR REPLACE INTO weekly_plans (id, member_name, plan_date, title, goal_id, is_done, result_note, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT OR REPLACE INTO weekly_plans (id, member_name, plan_date, title, goal_id, is_done, result_note, plan_html, result_html, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
     for (const p of snap.weeklyPlans || []) {
       if (!p || !p.id || !memberSet.has(p.memberName) || !/^\d{4}-\d{2}-\d{2}$/.test(String(p.planDate || ''))) continue;
       const title = String(p.title || '').trim().slice(0, core.MAX_TITLE_LEN);
       if (!title) continue;
+      const planHtml = core.sanitizeRichHtml(p.planHtml || '');
+      const resultHtml = core.sanitizeRichHtml(p.resultHtml || '');
+      const note = String(p.resultNote || '').trim() || (resultHtml ? core.stripHtmlText(resultHtml).slice(0, 200) : '');
       insWeekly.run(
         p.id,
         p.memberName,
@@ -388,7 +406,9 @@ function openDatabase(options) {
         title,
         p.goalId && goalIds.has(p.goalId) ? p.goalId : null,
         p.isDone ? 1 : 0,
-        String(p.resultNote || '').slice(0, 500),
+        note.slice(0, 500),
+        planHtml,
+        resultHtml,
         p.createdAt || nowIso,
         p.updatedAt || nowIso
       );
@@ -694,7 +714,7 @@ function openDatabase(options) {
     }));
 
     const weeklyPlans = db.prepare(
-      'SELECT id, member_name, plan_date, title, goal_id, is_done, result_note, created_at, updated_at FROM weekly_plans ORDER BY plan_date ASC, created_at ASC'
+      'SELECT id, member_name, plan_date, title, goal_id, is_done, result_note, plan_html, result_html, created_at, updated_at FROM weekly_plans ORDER BY plan_date ASC, created_at ASC'
     ).all().map(p => ({
       id: p.id,
       memberName: p.member_name,
@@ -703,6 +723,8 @@ function openDatabase(options) {
       goalId: p.goal_id,
       isDone: p.is_done === 1,
       resultNote: p.result_note || '',
+      planHtml: p.plan_html || '',
+      resultHtml: p.result_html || '',
       createdAt: p.created_at,
       updatedAt: p.updated_at
     }));
@@ -1408,6 +1430,8 @@ function openDatabase(options) {
       goalId: p.goal_id,
       isDone: p.is_done === 1,
       resultNote: p.result_note || '',
+      planHtml: p.plan_html || '',
+      resultHtml: p.result_html || '',
       createdAt: p.created_at,
       updatedAt: p.updated_at
     };
@@ -1427,11 +1451,14 @@ function openDatabase(options) {
     const id = newId('wp_');
     const nowIso = new Date().toISOString();
     const isDone = input.isDone ? 1 : 0;
-    const resultNote = String((input && input.resultNote) || '').trim().slice(0, 500);
+    const planHtml = core.sanitizeRichHtml((input && input.planHtml) || '');
+    const resultHtml = core.sanitizeRichHtml((input && input.resultHtml) || '');
+    const rawNote = String((input && input.resultNote) || '').trim();
+    const resultNote = (rawNote || (resultHtml ? core.stripHtmlText(resultHtml).slice(0, 200) : '')).slice(0, 500);
     db.prepare(
-      `INSERT INTO weekly_plans (id, member_name, plan_date, title, goal_id, is_done, result_note, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(id, memberName, planDate, title, validGoalId, isDone, resultNote, nowIso, nowIso);
+      `INSERT INTO weekly_plans (id, member_name, plan_date, title, goal_id, is_done, result_note, plan_html, result_html, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(id, memberName, planDate, title, validGoalId, isDone, resultNote, planHtml, resultHtml, nowIso, nowIso);
     ensureDailyBackup();
     return getWeeklyPlanById(id);
   }
@@ -1450,10 +1477,17 @@ function openDatabase(options) {
       goalId = g && db.prepare('SELECT id FROM yearly_goals WHERE id = ?').get(g) ? g : null;
     }
     const isDone = input.isDone !== undefined ? (input.isDone ? 1 : 0) : (cur.isDone ? 1 : 0);
-    const resultNote = input.resultNote !== undefined ? String(input.resultNote || '').trim().slice(0, 500) : cur.resultNote;
+    const planHtml = input.planHtml !== undefined ? core.sanitizeRichHtml(input.planHtml) : cur.planHtml;
+    const resultHtml = input.resultHtml !== undefined ? core.sanitizeRichHtml(input.resultHtml) : cur.resultHtml;
+    let resultNote = cur.resultNote;
+    if (input.resultNote !== undefined) {
+      resultNote = String(input.resultNote || '').trim().slice(0, 500);
+    } else if (input.resultHtml !== undefined) {
+      resultNote = core.stripHtmlText(resultHtml).slice(0, 200);
+    }
     db.prepare(
-      `UPDATE weekly_plans SET plan_date = ?, title = ?, goal_id = ?, is_done = ?, result_note = ?, updated_at = ? WHERE id = ?`
-    ).run(planDate, title, goalId, isDone, resultNote, nowIso, id);
+      `UPDATE weekly_plans SET plan_date = ?, title = ?, goal_id = ?, is_done = ?, result_note = ?, plan_html = ?, result_html = ?, updated_at = ? WHERE id = ?`
+    ).run(planDate, title, goalId, isDone, resultNote, planHtml, resultHtml, nowIso, id);
     ensureDailyBackup();
     return getWeeklyPlanById(id);
   }

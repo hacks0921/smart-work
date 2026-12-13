@@ -42,6 +42,30 @@ const STATIC_ASSETS = {
   'app.js': 'application/javascript; charset=utf-8'
 };
 
+const UPLOAD_MIME_EXT = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp'
+};
+const EXT_MIME = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp'
+};
+const MAX_UPLOAD_IMAGE_BYTES = 5 * 1024 * 1024;
+
+function isValidImageSignature(buf, ext) {
+  if (!buf || buf.length < 12) return false;
+  if (ext === 'png') return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47;
+  if (ext === 'jpg') return buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF;
+  if (ext === 'gif') return buf.slice(0, 4).toString('ascii') === 'GIF8';
+  if (ext === 'webp') return buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP';
+  return false;
+}
+
 /**
  * 사내 동료 PC 접속 안내용 사설/내부 IPv4 URL 목록을 생성한다.
  * @param {number} activePort
@@ -210,6 +234,9 @@ function createAppServer(options) {
     seedSample: opts.seedSample !== undefined ? opts.seedSample : (process.env.SEED_SAMPLE_DATA !== '0')
   });
 
+  const UPLOADS_DIR = path.join(dataDir, 'uploads');
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
   // ===== 비밀번호 / 세션 / 로그인 보호 =====
   function hashPassword(pw, salt) {
     return crypto.scryptSync(String(pw), salt, 64).toString('hex');
@@ -330,6 +357,18 @@ function createAppServer(options) {
         res.writeHead(200, {
           'Content-Type': mime,
           'Cache-Control': 'no-cache',
+          'X-Content-Type-Options': 'nosniff'
+        });
+        return res.end(fs.readFileSync(fp));
+      }
+
+      const uploadMatch = /^\/uploads\/(wp_[0-9]+_[a-f0-9]+\.(png|jpg|gif|webp))$/.exec(p);
+      if (req.method === 'GET' && uploadMatch) {
+        const fp = path.join(UPLOADS_DIR, uploadMatch[1]);
+        if (!fs.existsSync(fp)) return sendJSON(res, 404, { error: '첨부 이미지를 찾을 수 없습니다.' });
+        res.writeHead(200, {
+          'Content-Type': EXT_MIME[uploadMatch[2]] || 'application/octet-stream',
+          'Cache-Control': 'public, max-age=31536000, immutable',
           'X-Content-Type-Options': 'nosniff'
         });
         return res.end(fs.readFileSync(fp));
@@ -659,7 +698,26 @@ function createAppServer(options) {
         }
       }
 
-      // 주간업무 계획 (일별 계획 항목 등록·완료 체크·삭제)
+      // 첨부 이미지 업로드 (주간업무 자유양식용)
+      if (p === '/api/uploads/image' && req.method === 'POST') {
+        const b = await readBody(req, 8 * 1024 * 1024);
+        const dataUrl = String((b && b.dataUrl) || '').trim();
+        const m = /^data:(image\/(?:png|jpeg|jpg|gif|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl);
+        if (!m) return sendJSON(res, 400, { error: 'PNG, JPG, GIF, WEBP 이미지 형식만 첨부할 수 있습니다.' });
+        const ext = UPLOAD_MIME_EXT[m[1].toLowerCase()];
+        const buf = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+        if (!buf.length || buf.length > MAX_UPLOAD_IMAGE_BYTES) {
+          return sendJSON(res, 400, { error: '이미지 파일 크기는 5MB 이하만 업로드할 수 있습니다.' });
+        }
+        if (!isValidImageSignature(buf, ext)) {
+          return sendJSON(res, 400, { error: '유효한 이미지 파일 데이터가 아닙니다.' });
+        }
+        const fname = `wp_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.${ext}`;
+        fs.writeFileSync(path.join(UPLOADS_DIR, fname), buf);
+        return sendJSON(res, 200, { ok: true, url: '/uploads/' + fname });
+      }
+
+      // 주간업무 계획 (일별 계획 항목 등록·완료 체크·삭제 — 본인 전용 작성/수정)
       if (p === '/api/weekly-plans' && req.method === 'GET') {
         const snap = dbRepo.getSnapshot();
         const matrix = core.computeWeeklyPlanMatrix(snap, {
@@ -680,8 +738,8 @@ function createAppServer(options) {
       if (p === '/api/weekly-plans' && req.method === 'POST') {
         const b = await readBody(req);
         const memberName = String(b.memberName || me).trim();
-        if (!isAdmin && memberName !== me) {
-          return sendJSON(res, 403, { error: '본인의 주간업무 계획만 등록할 수 있습니다.' });
+        if (memberName !== me) {
+          return sendJSON(res, 403, { error: '주간업무 계획은 본인 항목만 작성할 수 있습니다.' });
         }
         try {
           const plan = dbRepo.createWeeklyPlan({
@@ -690,7 +748,9 @@ function createAppServer(options) {
             title: b.title,
             goalId: b.goalId || null,
             isDone: !!b.isDone,
-            resultNote: b.resultNote || ''
+            resultNote: b.resultNote,
+            planHtml: b.planHtml || '',
+            resultHtml: b.resultHtml || ''
           });
           dbRepo.recordActivity(me, 'CREATE', 'weekly_plan', plan.id, `${plan.memberName} ${plan.planDate} 주간업무 등록: ${plan.title}`);
           return sendJSON(res, 200, { ok: true, plan });
@@ -704,8 +764,8 @@ function createAppServer(options) {
         const id = wpMatch[1];
         const cur = dbRepo.getWeeklyPlanById(id);
         if (!cur) return sendJSON(res, 404, { error: '주간업무 계획 항목을 찾을 수 없습니다.' });
-        if (!isAdmin && cur.memberName !== me) {
-          return sendJSON(res, 403, { error: '본인의 주간업무 계획만 수정/삭제할 수 있습니다.' });
+        if (cur.memberName !== me) {
+          return sendJSON(res, 403, { error: '주간업무 계획은 본인 항목만 수정/삭제할 수 있습니다.' });
         }
         if (req.method === 'DELETE') {
           dbRepo.deleteWeeklyPlan(id);

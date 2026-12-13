@@ -255,3 +255,22 @@ test('test_주간업무계획집계_일자별계획및완료건수달성률_정�
   assert.equal(dash.summary.periodPlanPending, 1);
   assert.equal(dash.summary.periodPlanPct, 75);
 });
+
+test('test_리치HTML정화_표와이미지유지및스크립트XSS차단_정확한정화반환', () => {
+  const dirty = [
+    '<h3>검증 계획</h3>',
+    '<table><thead><tr><th>항목</th><th>값</th></tr></thead><tbody><tr><td>AP4</td><td>OK</td></tr></tbody></table>',
+    '<img src="/uploads/wp_12345_abcdef012345.png" class="wp-img" onerror="alert(1)">',
+    '<script>alert("xss")</script>',
+    '<a href="javascript:alert(2)" onclick="steal()">링크</a>',
+    '<img src="https://evil.example.com/track.png">'
+  ].join('');
+  const clean = core.sanitizeRichHtml(dirty);
+  assert.ok(clean.includes('<table><thead><tr><th>항목</th>'));
+  assert.ok(clean.includes('/uploads/wp_12345_abcdef012345.png'));
+  assert.equal(clean.includes('<script'), false);
+  assert.equal(clean.includes('onerror='), false);
+  assert.equal(clean.includes('onclick='), false);
+  assert.equal(clean.includes('javascript:'), false);
+  assert.equal(clean.includes('https://evil.example.com'), false);
+});

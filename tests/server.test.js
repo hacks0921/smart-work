@@ -1026,6 +1026,62 @@ test('test_주간업무계획API_등록완료토글삭제권한제어및대시�
     assert.equal(dashRes.json.summary.periodPlanDone, 1);
     assert.equal(dashRes.json.summary.periodPlanPct, 50);
 
+    // 3-1. PL(서종학)이라도 타인(박정수)의 주간업무 계획을 등록·수정·삭제할 수 없음 검증 (본인 전용)
+    const adminCreateOther = await apiReq(ctx.baseUrl, '/api/weekly-plans', {
+      method: 'POST',
+      token: adminToken,
+      body: { memberName: '박정수', planDate: today, title: '타인 대리 작성 시도' }
+    });
+    assert.equal(adminCreateOther.status, 403);
+    const adminEditOther = await apiReq(ctx.baseUrl, '/api/weekly-plans/' + p1.json.plan.id, {
+      method: 'PUT',
+      token: adminToken,
+      body: { isDone: false }
+    });
+    assert.equal(adminEditOther.status, 403);
+    const adminDelOther = await apiReq(ctx.baseUrl, '/api/weekly-plans/' + p1.json.plan.id, {
+      method: 'DELETE',
+      token: adminToken
+    });
+    assert.equal(adminDelOther.status, 403);
+
+    // 3-2. 이미지 업로드 API 및 정적 서빙, 자유양식 HTML(표+이미지+XSS 차단) 저장·조회 검증
+    const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const upRes = await apiReq(ctx.baseUrl, '/api/uploads/image', {
+      method: 'POST',
+      token: parkToken,
+      body: { dataUrl: 'data:image/png;base64,' + pngBase64 }
+    });
+    assert.equal(upRes.status, 200);
+    assert.match(upRes.json.url, /^\/uploads\/wp_[0-9]+_[a-f0-9]+\.png$/);
+
+    const imgGet = await fetch(ctx.baseUrl + upRes.json.url);
+    assert.equal(imgGet.status, 200);
+    assert.equal(imgGet.headers.get('content-type'), 'image/png');
+    const imgBuf = Buffer.from(await imgGet.arrayBuffer());
+    assert.deepEqual(imgBuf, Buffer.from(pngBase64, 'base64'));
+
+    const badUp = await apiReq(ctx.baseUrl, '/api/uploads/image', {
+      method: 'POST',
+      token: parkToken,
+      body: { dataUrl: 'data:text/html;base64,PHNjcmlwdD4=' }
+    });
+    assert.equal(badUp.status, 400);
+
+    const richUpdate = await apiReq(ctx.baseUrl, '/api/weekly-plans/' + p1.json.plan.id, {
+      method: 'PUT',
+      token: parkToken,
+      body: {
+        planHtml: `<table><tr><th>항목</th></tr><tr><td>계획1</td></tr></table><script>alert(1)</script>`,
+        resultHtml: `<p>완료</p><img src="${upRes.json.url}" class="wp-img" onerror="alert(2)">`
+      }
+    });
+    assert.equal(richUpdate.status, 200);
+    assert.ok(richUpdate.json.plan.planHtml.includes('<table>'));
+    assert.equal(richUpdate.json.plan.planHtml.includes('<script'), false);
+    assert.ok(richUpdate.json.plan.resultHtml.includes(upRes.json.url));
+    assert.equal(richUpdate.json.plan.resultHtml.includes('onerror='), false);
+
     // 4. 일반 파트원이 타인 항목 수정/삭제 불가, 본인 항목 삭제 가능 확인
     const delRes = await apiReq(ctx.baseUrl, '/api/weekly-plans/' + p2.json.plan.id, {
       method: 'DELETE',
@@ -1038,6 +1094,7 @@ test('test_주간업무계획API_등록완료토글삭제권한제어및대시�
     assert.equal(parkAfter.totalCount, 1);
     assert.equal(parkAfter.doneCount, 1);
     assert.equal(parkAfter.completionPct, 100);
+    assert.ok(parkAfter.cells.some(c => c.items.some(it => it.planHtml.includes('<table>') && it.resultHtml.includes(upRes.json.url))));
   } finally {
     await ctx.appServer.close();
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
