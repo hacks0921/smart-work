@@ -88,6 +88,28 @@
     return isPL() ? adminUser : currentUser;
   }
 
+  const MEMBER_ANIMAL_MAP = {
+    '서종학': '🦁',
+    '박정수': '🐻',
+    '이정식': '🦊',
+    '이지민': '🐰',
+    '정영석': '🐶',
+    '최은혁': '🐧'
+  };
+  const EXTRA_ANIMAL_POOL = ['🐱', '🐼', '🐨', '🐯', '🦉', '🦦', '🐸', '🐹'];
+
+  function memberAnimal(name) {
+    const key = String(name || '').trim();
+    if (MEMBER_ANIMAL_MAP[key]) return MEMBER_ANIMAL_MAP[key];
+    let hash = 0;
+    for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+    return EXTRA_ANIMAL_POOL[hash % EXTRA_ANIMAL_POOL.length];
+  }
+
+  function memberAnimalBadge(name, small) {
+    return `<span class="member-animal${small ? ' sm' : ''}" aria-hidden="true">${memberAnimal(name)}</span>`;
+  }
+
   function avatarName(n) {
     return n === 'PL' ? 'PL' : String(n || '').slice(0, 1);
   }
@@ -262,7 +284,7 @@
       const meta = core.SCHEDULE_META[item.workType];
       const badgeCls = meta ? meta.cls : 'sch-none';
       return `<span class="dash-today-chip" title="${esc(item.note || '')}">
-        <span class="dot-color" style="background:${item.color}"></span><b>${esc(item.name)}</b>
+        ${memberAnimalBadge(item.name, true)}<b>${esc(item.name)}</b>
         <span class="sch-badge ${badgeCls}">${esc(item.workType || '미입력')}</span>
       </span>`;
     }).join('');
@@ -397,7 +419,7 @@
         <div style="font-weight:700">${esc(t.title)}</div>
         <div class="small-note">${esc(t.category)} · 중요도 ${esc(t.priority)}${t.memo ? ' · ' + esc(t.memo) : ''}</div>
       </td>
-      <td><div class="person"><span class="dot-color" style="background:${mColor}"></span>${esc(t.owner)}</div></td>
+      <td><div class="person">${memberAnimalBadge(t.owner, true)}${esc(t.owner)}</div></td>
       <td class="nowrap">${esc(t.dueDate || '-')}</td>
       <td>${statusCell}</td>
       <td class="nowrap"><b>${hours}h</b> <span class="muted">/ ${Number(t.estimatedHours) || 0}h</span></td>
@@ -883,7 +905,7 @@
         <div class="radar-member-card${personName === target ? ' active' : ''}" onclick="setCompTarget('${esc(personName)}')">
           <div class="radar-card-head">
             <div class="radar-card-name">
-              <i class="radar-card-dot" style="background:${color}"></i>
+              ${memberAnimalBadge(personName, true)}
               <b>${esc(personName)}</b>
             </div>
             <div style="display:flex;align-items:center;gap:5px">
@@ -1139,7 +1161,7 @@
       const vacSum = (r.summary['휴가'] || 0) + (r.summary['반차'] || 0);
       const extSum = (r.summary['재택'] || 0) + (r.summary['출장/교육'] || 0);
       return `<tr>
-        <td class="sch-name-col nowrap"><div class="person"><span class="dot-color" style="background:${r.color}"></span><span class="sch-name-txt">${esc(r.name)}</span></div></td>
+        <td class="sch-name-col nowrap"><div class="person">${memberAnimalBadge(r.name)}<span class="sch-name-txt">${esc(r.name)}</span></div></td>
         ${r.cells.map((c, idx) => {
           const day = days[idx];
           const isWknd = !!(day && day.isWeekend);
@@ -1445,7 +1467,7 @@
     const tbody = rows.map(r => {
       const editable = r.name === myDisplayName();
       return `<tr>
-        <td class="sch-name-col nowrap"><div class="person"><span class="dot-color" style="background:${r.color}"></span><span class="sch-name-txt">${esc(r.name)}</span></div></td>
+        <td class="sch-name-col nowrap"><div class="person">${memberAnimalBadge(r.name)}<span class="sch-name-txt">${esc(r.name)}</span></div></td>
         ${r.cells.map((c, idx) => {
           const day = days[idx];
           const isWknd = !!(day && day.isWeekend);
