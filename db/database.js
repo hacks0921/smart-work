@@ -1,0 +1,989 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { DatabaseSync } = require('node:sqlite');
+const core = require('../assets/core');
+
+const DEFAULT_DAILY_BACKUP_DAYS = 30;
+const DAILY_DB_BACKUP_RE = /^smartwork_(\d{4}-\d{2}-\d{2})\.db$/;
+const DEFAULT_MIGRATED_LOG_HOURS = 2.0;
+
+/**
+ * SQLite 기반 저장소 인스턴스를 열고 스키마 초기화, 레거시 data.json 이관, 일별 백업을 관리한다.
+ * @param {object} options
+ */
+function openDatabase(options) {
+  const opts = options || {};
+  const dataDir = opts.dataDir || process.cwd();
+  const schemaPath = opts.schemaPath || path.join(__dirname, 'schema.sql');
+  const logger = opts.logger || {
+    debug: () => {},
+    info: () => {},
+    warning: () => {},
+    error: () => {}
+  };
+  const resolveLegacyName = opts.resolveLegacyName || (() => null);
+  const keepDailyDays = Number(opts.dailyBackupDays) > 0 ? Math.floor(Number(opts.dailyBackupDays)) : DEFAULT_DAILY_BACKUP_DAYS;
+
+  const DB_FILE = path.join(dataDir, 'smartwork.db');
+  const LEGACY_JSON_FILE = path.join(dataDir, 'data.json');
+  const BACKUP_DIR = path.join(dataDir, 'backups');
+
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+
+  const db = new DatabaseSync(DB_FILE);
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA busy_timeout = 5000;');
+  db.exec(fs.readFileSync(schemaPath, 'utf8'));
+
+  let inTxDepth = 0;
+  function runInTransaction(fn) {
+    if (inTxDepth > 0) return fn();
+    inTxDepth += 1;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const res = fn();
+      db.exec('COMMIT');
+      return res;
+    } catch (e) {
+      try { db.exec('ROLLBACK'); } catch (ignore) { /* 롤백 무시 */ }
+      throw e;
+    } finally {
+      inTxDepth -= 1;
+    }
+  }
+
+  function newId(prefix) {
+    return (prefix || '') + crypto.randomBytes(6).toString('hex');
+  }
+
+  function getMeta(key) {
+    const row = db.prepare('SELECT value FROM meta WHERE key = ?').get(key);
+    return row ? row.value : null;
+  }
+
+  function setMeta(key, value) {
+    db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .run(key, String(value));
+  }
+
+  /**
+   * 당일 일별 SQLite 백업(backups/smartwork_YYYY-MM-DD.db)이 없으면 VACUUM INTO로 생성하고 오래된 스냅샷을 정리한다.
+   */
+  function ensureDailyBackup() {
+    try {
+      const todayFile = `smartwork_${core.todayISO()}.db`;
+      const todayPath = path.join(BACKUP_DIR, todayFile);
+      if (!fs.existsSync(todayPath)) {
+        const safeSqlPath = todayPath.replace(/'/g, "''");
+        db.exec(`VACUUM INTO '${safeSqlPath}'`);
+      }
+      const files = fs.readdirSync(BACKUP_DIR)
+        .filter(f => DAILY_DB_BACKUP_RE.test(f))
+        .sort();
+      while (files.length > keepDailyDays) {
+        const oldest = files.shift();
+        try {
+          fs.unlinkSync(path.join(BACKUP_DIR, oldest));
+        } catch (delErr) {
+          logger.warning(`오래된 일별 DB 백업 삭제 실패: ${oldest}`, delErr);
+        }
+      }
+    } catch (e) {
+      logger.warning('일별 자동 DB 백업 처리 실패', e);
+    }
+  }
+
+  function insertSnapshotInternal(snap, accountsMap) {
+    const nowIso = new Date().toISOString();
+    const adminRow = (snap.members || []).find(m => m.isAdmin || m.name === core.DEFAULT_ADMIN);
+    const adminName = adminRow ? adminRow.name : core.DEFAULT_ADMIN;
+
+    const insMember = db.prepare(
+      'INSERT OR REPLACE INTO members (name, role, sort_order, is_admin, active, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    const memberSet = new Set();
+    (snap.members || []).forEach((m, idx) => {
+      if (!m || !m.name || memberSet.has(m.name)) return;
+      memberSet.add(m.name);
+      insMember.run(
+        m.name,
+        m.role || (m.name === adminName ? 'PL' : '파트원'),
+        m.sortOrder !== undefined ? m.sortOrder : idx,
+        (m.isAdmin || m.name === adminName) ? 1 : 0,
+        m.active === 0 ? 0 : 1,
+        m.createdAt || nowIso
+      );
+    });
+
+    // accountsMap에 있는 누락 구성원 보정
+    if (accountsMap) {
+      for (const accName of Object.keys(accountsMap)) {
+        if (!memberSet.has(accName)) {
+          memberSet.add(accName);
+          insMember.run(accName, accName === adminName ? 'PL' : '파트원', memberSet.size, accName === adminName ? 1 : 0, 1, nowIso);
+        }
+      }
+      const insAcc = db.prepare('INSERT OR REPLACE INTO accounts (name, salt, hash, role) VALUES (?, ?, ?, ?)');
+      for (const [accName, acc] of Object.entries(accountsMap)) {
+        if (acc && acc.salt && acc.hash) {
+          insAcc.run(accName, acc.salt, acc.hash, acc.role || (accName === adminName ? 'admin' : 'member'));
+        }
+      }
+    }
+
+    const insGoal = db.prepare(
+      `INSERT OR REPLACE INTO yearly_goals
+       (id, year, title, category, owner, description, target_metric, status, color, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    const goalIds = new Set();
+    (snap.goals || []).forEach((g, idx) => {
+      if (!g || !g.id || !g.title) return;
+      goalIds.add(g.id);
+      insGoal.run(
+        g.id,
+        Number(g.year) || Number(core.todayISO().slice(0, 4)),
+        g.title,
+        g.category || '기타',
+        g.owner || adminName,
+        g.description || '',
+        g.targetMetric || '',
+        g.status || '진행',
+        g.color || core.GOAL_COLORS[idx % core.GOAL_COLORS.length],
+        g.sortOrder !== undefined ? g.sortOrder : idx + 1,
+        g.createdAt || nowIso,
+        g.updatedAt || nowIso
+      );
+    });
+
+    const insTask = db.prepare(
+      `INSERT OR REPLACE INTO tasks
+       (id, goal_id, owner, title, category, priority, status, start_date, due_date, completed_at, estimated_hours, memo, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    const taskIds = new Set();
+    (snap.tasks || []).forEach(t => {
+      if (!t || !t.id || !t.title || !t.owner) return;
+      if (!memberSet.has(t.owner)) {
+        memberSet.add(t.owner);
+        insMember.run(t.owner, '파트원', memberSet.size, 0, 1, nowIso);
+      }
+      taskIds.add(t.id);
+      const validGoalId = t.goalId && goalIds.has(t.goalId) ? t.goalId : null;
+      insTask.run(
+        t.id,
+        validGoalId,
+        t.owner,
+        t.title,
+        t.category || '기타',
+        t.priority || '중',
+        t.status || '진행',
+        t.startDate || null,
+        t.dueDate || null,
+        t.completedAt || null,
+        Number(t.estimatedHours) || 0,
+        t.memo || '',
+        t.createdAt || nowIso,
+        t.updatedAt || nowIso
+      );
+    });
+
+    const insLog = db.prepare(
+      `INSERT OR REPLACE INTO work_logs
+       (id, task_id, owner, log_date, hours, note, status_snapshot, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    (snap.logs || []).forEach(l => {
+      if (!l || !l.id || !l.taskId || !taskIds.has(l.taskId)) return;
+      if (!memberSet.has(l.owner)) return;
+      insLog.run(
+        l.id,
+        l.taskId,
+        l.owner,
+        l.logDate || core.todayISO(),
+        Number(l.hours) || 0,
+        l.note || '',
+        l.statusSnapshot || '진행',
+        l.createdAt || nowIso,
+        l.updatedAt || nowIso
+      );
+    });
+
+    const insLink = db.prepare(
+      `INSERT OR IGNORE INTO task_links
+       (id, source_task_id, target_task_id, relation, note, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+    (snap.links || []).forEach(lk => {
+      if (!lk || !lk.id || !taskIds.has(lk.sourceTaskId) || !taskIds.has(lk.targetTaskId)) return;
+      if (lk.sourceTaskId === lk.targetTaskId) return;
+      insLink.run(
+        lk.id,
+        lk.sourceTaskId,
+        lk.targetTaskId,
+        lk.relation || '협업',
+        lk.note || '',
+        lk.createdBy || adminName,
+        lk.createdAt || nowIso
+      );
+    });
+
+    const insProfile = db.prepare(
+      `INSERT OR REPLACE INTO profiles
+       (name, role, ax_level, mas_level, certs_json, notes_json, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const [pName, prof] of Object.entries(snap.profiles || {})) {
+      if (!memberSet.has(pName) || !prof) continue;
+      insProfile.run(
+        pName,
+        prof.role || '파트원',
+        (prof.official && prof.official.ax) || '확인 필요',
+        (prof.official && prof.official.mas) || '확인 필요',
+        JSON.stringify(Array.isArray(prof.certs) ? prof.certs : []),
+        JSON.stringify(prof.notes && typeof prof.notes === 'object' ? prof.notes : {}),
+        prof.status || ''
+      );
+    }
+
+    const insSelf = db.prepare('INSERT OR REPLACE INTO competency_self (person, scores_json, updated_at) VALUES (?, ?, ?)');
+    for (const [person, scores] of Object.entries(snap.competencySelf || {})) {
+      if (!memberSet.has(person) || !core.validScores(scores)) continue;
+      insSelf.run(person, JSON.stringify(scores), nowIso);
+    }
+
+    const insPeer = db.prepare(
+      `INSERT INTO competency_peer (evaluator, target, scores_json, eval_date, is_seed, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    );
+    for (const v of snap.competencyPeer || []) {
+      if (!v || !memberSet.has(v.target) || !core.validScores(v.scores)) continue;
+      insPeer.run(
+        v.evaluator || '익명',
+        v.target,
+        JSON.stringify(v.scores),
+        v.evalDate || core.todayISO(),
+        v.isSeed ? 1 : 0,
+        v.updatedAt || nowIso
+      );
+    }
+  }
+
+  function convertLegacyJsonToV3(legacy) {
+    core.migrateNames(legacy, resolveLegacyName);
+    const app = legacy.app || {};
+    const nowIso = new Date().toISOString();
+    const today = core.todayISO();
+    const year = Number(today.slice(0, 4));
+    const adminName = app.admin || core.DEFAULT_ADMIN;
+    const memberNames = Array.isArray(app.members) ? [...new Set(app.members)] : core.DEFAULT_MEMBERS.slice();
+
+    const members = [
+      { name: adminName, role: 'PL', sortOrder: 0, isAdmin: true, active: 1 },
+      ...memberNames.filter(n => n !== adminName).map((n, idx) => ({
+        name: n,
+        role: (app.profiles && app.profiles[n] && app.profiles[n].role) || '파트원',
+        sortOrder: idx + 1,
+        isAdmin: false,
+        active: 1
+      }))
+    ];
+
+    const defaultGoalId = 'g_migrated';
+    const goals = [
+      {
+        id: defaultGoalId,
+        year,
+        title: `${year}년 기존 이관 업무 통합 목표`,
+        category: '운영 및 품질 대응',
+        owner: adminName,
+        description: '기존 data.json에서 자동 이관된 업무 항목',
+        targetMetric: '세부 과제별 목표 달성',
+        status: '진행',
+        color: core.GOAL_COLORS[0],
+        sortOrder: 1
+      }
+    ];
+
+    const tasks = (app.tasks || []).map(t => ({
+      id: t.id,
+      goalId: defaultGoalId,
+      owner: t.owner,
+      title: t.title,
+      category: t.category || '기타',
+      priority: t.priority || '중',
+      status: core.TASK_STATUSES.includes(t.status) ? t.status : '진행',
+      startDate: t.created || today,
+      dueDate: t.due || null,
+      completedAt: t.completedAt || null,
+      estimatedHours: 0,
+      memo: t.goal || '',
+      createdAt: t.created ? t.created + 'T00:00:00Z' : nowIso,
+      updatedAt: t.updatedAt || nowIso
+    }));
+
+    const logs = (app.logs || []).map(l => ({
+      id: l.id,
+      taskId: l.taskId,
+      owner: l.owner,
+      logDate: l.date || today,
+      hours: DEFAULT_MIGRATED_LOG_HOURS,
+      note: [l.detail || '', l.issue ? '[이슈] ' + l.issue : ''].filter(Boolean).join(' '),
+      statusSnapshot: core.TASK_STATUSES.includes(l.status) ? l.status : '진행',
+      createdAt: l.updatedAt || nowIso,
+      updatedAt: l.updatedAt || nowIso
+    }));
+
+    const peer = ((app.competency && app.competency.peer) || []).map(v => ({
+      evaluator: v.by || '익명',
+      target: v.target,
+      scores: v.scores,
+      evalDate: v.date || today,
+      isSeed: !!v.seed,
+      updatedAt: v.updatedAt || nowIso
+    }));
+
+    return {
+      snapshot: {
+        version: 3,
+        members,
+        goals,
+        tasks,
+        logs,
+        links: [],
+        profiles: app.profiles || core.clone(core.SEED_PROFILES),
+        competencySelf: (app.competency && app.competency.self) || {},
+        competencyPeer: peer
+      },
+      accounts: legacy.accounts || {}
+    };
+  }
+
+  function initializeIfNeeded() {
+    if (getMeta('schema_initialized') === '1') return;
+
+    runInTransaction(() => {
+      if (getMeta('schema_initialized') === '1') return;
+      if (fs.existsSync(LEGACY_JSON_FILE)) {
+        try {
+          const legacyRaw = JSON.parse(fs.readFileSync(LEGACY_JSON_FILE, 'utf8'));
+          const converted = convertLegacyJsonToV3(legacyRaw);
+          insertSnapshotInternal(converted.snapshot, converted.accounts);
+          setMeta('schema_initialized', '1');
+          setMeta('schema_version', '3');
+          const migratedName = `${LEGACY_JSON_FILE}.migrated-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+          fs.copyFileSync(LEGACY_JSON_FILE, migratedName);
+          logger.info(`기존 data.json을 SQLite DB(smartwork.db)로 자동 이관했습니다. (원본 백업: ${path.basename(migratedName)})`);
+          return;
+        } catch (e) {
+          logger.warning('기존 data.json 이관 실패로 기본 시드 데이터를 생성합니다.', e);
+        }
+      }
+      const seed = core.buildSeedSnapshot();
+      insertSnapshotInternal(seed, {});
+      setMeta('schema_initialized', '1');
+      setMeta('schema_version', '3');
+      logger.info('신규 SQLite DB(smartwork.db)에 초기 시드 데이터를 생성했습니다.');
+    });
+    ensureDailyBackup();
+  }
+
+  initializeIfNeeded();
+
+  // ===== 조회 / 스냅샷 =====
+  function getMembers(includeInactive) {
+    const sql = includeInactive
+      ? 'SELECT name, role, sort_order, is_admin, active, created_at FROM members ORDER BY sort_order ASC, created_at ASC'
+      : 'SELECT name, role, sort_order, is_admin, active, created_at FROM members WHERE active = 1 ORDER BY sort_order ASC, created_at ASC';
+    return db.prepare(sql).all().map(r => ({
+      name: r.name,
+      role: r.role,
+      sortOrder: r.sort_order,
+      isAdmin: r.is_admin === 1,
+      active: r.active,
+      createdAt: r.created_at
+    }));
+  }
+
+  function getAdminName() {
+    const row = db.prepare('SELECT name FROM members WHERE is_admin = 1 ORDER BY sort_order ASC LIMIT 1').get();
+    return row ? row.name : core.DEFAULT_ADMIN;
+  }
+
+  function getAccount(name) {
+    return db.prepare('SELECT name, salt, hash, role FROM accounts WHERE name = ?').get(name) || null;
+  }
+
+  function getAccountsList() {
+    const members = getMembers(false);
+    const accRows = db.prepare('SELECT name FROM accounts').all();
+    const accSet = new Set(accRows.map(a => a.name));
+    return members.map(m => ({ name: m.name, role: m.role, isAdmin: m.isAdmin, hasAccount: accSet.has(m.name) }));
+  }
+
+  function getSnapshot() {
+    const members = getMembers(false);
+    const goals = db.prepare(
+      'SELECT id, year, title, category, owner, description, target_metric, status, color, sort_order, created_at, updated_at FROM yearly_goals ORDER BY year DESC, sort_order ASC, created_at ASC'
+    ).all().map(g => ({
+      id: g.id,
+      year: g.year,
+      title: g.title,
+      category: g.category,
+      owner: g.owner,
+      description: g.description,
+      targetMetric: g.target_metric,
+      status: g.status,
+      color: g.color,
+      sortOrder: g.sort_order,
+      createdAt: g.created_at,
+      updatedAt: g.updated_at
+    }));
+
+    const tasks = db.prepare(
+      'SELECT id, goal_id, owner, title, category, priority, status, start_date, due_date, completed_at, estimated_hours, memo, created_at, updated_at FROM tasks ORDER BY created_at DESC'
+    ).all().map(t => ({
+      id: t.id,
+      goalId: t.goal_id,
+      owner: t.owner,
+      title: t.title,
+      category: t.category,
+      priority: t.priority,
+      status: t.status,
+      startDate: t.start_date,
+      dueDate: t.due_date,
+      completedAt: t.completed_at,
+      estimatedHours: t.estimated_hours,
+      memo: t.memo,
+      createdAt: t.created_at,
+      updatedAt: t.updated_at
+    }));
+
+    const logs = db.prepare(
+      'SELECT id, task_id, owner, log_date, hours, note, status_snapshot, created_at, updated_at FROM work_logs ORDER BY log_date DESC, created_at DESC'
+    ).all().map(l => ({
+      id: l.id,
+      taskId: l.task_id,
+      owner: l.owner,
+      logDate: l.log_date,
+      hours: l.hours,
+      note: l.note,
+      statusSnapshot: l.status_snapshot,
+      createdAt: l.created_at,
+      updatedAt: l.updated_at
+    }));
+
+    const links = db.prepare(
+      'SELECT id, source_task_id, target_task_id, relation, note, created_by, created_at FROM task_links ORDER BY created_at DESC'
+    ).all().map(lk => ({
+      id: lk.id,
+      sourceTaskId: lk.source_task_id,
+      targetTaskId: lk.target_task_id,
+      relation: lk.relation,
+      note: lk.note,
+      createdBy: lk.created_by,
+      createdAt: lk.created_at
+    }));
+
+    const profiles = {};
+    db.prepare('SELECT name, role, ax_level, mas_level, certs_json, notes_json, status FROM profiles').all().forEach(p => {
+      profiles[p.name] = {
+        role: p.role,
+        official: { ax: p.ax_level, mas: p.mas_level },
+        certs: JSON.parse(p.certs_json || '[]'),
+        notes: JSON.parse(p.notes_json || '{}'),
+        status: p.status
+      };
+    });
+
+    const competencySelf = {};
+    db.prepare('SELECT person, scores_json FROM competency_self').all().forEach(s => {
+      competencySelf[s.person] = JSON.parse(s.scores_json || '[]');
+    });
+
+    const competencyPeer = db.prepare(
+      'SELECT id, evaluator, target, scores_json, eval_date, is_seed, updated_at FROM competency_peer'
+    ).all().map(v => ({
+      id: v.id,
+      evaluator: v.evaluator,
+      target: v.target,
+      scores: JSON.parse(v.scores_json || '[]'),
+      evalDate: v.eval_date,
+      isSeed: v.is_seed === 1,
+      updatedAt: v.updated_at
+    }));
+
+    return {
+      version: 3,
+      members,
+      goals,
+      tasks,
+      logs,
+      links,
+      profiles,
+      competencySelf,
+      competencyPeer
+    };
+  }
+
+  // ===== 쓰기 연산 =====
+  function setAccount(name, salt, hash, role) {
+    runInTransaction(() => {
+      db.prepare('INSERT INTO accounts (name, salt, hash, role) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET salt=excluded.salt, hash=excluded.hash, role=excluded.role')
+        .run(name, salt, hash, role);
+    });
+    ensureDailyBackup();
+  }
+
+  function addMember(name, role) {
+    const nowIso = new Date().toISOString();
+    runInTransaction(() => {
+      const existing = db.prepare('SELECT name, active FROM members WHERE name = ?').get(name);
+      if (existing && existing.active === 1) throw new Error('이미 등록된 이름입니다.');
+      const maxSort = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM members').get().m;
+      if (existing) {
+        db.prepare('UPDATE members SET active = 1, role = ?, sort_order = ? WHERE name = ?').run(role || '파트원', maxSort + 1, name);
+      } else {
+        db.prepare('INSERT INTO members (name, role, sort_order, is_admin, active, created_at) VALUES (?, ?, ?, 0, 1, ?)')
+          .run(name, role || '파트원', maxSort + 1, nowIso);
+      }
+      const hasProfile = db.prepare('SELECT name FROM profiles WHERE name = ?').get(name);
+      if (!hasProfile) {
+        const def = core.createDefaultProfile(role || '파트원');
+        db.prepare('INSERT INTO profiles (name, role, ax_level, mas_level, certs_json, notes_json, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(name, def.role, def.official.ax, def.official.mas, JSON.stringify(def.certs), JSON.stringify(def.notes), def.status);
+      }
+    });
+    ensureDailyBackup();
+  }
+
+  function renameMember(oldName, newName) {
+    runInTransaction(() => {
+      const existsOld = db.prepare('SELECT name, is_admin FROM members WHERE name = ? AND active = 1').get(oldName);
+      if (!existsOld) throw new Error('대상 파트원을 찾을 수 없습니다.');
+      if (existsOld.is_admin === 1) throw new Error('관리자(PL) 이름은 변경할 수 없습니다.');
+      const conflict = db.prepare('SELECT name FROM members WHERE name = ?').get(newName);
+      if (conflict && oldName !== newName) throw new Error('이미 사용 중인 이름입니다.');
+
+      // ON UPDATE CASCADE 가 accounts, tasks, work_logs, profiles, competency_self, competency_peer(target) 를 자동 갱신한다.
+      db.prepare('UPDATE members SET name = ? WHERE name = ?').run(newName, oldName);
+      db.prepare('UPDATE yearly_goals SET owner = ? WHERE owner = ?').run(newName, oldName);
+      db.prepare('UPDATE task_links SET created_by = ? WHERE created_by = ?').run(newName, oldName);
+      db.prepare('UPDATE competency_peer SET evaluator = ? WHERE evaluator = ?').run(newName, oldName);
+    });
+    ensureDailyBackup();
+  }
+
+  function deactivateMember(name, removeAccount) {
+    runInTransaction(() => {
+      const row = db.prepare('SELECT name, is_admin FROM members WHERE name = ? AND active = 1').get(name);
+      if (!row) throw new Error('명단에 없는 파트원입니다.');
+      if (row.is_admin === 1) throw new Error('관리자(PL)는 명단에서 제외할 수 없습니다.');
+      db.prepare('UPDATE members SET active = 0 WHERE name = ?').run(name);
+      if (removeAccount) {
+        db.prepare('DELETE FROM accounts WHERE name = ?').run(name);
+      }
+    });
+    ensureDailyBackup();
+  }
+
+  function createGoal(input, ownerName) {
+    const id = newId('g_');
+    const nowIso = new Date().toISOString();
+    const maxSort = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM yearly_goals').get().m;
+    const goal = {
+      id,
+      year: Number(input.year) || Number(core.todayISO().slice(0, 4)),
+      title: String(input.title || '').trim().slice(0, core.MAX_TITLE_LEN),
+      category: core.CATEGORIES.includes(input.category) ? input.category : '기타',
+      owner: ownerName,
+      description: String(input.description || '').slice(0, core.MAX_MEMO_LEN),
+      targetMetric: String(input.targetMetric || '').slice(0, 200),
+      status: core.GOAL_STATUSES.includes(input.status) ? input.status : '진행',
+      color: input.color || core.GOAL_COLORS[maxSort % core.GOAL_COLORS.length],
+      sortOrder: maxSort + 1,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    db.prepare(
+      `INSERT INTO yearly_goals
+       (id, year, title, category, owner, description, target_metric, status, color, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(goal.id, goal.year, goal.title, goal.category, goal.owner, goal.description, goal.targetMetric, goal.status, goal.color, goal.sortOrder, goal.createdAt, goal.updatedAt);
+    ensureDailyBackup();
+    return goal;
+  }
+
+  function updateGoal(id, input) {
+    const cur = db.prepare('SELECT * FROM yearly_goals WHERE id = ?').get(id);
+    if (!cur) return null;
+    const nowIso = new Date().toISOString();
+    const next = {
+      id,
+      year: input.year !== undefined ? Number(input.year) : cur.year,
+      title: input.title !== undefined ? String(input.title).trim().slice(0, core.MAX_TITLE_LEN) : cur.title,
+      category: input.category && core.CATEGORIES.includes(input.category) ? input.category : cur.category,
+      owner: cur.owner,
+      description: input.description !== undefined ? String(input.description).slice(0, core.MAX_MEMO_LEN) : cur.description,
+      targetMetric: input.targetMetric !== undefined ? String(input.targetMetric).slice(0, 200) : cur.target_metric,
+      status: input.status && core.GOAL_STATUSES.includes(input.status) ? input.status : cur.status,
+      color: input.color || cur.color,
+      sortOrder: cur.sort_order,
+      createdAt: cur.created_at,
+      updatedAt: nowIso
+    };
+    db.prepare(
+      `UPDATE yearly_goals
+       SET year=?, title=?, category=?, description=?, target_metric=?, status=?, color=?, updated_at=?
+       WHERE id=?`
+    ).run(next.year, next.title, next.category, next.description, next.targetMetric, next.status, next.color, next.updatedAt, id);
+    ensureDailyBackup();
+    return next;
+  }
+
+  function deleteGoal(id) {
+    const info = db.prepare('DELETE FROM yearly_goals WHERE id = ?').run(id);
+    if (info.changes > 0) ensureDailyBackup();
+    return info.changes > 0;
+  }
+
+  function getTaskById(id) {
+    const t = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+    if (!t) return null;
+    return {
+      id: t.id,
+      goalId: t.goal_id,
+      owner: t.owner,
+      title: t.title,
+      category: t.category,
+      priority: t.priority,
+      status: t.status,
+      startDate: t.start_date,
+      dueDate: t.due_date,
+      completedAt: t.completed_at,
+      estimatedHours: t.estimated_hours,
+      memo: t.memo,
+      createdAt: t.created_at,
+      updatedAt: t.updated_at
+    };
+  }
+
+  function createTask(input) {
+    const id = newId('t_');
+    const nowIso = new Date().toISOString();
+    const today = core.todayISO();
+    const status = core.TASK_STATUSES.includes(input.status) ? input.status : '진행';
+    const task = {
+      id,
+      goalId: input.goalId || null,
+      owner: input.owner,
+      title: String(input.title || '').trim().slice(0, core.MAX_TITLE_LEN),
+      category: core.CATEGORIES.includes(input.category) ? input.category : '기타',
+      priority: core.PRIORITIES.includes(input.priority) ? input.priority : '중',
+      status,
+      startDate: input.startDate || today,
+      dueDate: input.dueDate || null,
+      completedAt: status === '완료' ? (input.completedAt || today) : null,
+      estimatedHours: Math.max(0, Number(input.estimatedHours) || 0),
+      memo: String(input.memo || '').slice(0, core.MAX_MEMO_LEN),
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    db.prepare(
+      `INSERT INTO tasks
+       (id, goal_id, owner, title, category, priority, status, start_date, due_date, completed_at, estimated_hours, memo, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(task.id, task.goalId, task.owner, task.title, task.category, task.priority, task.status, task.startDate, task.dueDate, task.completedAt, task.estimatedHours, task.memo, task.createdAt, task.updatedAt);
+    ensureDailyBackup();
+    return task;
+  }
+
+  function updateTask(id, input) {
+    const cur = getTaskById(id);
+    if (!cur) return null;
+    const nowIso = new Date().toISOString();
+    const nextStatus = input.status && core.TASK_STATUSES.includes(input.status) ? input.status : cur.status;
+    let completedAt = cur.completedAt;
+    if (nextStatus === '완료' && cur.status !== '완료') completedAt = core.todayISO();
+    else if (nextStatus !== '완료') completedAt = null;
+
+    const next = {
+      id,
+      goalId: input.goalId !== undefined ? (input.goalId || null) : cur.goalId,
+      owner: input.owner || cur.owner,
+      title: input.title !== undefined ? String(input.title).trim().slice(0, core.MAX_TITLE_LEN) : cur.title,
+      category: input.category && core.CATEGORIES.includes(input.category) ? input.category : cur.category,
+      priority: input.priority && core.PRIORITIES.includes(input.priority) ? input.priority : cur.priority,
+      status: nextStatus,
+      startDate: input.startDate !== undefined ? (input.startDate || null) : cur.startDate,
+      dueDate: input.dueDate !== undefined ? (input.dueDate || null) : cur.dueDate,
+      completedAt,
+      estimatedHours: input.estimatedHours !== undefined ? Math.max(0, Number(input.estimatedHours) || 0) : cur.estimatedHours,
+      memo: input.memo !== undefined ? String(input.memo).slice(0, core.MAX_MEMO_LEN) : cur.memo,
+      createdAt: cur.createdAt,
+      updatedAt: nowIso
+    };
+    db.prepare(
+      `UPDATE tasks
+       SET goal_id=?, owner=?, title=?, category=?, priority=?, status=?, start_date=?, due_date=?, completed_at=?, estimated_hours=?, memo=?, updated_at=?
+       WHERE id=?`
+    ).run(next.goalId, next.owner, next.title, next.category, next.priority, next.status, next.startDate, next.dueDate, next.completedAt, next.estimatedHours, next.memo, next.updatedAt, id);
+    ensureDailyBackup();
+    return next;
+  }
+
+  function deleteTask(id) {
+    const info = db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
+    if (info.changes > 0) ensureDailyBackup();
+    return info.changes > 0;
+  }
+
+  function getWorkLogById(id) {
+    const l = db.prepare('SELECT * FROM work_logs WHERE id = ?').get(id);
+    if (!l) return null;
+    return {
+      id: l.id,
+      taskId: l.task_id,
+      owner: l.owner,
+      logDate: l.log_date,
+      hours: l.hours,
+      note: l.note,
+      statusSnapshot: l.status_snapshot,
+      createdAt: l.created_at,
+      updatedAt: l.updated_at
+    };
+  }
+
+  function createWorkLog(input) {
+    const task = getTaskById(input.taskId);
+    if (!task) throw new Error('대상 세부 과제를 찾을 수 없습니다.');
+    const id = newId('l_');
+    const nowIso = new Date().toISOString();
+    const statusSnap = core.TASK_STATUSES.includes(input.statusSnapshot) ? input.statusSnapshot : task.status;
+    const log = {
+      id,
+      taskId: task.id,
+      owner: input.owner || task.owner,
+      logDate: input.logDate || core.todayISO(),
+      hours: Math.max(0, Math.min(24, Number(input.hours) || 0)),
+      note: String(input.note || '').trim().slice(0, core.MAX_MEMO_LEN),
+      statusSnapshot: statusSnap,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    runInTransaction(() => {
+      db.prepare(
+        `INSERT INTO work_logs (id, task_id, owner, log_date, hours, note, status_snapshot, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(log.id, log.taskId, log.owner, log.logDate, log.hours, log.note, log.statusSnapshot, log.createdAt, log.updatedAt);
+
+      if (statusSnap === '완료' && task.status !== '완료') {
+        db.prepare('UPDATE tasks SET status=?, completed_at=?, updated_at=? WHERE id=?').run('완료', log.logDate, nowIso, task.id);
+      } else if (statusSnap === '진행' && task.status === '완료') {
+        db.prepare('UPDATE tasks SET status=?, completed_at=NULL, updated_at=? WHERE id=?').run('진행', nowIso, task.id);
+      }
+    });
+    ensureDailyBackup();
+    return log;
+  }
+
+  function updateWorkLog(id, input) {
+    const cur = getWorkLogById(id);
+    if (!cur) return null;
+    const nowIso = new Date().toISOString();
+    const next = {
+      id,
+      taskId: input.taskId || cur.taskId,
+      owner: cur.owner,
+      logDate: input.logDate || cur.logDate,
+      hours: input.hours !== undefined ? Math.max(0, Math.min(24, Number(input.hours) || 0)) : cur.hours,
+      note: input.note !== undefined ? String(input.note).trim().slice(0, core.MAX_MEMO_LEN) : cur.note,
+      statusSnapshot: input.statusSnapshot && core.TASK_STATUSES.includes(input.statusSnapshot) ? input.statusSnapshot : cur.statusSnapshot,
+      createdAt: cur.createdAt,
+      updatedAt: nowIso
+    };
+    db.prepare(
+      'UPDATE work_logs SET task_id=?, log_date=?, hours=?, note=?, status_snapshot=?, updated_at=? WHERE id=?'
+    ).run(next.taskId, next.logDate, next.hours, next.note, next.statusSnapshot, next.updatedAt, id);
+    ensureDailyBackup();
+    return next;
+  }
+
+  function deleteWorkLog(id) {
+    const info = db.prepare('DELETE FROM work_logs WHERE id = ?').run(id);
+    if (info.changes > 0) ensureDailyBackup();
+    return info.changes > 0;
+  }
+
+  function createTaskLink(input, createdBy) {
+    const src = getTaskById(input.sourceTaskId);
+    const tgt = getTaskById(input.targetTaskId);
+    if (!src || !tgt) throw new Error('연결할 과제를 찾을 수 없습니다.');
+    if (src.id === tgt.id) throw new Error('같은 과제끼리는 연결할 수 없습니다.');
+    const relation = core.LINK_RELATIONS.includes(input.relation) ? input.relation : '협업';
+    const dup = db.prepare('SELECT id FROM task_links WHERE source_task_id = ? AND target_task_id = ? AND relation = ?')
+      .get(src.id, tgt.id, relation);
+    if (dup) throw new Error('이미 동일한 관계로 연결되어 있습니다.');
+
+    const link = {
+      id: newId('lk_'),
+      sourceTaskId: src.id,
+      targetTaskId: tgt.id,
+      relation,
+      note: String(input.note || '').trim().slice(0, 500),
+      createdBy: createdBy || core.DEFAULT_ADMIN,
+      createdAt: new Date().toISOString()
+    };
+    db.prepare(
+      'INSERT INTO task_links (id, source_task_id, target_task_id, relation, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).run(link.id, link.sourceTaskId, link.targetTaskId, link.relation, link.note, link.createdBy, link.createdAt);
+    ensureDailyBackup();
+    return link;
+  }
+
+  function deleteTaskLink(id) {
+    const info = db.prepare('DELETE FROM task_links WHERE id = ?').run(id);
+    if (info.changes > 0) ensureDailyBackup();
+    return info.changes > 0;
+  }
+
+  function saveSelfEval(person, scores) {
+    if (!core.validScores(scores)) throw new Error('자기평가 점수 형식이 올바르지 않습니다.');
+    const nowIso = new Date().toISOString();
+    db.prepare('INSERT INTO competency_self (person, scores_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(person) DO UPDATE SET scores_json=excluded.scores_json, updated_at=excluded.updated_at')
+      .run(person, JSON.stringify(scores), nowIso);
+    ensureDailyBackup();
+  }
+
+  function savePeerEval(evaluator, target, scores) {
+    if (evaluator === target) throw new Error('본인은 동료평가 대상에서 제외됩니다.');
+    if (!core.validScores(scores)) throw new Error('동료평가 점수 형식이 올바르지 않습니다.');
+    const nowIso = new Date().toISOString();
+    const today = core.todayISO();
+    runInTransaction(() => {
+      db.prepare('DELETE FROM competency_peer WHERE evaluator = ? AND target = ? AND is_seed = 0').run(evaluator, target);
+      db.prepare('INSERT INTO competency_peer (evaluator, target, scores_json, eval_date, is_seed, updated_at) VALUES (?, ?, ?, ?, 0, ?)')
+        .run(evaluator, target, JSON.stringify(scores), today, nowIso);
+    });
+    ensureDailyBackup();
+  }
+
+  function saveProfile(name, profile) {
+    const role = String((profile && profile.role) || '파트원').trim() || '파트원';
+    const ax = String((profile && profile.official && profile.official.ax) || '확인 필요').trim() || '확인 필요';
+    const mas = String((profile && profile.official && profile.official.mas) || '확인 필요').trim() || '확인 필요';
+    const certs = Array.isArray(profile && profile.certs) ? profile.certs : [];
+    const notes = profile && profile.notes && typeof profile.notes === 'object' ? profile.notes : {};
+    const status = String((profile && profile.status) || '');
+    db.prepare(
+      `INSERT INTO profiles (name, role, ax_level, mas_level, certs_json, notes_json, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(name) DO UPDATE SET role=excluded.role, ax_level=excluded.ax_level, mas_level=excluded.mas_level, certs_json=excluded.certs_json, notes_json=excluded.notes_json, status=excluded.status`
+    ).run(name, role, ax, mas, JSON.stringify(certs), JSON.stringify(notes), status);
+    ensureDailyBackup();
+  }
+
+  function exportPersonalData(me) {
+    const snap = getSnapshot();
+    const admin = getAdminName();
+    return {
+      type: 'smartwork-export',
+      version: 3,
+      exporter: me,
+      exportedAt: new Date().toISOString(),
+      goals: me === admin ? snap.goals : snap.goals.filter(g => snap.tasks.some(t => t.owner === me && t.goalId === g.id)),
+      tasks: snap.tasks.filter(t => t.owner === me),
+      logs: snap.logs.filter(l => l.owner === me),
+      links: snap.links.filter(lk => {
+        const s = snap.tasks.find(t => t.id === lk.sourceTaskId);
+        const t = snap.tasks.find(x => x.id === lk.targetTaskId);
+        return (s && s.owner === me) || (t && t.owner === me);
+      }),
+      selfEval: snap.competencySelf[me] ? { person: me, scores: snap.competencySelf[me] } : null,
+      peerEvals: snap.competencyPeer.filter(v => v.evaluator === me && !v.isSeed),
+      profile: snap.profiles[me] || null
+    };
+  }
+
+  function restoreFromSnapshot(snapshot) {
+    // 복원 전 안전 스냅샷 저장
+    try {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const prePath = path.join(BACKUP_DIR, `pre-restore-${stamp}.db`).replace(/'/g, "''");
+      db.exec(`VACUUM INTO '${prePath}'`);
+    } catch (e) {
+      logger.warning('복원 전 안전 DB 백업 생성 실패', e);
+    }
+
+    runInTransaction(() => {
+      const existingAccounts = {};
+      db.prepare('SELECT name, salt, hash, role FROM accounts').all().forEach(a => {
+        existingAccounts[a.name] = a;
+      });
+      db.exec('DELETE FROM competency_peer; DELETE FROM competency_self; DELETE FROM profiles; DELETE FROM task_links; DELETE FROM work_logs; DELETE FROM tasks; DELETE FROM yearly_goals; DELETE FROM accounts; DELETE FROM members;');
+      insertSnapshotInternal(snapshot, existingAccounts);
+    });
+    ensureDailyBackup();
+  }
+
+  function listDailyBackups() {
+    return fs.readdirSync(BACKUP_DIR)
+      .map(f => {
+        const m = DAILY_DB_BACKUP_RE.exec(f);
+        if (!m) return null;
+        const st = fs.statSync(path.join(BACKUP_DIR, f));
+        return { file: f, date: m[1], size: st.size };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  function close() {
+    try {
+      db.close();
+    } catch (e) { /* 이미 닫힘 */ }
+  }
+
+  return {
+    DB_FILE,
+    BACKUP_DIR,
+    DAILY_DB_BACKUP_RE,
+    getAdminName,
+    getMembers,
+    getAccount,
+    getAccountsList,
+    getSnapshot,
+    setAccount,
+    addMember,
+    renameMember,
+    deactivateMember,
+    createGoal,
+    updateGoal,
+    deleteGoal,
+    getTaskById,
+    createTask,
+    updateTask,
+    deleteTask,
+    getWorkLogById,
+    createWorkLog,
+    updateWorkLog,
+    deleteWorkLog,
+    createTaskLink,
+    deleteTaskLink,
+    saveSelfEval,
+    savePeerEval,
+    saveProfile,
+    exportPersonalData,
+    restoreFromSnapshot,
+    listDailyBackups,
+    ensureDailyBackup,
+    close
+  };
+}
+
+module.exports = { openDatabase, DEFAULT_DAILY_BACKUP_DAYS, DAILY_DB_BACKUP_RE };
