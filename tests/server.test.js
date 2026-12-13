@@ -1443,3 +1443,75 @@ test('test_27년목표_인원효율화목표저장및대시보드Summary자동�
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
   }
 });
+
+test('test_기술역량분기별이력및마감잠금_누적저장과전분기비교및잠금차단_정상동작', async () => {
+  const ctx = await startTestServer(null, { seedSample: false });
+  try {
+    const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
+    assert.equal(setup.status, 200);
+    const adminToken = setup.json.token;
+
+    // 1. 2026-Q4 자기평가 저장
+    const rQ4 = await apiReq(ctx.baseUrl, '/api/competency/eval', {
+      method: 'POST',
+      token: adminToken,
+      body: { type: 'self', quarter: '2026-Q4', scores: [3, 3, 3, 3, 3, 3] }
+    });
+    assert.equal(rQ4.status, 200);
+
+    // 2. 2027-Q1 자기평가 저장 (성장)
+    const rQ1 = await apiReq(ctx.baseUrl, '/api/competency/eval', {
+      method: 'POST',
+      token: adminToken,
+      body: { type: 'self', quarter: '2027-Q1', scores: [4, 4, 4, 4, 4, 4] }
+    });
+    assert.equal(rQ1.status, 200);
+
+    // 3. 2027-Q1 조회 시 현재·전분기(2026-Q4)·2개 분기 이력 모두 반환 확인
+    const getQ1 = await apiReq(ctx.baseUrl, '/api/competency?quarter=2027-Q1', { token: adminToken });
+    assert.equal(getQ1.status, 200);
+    assert.equal(getQ1.json.quarter, '2027-Q1');
+    assert.equal(getQ1.json.prevQuarter, '2026-Q4');
+    assert.deepEqual(getQ1.json.self['서종학'], [4, 4, 4, 4, 4, 4]);
+    assert.deepEqual(getQ1.json.prevSelf['서종학'], [3, 3, 3, 3, 3, 3]);
+    const hist = getQ1.json.quarterHistory['서종학'];
+    assert.ok(Array.isArray(hist) && hist.length >= 2);
+    assert.equal(hist.find(h => h.quarter === '2026-Q4').combined, 3);
+    assert.equal(hist.find(h => h.quarter === '2027-Q1').combined, 4);
+
+    // 4. 2026-Q4 분기 마감(잠금) -> 수정 시도 시 403 차단
+    const lockRes = await apiReq(ctx.baseUrl, '/api/competency/quarter-lock', {
+      method: 'POST',
+      token: adminToken,
+      body: { quarter: '2026-Q4', locked: true }
+    });
+    assert.equal(lockRes.status, 200);
+    assert.equal(lockRes.json.lock.isLocked, true);
+
+    const blocked = await apiReq(ctx.baseUrl, '/api/competency/eval', {
+      method: 'POST',
+      token: adminToken,
+      body: { type: 'self', quarter: '2026-Q4', scores: [5, 5, 5, 5, 5, 5] }
+    });
+    assert.equal(blocked.status, 403);
+
+    // 5. 마감 해제 -> 다시 수정 가능
+    const unlockRes = await apiReq(ctx.baseUrl, '/api/competency/quarter-lock', {
+      method: 'POST',
+      token: adminToken,
+      body: { quarter: '2026-Q4', locked: false }
+    });
+    assert.equal(unlockRes.status, 200);
+    assert.equal(unlockRes.json.lock.isLocked, false);
+
+    const retryOk = await apiReq(ctx.baseUrl, '/api/competency/eval', {
+      method: 'POST',
+      token: adminToken,
+      body: { type: 'self', quarter: '2026-Q4', scores: [3, 4, 3, 4, 3, 4] }
+    });
+    assert.equal(retryOk.status, 200);
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(ctx.dataDir, { recursive: true, force: true });
+  }
+});

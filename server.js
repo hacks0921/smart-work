@@ -950,27 +950,83 @@ function createAppServer(options) {
         }
       }
 
-      // 기술역량 (슬림)
+      // 기술역량 (분기별 이력 · 전분기 비교 · 분기 마감)
       if (p === '/api/competency' && req.method === 'GET') {
         const snap = dbRepo.getSnapshot();
+        const reqQ = url.searchParams.get('quarter') || '';
+        const quarter = core.isValidQuarterStr(reqQ) ? reqQ.trim() : core.getQuarterStr();
+        const qData = dbRepo.getCompetencyQuarterData(quarter);
+        const prevQuarter = core.prevQuarterStr(quarter);
+        const prevData = dbRepo.getCompetencyQuarterData(prevQuarter);
+        const storedQuarters = dbRepo.listStoredCompetencyQuarters();
+        const quarters = core.listQuarterOptions(undefined, storedQuarters);
+
+        // 저장된 모든 분기에 대한 개인별 종합 점수 추이 계산
+        const calcAvg6 = arr => {
+          const vals = (arr || []).map(Number).filter(v => v > 0);
+          return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+        };
+        const calcCombinedForQuarter = (qObj, personName) => {
+          const sArr = (qObj.self && qObj.self[personName]) || [];
+          const sMean = calcAvg6(sArr);
+          const maskedPeers = core.maskPeerVotes(qObj.peer || [], me).filter(v => v.target === personName && !v.isMine);
+          const pMeans = core.SKILL_NAMES.map((_, i) => {
+            const vs = maskedPeers.map(x => Number((x.scores && x.scores[i]) || 0)).filter(v => v > 0);
+            return vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : 0;
+          });
+          const pMean = calcAvg6(pMeans);
+          const combined = (sMean && pMean) ? (sMean + pMean) / 2 : (sMean || pMean || 0);
+          return {
+            combined: combined ? Math.round(combined * 100) / 100 : 0,
+            selfAvg: sMean ? Math.round(sMean * 100) / 100 : 0,
+            peerAvg: pMean ? Math.round(pMean * 100) / 100 : 0
+          };
+        };
+
+        const historyQuarters = Array.from(new Set([...storedQuarters, quarter])).sort();
+        const qCache = {};
+        historyQuarters.forEach(hq => {
+          qCache[hq] = hq === quarter ? qData : (hq === prevQuarter ? prevData : dbRepo.getCompetencyQuarterData(hq));
+        });
+        const quarterHistory = {};
+        people.forEach(name => {
+          quarterHistory[name] = historyQuarters.map(hq => ({
+            quarter: hq,
+            isLocked: !!(qCache[hq].lock && qCache[hq].lock.isLocked),
+            ...calcCombinedForQuarter(qCache[hq], name)
+          }));
+        });
+
         return sendJSON(res, 200, {
           me,
           admin,
           isAdmin,
           people,
+          quarter,
+          prevQuarter,
+          quarters,
+          lock: qData.lock,
           profiles: snap.profiles,
-          self: snap.competencySelf,
-          peer: core.maskPeerVotes(snap.competencyPeer, me)
+          self: qData.self,
+          peer: core.maskPeerVotes(qData.peer, me),
+          prevSelf: prevData.self,
+          prevPeer: core.maskPeerVotes(prevData.peer, me),
+          quarterHistory
         });
       }
 
       if (p === '/api/competency/eval' && req.method === 'POST') {
         const b = await readBody(req);
+        const quarter = core.isValidQuarterStr(b.quarter) ? String(b.quarter).trim() : core.getQuarterStr();
+        const lockInfo = dbRepo.getCompetencyQuarterLock(quarter);
+        if (lockInfo.isLocked) {
+          return sendJSON(res, 403, { error: `${quarter} 분기는 마감(확정)되어 수정할 수 없습니다.` });
+        }
         if (b.type === 'self') {
           try {
-            dbRepo.saveSelfEval(me, b.scores);
-            dbRepo.recordActivity(me, 'UPDATE', 'competency_self', me, `${me} 자기평가 저장`);
-            return sendJSON(res, 200, { ok: true });
+            dbRepo.saveSelfEval(me, b.scores, quarter);
+            dbRepo.recordActivity(me, 'UPDATE', 'competency_self', me, `${me} ${quarter} 자기평가 저장`);
+            return sendJSON(res, 200, { ok: true, quarter });
           } catch (err) {
             return sendJSON(res, 400, { error: err.message });
           }
@@ -978,14 +1034,23 @@ function createAppServer(options) {
         if (b.type === 'peer') {
           if (!people.includes(b.target)) return sendJSON(res, 400, { error: '유효하지 않은 평가 대상입니다.' });
           try {
-            dbRepo.savePeerEval(me, b.target, b.scores);
-            dbRepo.recordActivity(me, 'UPDATE', 'competency_peer', b.target, `${me} → ${b.target} 동료평가 저장`);
-            return sendJSON(res, 200, { ok: true });
+            dbRepo.savePeerEval(me, b.target, b.scores, quarter);
+            dbRepo.recordActivity(me, 'UPDATE', 'competency_peer', b.target, `${me} → ${b.target} ${quarter} 동료평가 저장`);
+            return sendJSON(res, 200, { ok: true, quarter });
           } catch (err) {
             return sendJSON(res, 400, { error: err.message });
           }
         }
         return sendJSON(res, 400, { error: '평가 유형이 올바르지 않습니다. (self/peer)' });
+      }
+
+      if (p === '/api/competency/quarter-lock' && req.method === 'POST') {
+        if (!isAdmin) return sendJSON(res, 403, { error: '분기 마감/해제는 PL만 실행할 수 있습니다.' });
+        const b = await readBody(req);
+        if (!core.isValidQuarterStr(b.quarter)) return sendJSON(res, 400, { error: '유효하지 않은 분기 형식입니다. (예: 2027-Q1)' });
+        const lock = dbRepo.setCompetencyQuarterLock(b.quarter, !!b.locked, me);
+        dbRepo.recordActivity(me, 'UPDATE', 'competency_quarters', lock.quarter, `${lock.quarter} 기술역량 평가 ${lock.isLocked ? '마감(확정)' : '마감 해제'}`);
+        return sendJSON(res, 200, { ok: true, lock });
       }
 
       if (p === '/api/competency/profile' && req.method === 'PUT') {

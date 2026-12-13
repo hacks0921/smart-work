@@ -136,6 +136,55 @@ function openDatabase(options) {
     }
   }());
 
+  // 분기별 기술역량 이력 및 마감(잠금) 테이블 자동 생성 + 기존 평가 데이터 현재 분기로 이관
+  (function ensureCompetencyQuarterTables() {
+    try {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS competency_quarter_self (
+          quarter TEXT NOT NULL,
+          person TEXT NOT NULL,
+          scores_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (quarter, person)
+        );
+        CREATE TABLE IF NOT EXISTS competency_quarter_peer (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          quarter TEXT NOT NULL,
+          evaluator TEXT NOT NULL,
+          target TEXT NOT NULL,
+          scores_json TEXT NOT NULL,
+          eval_date TEXT NOT NULL,
+          is_seed INTEGER NOT NULL DEFAULT 0,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_comp_q_peer_q_target ON competency_quarter_peer(quarter, target);
+        CREATE TABLE IF NOT EXISTS competency_quarters (
+          quarter TEXT PRIMARY KEY,
+          is_locked INTEGER NOT NULL DEFAULT 0,
+          locked_by TEXT NOT NULL DEFAULT '',
+          locked_at TEXT NOT NULL DEFAULT ''
+        );
+      `);
+      const curQ = core.getQuarterStr();
+      const qSelfCnt = db.prepare('SELECT COUNT(*) AS c FROM competency_quarter_self').get().c;
+      const legacySelfCnt = db.prepare('SELECT COUNT(*) AS c FROM competency_self').get().c;
+      if (qSelfCnt === 0 && legacySelfCnt > 0) {
+        const rows = db.prepare('SELECT person, scores_json, updated_at FROM competency_self').all();
+        const ins = db.prepare('INSERT OR IGNORE INTO competency_quarter_self (quarter, person, scores_json, updated_at) VALUES (?, ?, ?, ?)');
+        for (const r of rows) ins.run(curQ, r.person, r.scores_json, r.updated_at);
+      }
+      const qPeerCnt = db.prepare('SELECT COUNT(*) AS c FROM competency_quarter_peer').get().c;
+      const legacyPeerCnt = db.prepare('SELECT COUNT(*) AS c FROM competency_peer').get().c;
+      if (qPeerCnt === 0 && legacyPeerCnt > 0) {
+        const rows = db.prepare('SELECT evaluator, target, scores_json, eval_date, is_seed, updated_at FROM competency_peer').all();
+        const ins = db.prepare('INSERT INTO competency_quarter_peer (quarter, evaluator, target, scores_json, eval_date, is_seed, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        for (const r of rows) ins.run(curQ, r.evaluator, r.target, r.scores_json, r.eval_date, r.is_seed, r.updated_at);
+      }
+    } catch (e) {
+      logger.warning('분기별 기술역량 테이블 초기화 실패', e);
+    }
+  }());
+
   // 기존 DB의 yearly_goals 및 tasks 테이블에 인원 효율화 목표(headcount_saving) 컬럼이 없으면 자동 추가
   (function ensureGoalColumns() {
     try {
@@ -901,6 +950,9 @@ function openDatabase(options) {
       db.prepare('UPDATE yearly_goals SET owner = ? WHERE owner = ?').run(newName, oldName);
       db.prepare('UPDATE task_links SET created_by = ? WHERE created_by = ?').run(newName, oldName);
       db.prepare('UPDATE competency_peer SET evaluator = ? WHERE evaluator = ?').run(newName, oldName);
+      db.prepare('UPDATE competency_quarter_self SET person = ? WHERE person = ?').run(newName, oldName);
+      db.prepare('UPDATE competency_quarter_peer SET target = ? WHERE target = ?').run(newName, oldName);
+      db.prepare('UPDATE competency_quarter_peer SET evaluator = ? WHERE evaluator = ?').run(newName, oldName);
     });
     ensureDailyBackup();
   }
@@ -1187,24 +1239,114 @@ function openDatabase(options) {
     return info.changes > 0;
   }
 
-  function saveSelfEval(person, scores) {
-    if (!core.validScores(scores)) throw new Error('자기평가 점수 형식이 올바르지 않습니다.');
+  function getCompetencyQuarterLock(quarter) {
+    const q = core.isValidQuarterStr(quarter) ? String(quarter).trim() : core.getQuarterStr();
+    const row = db.prepare('SELECT quarter, is_locked, locked_by, locked_at FROM competency_quarters WHERE quarter = ?').get(q);
+    return {
+      quarter: q,
+      isLocked: !!(row && row.is_locked === 1),
+      lockedBy: (row && row.locked_by) || '',
+      lockedAt: (row && row.locked_at) || ''
+    };
+  }
+
+  function setCompetencyQuarterLock(quarter, locked, actor) {
+    const q = core.isValidQuarterStr(quarter) ? String(quarter).trim() : core.getQuarterStr();
     const nowIso = new Date().toISOString();
-    db.prepare('INSERT INTO competency_self (person, scores_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(person) DO UPDATE SET scores_json=excluded.scores_json, updated_at=excluded.updated_at')
-      .run(person, JSON.stringify(scores), nowIso);
+    const flag = locked ? 1 : 0;
+    db.prepare(
+      `INSERT INTO competency_quarters (quarter, is_locked, locked_by, locked_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(quarter) DO UPDATE SET is_locked=excluded.is_locked, locked_by=excluded.locked_by, locked_at=excluded.locked_at`
+    ).run(q, flag, flag ? (actor || '') : '', flag ? nowIso : '');
+    ensureDailyBackup();
+    return getCompetencyQuarterLock(q);
+  }
+
+  function getCompetencyQuarterData(quarter) {
+    const q = core.isValidQuarterStr(quarter) ? String(quarter).trim() : core.getQuarterStr();
+    const selfMap = {};
+    db.prepare('SELECT person, scores_json FROM competency_quarter_self WHERE quarter = ?').all(q).forEach(s => {
+      selfMap[s.person] = JSON.parse(s.scores_json || '[]');
+    });
+    const peerList = db.prepare(
+      'SELECT id, evaluator, target, scores_json, eval_date, is_seed, updated_at FROM competency_quarter_peer WHERE quarter = ?'
+    ).all(q).map(v => ({
+      id: v.id,
+      evaluator: v.evaluator,
+      target: v.target,
+      scores: JSON.parse(v.scores_json || '[]'),
+      evalDate: v.eval_date,
+      isSeed: v.is_seed === 1,
+      updatedAt: v.updated_at
+    }));
+    // 현재 분기인데 분기 테이블이 비어 있고 레거시 테이블에만 데이터가 있으면 레거시 폴백
+    if (q === core.getQuarterStr() && Object.keys(selfMap).length === 0 && peerList.length === 0) {
+      db.prepare('SELECT person, scores_json FROM competency_self').all().forEach(s => {
+        selfMap[s.person] = JSON.parse(s.scores_json || '[]');
+      });
+      db.prepare('SELECT id, evaluator, target, scores_json, eval_date, is_seed, updated_at FROM competency_peer').all().forEach(v => {
+        peerList.push({
+          id: v.id,
+          evaluator: v.evaluator,
+          target: v.target,
+          scores: JSON.parse(v.scores_json || '[]'),
+          evalDate: v.eval_date,
+          isSeed: v.is_seed === 1,
+          updatedAt: v.updated_at
+        });
+      });
+    }
+    return {
+      quarter: q,
+      self: selfMap,
+      peer: peerList,
+      lock: getCompetencyQuarterLock(q)
+    };
+  }
+
+  function listStoredCompetencyQuarters() {
+    const set = new Set();
+    db.prepare('SELECT DISTINCT quarter FROM competency_quarter_self').all().forEach(r => set.add(r.quarter));
+    db.prepare('SELECT DISTINCT quarter FROM competency_quarter_peer').all().forEach(r => set.add(r.quarter));
+    db.prepare('SELECT quarter FROM competency_quarters').all().forEach(r => set.add(r.quarter));
+    return Array.from(set).filter(core.isValidQuarterStr).sort();
+  }
+
+  function saveSelfEval(person, scores, quarter) {
+    if (!core.validScores(scores)) throw new Error('자기평가 점수 형식이 올바르지 않습니다.');
+    const q = core.isValidQuarterStr(quarter) ? String(quarter).trim() : core.getQuarterStr();
+    const nowIso = new Date().toISOString();
+    const json = JSON.stringify(scores);
+    runInTransaction(() => {
+      db.prepare('INSERT INTO competency_quarter_self (quarter, person, scores_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(quarter, person) DO UPDATE SET scores_json=excluded.scores_json, updated_at=excluded.updated_at')
+        .run(q, person, json, nowIso);
+      if (q === core.getQuarterStr()) {
+        db.prepare('INSERT INTO competency_self (person, scores_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(person) DO UPDATE SET scores_json=excluded.scores_json, updated_at=excluded.updated_at')
+          .run(person, json, nowIso);
+      }
+    });
     ensureDailyBackup();
   }
 
-  function savePeerEval(evaluator, target, scores) {
+  function savePeerEval(evaluator, target, scores, quarter) {
     if (evaluator === target) throw new Error('본인은 동료평가 대상에서 제외됩니다.');
     if (!core.validScores(scores)) throw new Error('동료평가 점수 형식이 올바르지 않습니다.');
+    const q = core.isValidQuarterStr(quarter) ? String(quarter).trim() : core.getQuarterStr();
     const nowIso = new Date().toISOString();
     const today = core.todayISO();
+    const json = JSON.stringify(scores);
     runInTransaction(() => {
-      db.prepare('DELETE FROM competency_peer WHERE target = ? AND is_seed = 1').run(target);
-      db.prepare('DELETE FROM competency_peer WHERE evaluator = ? AND target = ?').run(evaluator, target);
-      db.prepare('INSERT INTO competency_peer (evaluator, target, scores_json, eval_date, is_seed, updated_at) VALUES (?, ?, ?, ?, 0, ?)')
-        .run(evaluator, target, JSON.stringify(scores), today, nowIso);
+      db.prepare('DELETE FROM competency_quarter_peer WHERE quarter = ? AND target = ? AND is_seed = 1').run(q, target);
+      db.prepare('DELETE FROM competency_quarter_peer WHERE quarter = ? AND evaluator = ? AND target = ?').run(q, evaluator, target);
+      db.prepare('INSERT INTO competency_quarter_peer (quarter, evaluator, target, scores_json, eval_date, is_seed, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?)')
+        .run(q, evaluator, target, json, today, nowIso);
+      if (q === core.getQuarterStr()) {
+        db.prepare('DELETE FROM competency_peer WHERE target = ? AND is_seed = 1').run(target);
+        db.prepare('DELETE FROM competency_peer WHERE evaluator = ? AND target = ?').run(evaluator, target);
+        db.prepare('INSERT INTO competency_peer (evaluator, target, scores_json, eval_date, is_seed, updated_at) VALUES (?, ?, ?, ?, 0, ?)')
+          .run(evaluator, target, json, today, nowIso);
+      }
     });
     ensureDailyBackup();
   }
@@ -1698,6 +1840,10 @@ function openDatabase(options) {
     deleteTaskLink,
     saveSelfEval,
     savePeerEval,
+    getCompetencyQuarterData,
+    getCompetencyQuarterLock,
+    setCompetencyQuarterLock,
+    listStoredCompetencyQuarters,
     saveProfile,
     upsertSchedules,
     getWeeklyPlanById,

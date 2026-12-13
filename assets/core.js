@@ -293,6 +293,49 @@
     return true;
   }
 
+  /**
+   * 날짜(또는 현재 시각)를 'YYYY-QN' 형식 분기 문자열로 변환한다. (예: 2026-Q4)
+   * @param {Date|string} [now]
+   * @returns {string}
+   */
+  function getQuarterStr(now) {
+    const iso = (typeof now === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(now)) ? now : todayISO(now);
+    const y = Number(iso.slice(0, 4));
+    const m = Number(iso.slice(5, 7));
+    const q = Math.min(4, Math.max(1, Math.ceil(m / 3)));
+    return `${y}-Q${q}`;
+  }
+
+  function isValidQuarterStr(q) {
+    return /^\d{4}-Q[1-4]$/.test(String(q || '').trim());
+  }
+
+  function prevQuarterStr(qStr) {
+    if (!isValidQuarterStr(qStr)) return '';
+    const y = Number(String(qStr).slice(0, 4));
+    const q = Number(String(qStr).slice(6, 7));
+    return q === 1 ? `${y - 1}-Q4` : `${y}-Q${q - 1}`;
+  }
+
+  /**
+   * 현재 분기 기준으로 선택 가능한 분기 목록(직전 분기 ~ 차년도 Q4)을 생성한다.
+   * @param {Date} [now]
+   * @param {string[]} [extraQuarters]
+   * @returns {string[]}
+   */
+  function listQuarterOptions(now, extraQuarters) {
+    const curQ = getQuarterStr(now);
+    const curYr = Number(curQ.slice(0, 4));
+    const set = new Set([curQ, prevQuarterStr(curQ)]);
+    [curYr, curYr + 1].forEach(y => {
+      [1, 2, 3, 4].forEach(q => set.add(`${y}-Q${q}`));
+    });
+    (extraQuarters || []).forEach(q => {
+      if (isValidQuarterStr(q)) set.add(String(q).trim());
+    });
+    return Array.from(set).filter(Boolean).sort();
+  }
+
   // ===== 공통 헬퍼 =====
   function clone(v) {
     return JSON.parse(JSON.stringify(v));
@@ -1850,6 +1893,10 @@
     mondayOf,
     addDaysISO,
     inRange,
+    getQuarterStr,
+    isValidQuarterStr,
+    prevQuarterStr,
+    listQuarterOptions,
     getHolidayName,
     isHolidayISO,
     clone,

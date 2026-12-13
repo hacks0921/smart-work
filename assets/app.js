@@ -58,6 +58,8 @@
   let compTarget = '';
   let compEvalType = 'self';
   let compEvalTarget = '';
+  let compQuarter = core.getQuarterStr();
+  let compShowPrev = false;
   let compCache = null;
 
   const $ = id => document.getElementById(id);
@@ -1027,17 +1029,18 @@
       const text = compact ? (COMPACT_SKILL_LABELS[i] || fullName) : fullName;
       return `<line x1="${cx}" y1="${cy}" x2="${q[0]}" y2="${q[1]}" stroke="#e5eaf2"/><text class="radar-label" x="${l[0]}" y="${l[1]}" text-anchor="middle" dominant-baseline="middle"><title>${esc(fullName)}</title>${esc(text)}</text>`;
     }).join('');
-    const colors = ['#3867e8', '#e28a25'];
+    const colors = ['#3867e8', '#e28a25', '#94a3b8'];
     const strokeW = compact ? '2' : '2.5';
     const dotR = compact ? 2.4 : 3;
     const shapes = series.map((s, k) => {
       const vals = s.values.map(v => Math.max(0, Math.min(5, v || 0)));
       if (!vals.some(v => v > 0)) return '';
       const pts = vals.map((v, i) => pt(i, v));
+      const strokeColor = s.color || colors[k] || '#94a3b8';
       const dashAttr = s.dashed ? ' stroke-dasharray="4 3"' : '';
-      const fillOp = s.dashed ? '.08' : '.14';
-      const poly = `<polygon points="${pts.map(p => p.join(',')).join(' ')}" fill="${colors[k]}" fill-opacity="${fillOp}" stroke="${colors[k]}" stroke-width="${strokeW}"${dashAttr} stroke-linejoin="round"/>`;
-      const dots = pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="${dotR}" fill="${colors[k]}"/>`).join('');
+      const fillOp = s.fillOp != null ? String(s.fillOp) : (s.dashed ? '.08' : '.14');
+      const poly = `<polygon points="${pts.map(p => p.join(',')).join(' ')}" fill="${strokeColor}" fill-opacity="${fillOp}" stroke="${strokeColor}" stroke-width="${s.strokeW || strokeW}"${dashAttr} stroke-linejoin="round"/>`;
+      const dots = s.noDots ? '' : pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="${dotR}" fill="${strokeColor}"/>`).join('');
       return poly + dots;
     }).join('');
     return `<svg class="radar-svg${compact ? ' compact' : ''}" viewBox="0 0 ${vw} ${vh}" role="img" aria-label="기술역량 레이더 차트"><g>${grid}${axes}${shapes}</g></svg>`;
@@ -1052,10 +1055,38 @@
     openModal('역량 정의 및 1~5점 기준 가이드', bodyHtml, null, { hideSave: true });
   }
 
+  function renderQuarterTrendMini(historyList, activeQuarter) {
+    const scored = (historyList || []).filter(h => Number(h.combined) > 0);
+    if (scored.length < 2) return '';
+    return `<div style="margin-top:8px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:#f8fafc">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span style="font-size:11px;font-weight:700;color:var(--ink)">분기별 종합 점수 추이</span>
+        <span class="muted" style="font-size:10.5px">${scored.length}개 분기 누적</span>
+      </div>
+      <div style="display:flex;gap:6px;align-items:flex-end;height:44px">
+        ${scored.map(h => {
+          const pct = Math.max(12, Math.min(100, Math.round((Number(h.combined) / 5) * 100)));
+          const isCur = h.quarter === activeQuarter;
+          return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px" title="${esc(h.quarter)}: 종합 ${Number(h.combined).toFixed(2)} (자기 ${Number(h.selfAvg).toFixed(2)} · 동료 ${Number(h.peerAvg).toFixed(2)})">
+            <span style="font-size:10px;font-weight:${isCur ? '800' : '600'};color:${isCur ? 'var(--blue)' : '#475569'}">${Number(h.combined).toFixed(2)}</span>
+            <div style="width:100%;max-width:28px;height:20px;display:flex;align-items:flex-end;justify-content:center;background:#e2e8f0;border-radius:4px;overflow:hidden">
+              <div style="width:100%;height:${pct}%;background:${isCur ? '#3867e8' : '#94a3b8'};border-radius:4px"></div>
+            </div>
+            <span style="font-size:9.5px;color:${isCur ? 'var(--blue)' : '#64748b'};font-weight:${isCur ? '700' : '500'}">${esc(h.quarter.slice(2))}</span>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }
+
   function renderCompetencyContent(cData) {
     const people = cData.people || loginPeople;
     if (!compTarget || !people.includes(compTarget)) compTarget = myDisplayName();
     const target = compTarget;
+    const activeQ = cData.quarter || compQuarter;
+    const prevQ = cData.prevQuarter || core.prevQuarterStr(activeQ);
+    const lockInfo = cData.lock || { isLocked: false };
+    const isLocked = !!lockInfo.isLocked;
 
     const meName = myDisplayName();
     const peerCandidates = people.filter(n => n !== meName);
@@ -1063,13 +1094,16 @@
       compEvalTarget = (target !== meName && peerCandidates.includes(target)) ? target : (peerCandidates[0] || '');
     }
 
-    const votesFor = t => (cData.peer || []).filter(v => v && v.target === t);
-    const disclosedFor = t => votesFor(t).filter(v => !v.hidden && core.validScores(v.scores));
+    const votesFrom = (peerList, t) => (peerList || []).filter(v => v && v.target === t);
+    const disclosedFrom = (peerList, t) => votesFrom(peerList, t).filter(v => !v.hidden && core.validScores(v.scores));
+    const votesFor = t => votesFrom(cData.peer, t);
+    const disclosedFor = t => disclosedFrom(cData.peer, t);
     const myPeerVoteFor = t => (cData.peer || []).find(v => v && !v.isSeed && !v.hidden && v.evaluator === meName && v.target === t && core.validScores(v.scores));
-    const compositeFor = t => {
-      const s = scoresFor(cData.self[t]);
-      const p = avgScores(disclosedFor(t));
-      const ready = votesFor(t).length >= core.MIN_PEER_DISCLOSURE_COUNT;
+
+    const compositeFrom = (selfMap, peerList, t) => {
+      const s = scoresFor(selfMap && selfMap[t]);
+      const p = avgScores(disclosedFrom(peerList, t));
+      const ready = votesFrom(peerList, t).length >= core.MIN_PEER_DISCLOSURE_COUNT;
       return core.SKILL_NAMES.map((_, i) => {
         let num = 0;
         let den = 0;
@@ -1078,6 +1112,8 @@
         return den ? num / den : 0;
       });
     };
+    const compositeFor = t => compositeFrom(cData.self, cData.peer, t);
+    const prevCompositeFor = t => compositeFrom(cData.prevSelf || {}, cData.prevPeer || [], t);
 
     const self = scoresFor(cData.self[target]);
     const votes = votesFor(target);
@@ -1089,8 +1125,9 @@
     const canEditProfile = isPL() || target === meName;
     const profileNorm = core.normalizeCertificationValues(profile.official, profile.certs);
     const targetAcquired = [profileNorm.ax, profileNorm.mas, profileNorm.sixSigma].filter(v => v && v !== '미취득');
+    const targetHistory = (cData.quarterHistory && cData.quarterHistory[target]) || [];
 
-    const radarCardsHtml = people.map((personName, idx) => {
+    const radarCardsHtml = people.map((personName) => {
       const pSelf = scoresFor(cData.self[personName]);
       const pVotes = votesFor(personName);
       const pReady = pVotes.length >= core.MIN_PEER_DISCLOSURE_COUNT;
@@ -1104,10 +1141,29 @@
           ? `내 입력 <b>${fmt(mean(pMyVote.scores))}</b> (${pVotes.length}/${core.MIN_PEER_DISCLOSURE_COUNT}명)`
           : `동료 <b>비공개</b> (${pVotes.length}/${core.MIN_PEER_DISCLOSURE_COUNT}명)`);
       const pComp = compositeFor(personName);
+      const pCompMean = mean(pComp);
+      const pPrevComp = prevCompositeFor(personName);
+      const pPrevMean = mean(pPrevComp);
+      const deltaVal = (pCompMean > 0 && pPrevMean > 0) ? Math.round((pCompMean - pPrevMean) * 100) / 100 : null;
+      const deltaHtml = deltaVal === null
+        ? ''
+        : (deltaVal > 0
+          ? `<span style="font-size:10.5px;font-weight:700;color:#117a59" title="${esc(prevQ)} 대비">▲+${deltaVal.toFixed(2)}</span>`
+          : (deltaVal < 0
+            ? `<span style="font-size:10.5px;font-weight:700;color:#c44954" title="${esc(prevQ)} 대비">▼${deltaVal.toFixed(2)}</span>`
+            : `<span style="font-size:10.5px;font-weight:600;color:#94a3b8" title="${esc(prevQ)} 대비">0.00</span>`));
+
+      const series = [
+        { label: '자기평가', values: pSelf },
+        { label: '동료평가', values: peerSeriesValues, dashed: peerSeriesDashed }
+      ];
+      if (compShowPrev && pPrevMean > 0) {
+        series.push({ label: `전분기(${prevQ})`, values: pPrevComp, color: '#94a3b8', dashed: true, fillOp: 0.05, strokeW: 1.6, noDots: true });
+      }
+
       const pProfile = (cData.profiles && cData.profiles[personName]) || core.createDefaultProfile();
       const pNorm = core.normalizeCertificationValues(pProfile.official, pProfile.certs);
       const acquiredCerts = [pNorm.ax, pNorm.mas, pNorm.sixSigma].filter(v => v && v !== '미취득');
-      const color = core.MEMBER_COLORS[idx % core.MEMBER_COLORS.length];
       const canEditCard = isPL() || personName === meName;
       return `
         <div class="radar-member-card${personName === target ? ' active' : ''}" onclick="setCompTarget('${esc(personName)}')">
@@ -1117,14 +1173,15 @@
               <b>${esc(personName)}</b>
             </div>
             <div style="display:flex;align-items:center;gap:5px">
-              <span class="radar-card-score" title="종합 점수 (자기 50% · 동료 50%)">${fmt(mean(pComp))}</span>
+              ${deltaHtml}
+              <span class="radar-card-score" title="종합 점수 (자기 50% · 동료 50%)">${fmt(pCompMean)}</span>
               ${canEditCard ? `<button type="button" class="btn light xs" onclick="event.stopPropagation();openProfileEditor('${esc(personName)}')">자격</button>` : ''}
             </div>
           </div>
           <div class="radar-card-certs">
             ${acquiredCerts.length ? acquiredCerts.map(c => `<span class="pill">${esc(c)}</span>`).join('') : '<span class="muted">자격 미등록</span>'}
           </div>
-          <div class="radar-card-chart">${radarSvg([{ label: '자기평가', values: pSelf }, { label: '동료평가', values: peerSeriesValues, dashed: peerSeriesDashed }], { compact: true })}</div>
+          <div class="radar-card-chart">${radarSvg(series, { compact: true })}</div>
           <div class="radar-card-foot">
             <span>자기 <b>${fmt(mean(pSelf))}</b></span>
             <span>${peerFootHtml}</span>
@@ -1137,8 +1194,16 @@
       <div class="comp-workspace">
         <div class="card comp-radar-panel">
           <div class="radar-grid-head">
-            <h3 class="section-title" style="margin:0">파트원 전체 기술역량 (${people.length}명)</h3>
-            <div class="legend" style="margin:0"><span><i style="background:#3867e8"></i>자기평가</span><span><i style="background:#e28a25"></i>동료평균(3명+)</span><span><i class="dashed"></i>내 입력(3명 미만)</span></div>
+            <h3 class="section-title" style="margin:0">
+              파트원 전체 기술역량 (${people.length}명)
+              <span class="pill" style="margin-left:6px;background:${isLocked ? '#ffebed' : '#edf2ff'};color:${isLocked ? '#b8323e' : '#2854d6'}">${esc(activeQ)}${isLocked ? ' · 🔒 마감됨' : ''}</span>
+            </h3>
+            <div class="legend" style="margin:0">
+              <span><i style="background:#3867e8"></i>자기평가</span>
+              <span><i style="background:#e28a25"></i>동료평균(3명+)</span>
+              <span><i class="dashed"></i>내 입력(3명 미만)</span>
+              ${compShowPrev ? `<span><i style="background:#94a3b8"></i>전분기(${esc(prevQ)})</span>` : ''}
+            </div>
           </div>
           <div class="radar-grid">${radarCardsHtml}</div>
         </div>
@@ -1161,16 +1226,18 @@
               ${(!targetAcquired.length && !profileNorm.otherCerts.length) ? '<span class="muted">등록된 자격인증 없음</span>' : ''}
               ${profile.status ? `<span class="small-note" style="margin-left:auto">${esc(profile.status)}</span>` : ''}
             </div>
+            ${renderQuarterTrendMini(targetHistory, activeQ)}
           </div>
 
           <div class="comp-side-eval">
-            <h3 class="section-title" style="margin:0;font-size:14px">평가 입력 <span class="pill" id="evalStatusBadge">불러오는 중</span></h3>
+            <h3 class="section-title" style="margin:0;font-size:14px">평가 입력 (${esc(activeQ)}) <span class="pill" id="evalStatusBadge">불러오는 중</span></h3>
+            ${isLocked ? `<div class="notice" style="margin:4px 0;padding:7px 10px;background:#ffebed;border-color:#f3c4c9;color:#b8323e">🔒 ${esc(activeQ)} 분기는 PL에 의해 마감(확정)되어 점수를 수정할 수 없습니다.</div>` : ''}
             <div class="comp-eval-selectors">
               <div><label class="small-note"><b>평가 유형</b></label><select id="evalType" onchange="toggleEvalTarget()" style="margin-top:3px"><option value="self" ${compEvalType === 'self' ? 'selected' : ''}>자기평가 (${esc(meName)})</option><option value="peer" ${compEvalType === 'peer' ? 'selected' : ''}>동료평가</option></select></div>
               <div id="evalTargetWrap" class="${compEvalType === 'peer' ? '' : 'hidden'}"><label class="small-note"><b>평가 대상</b></label><select id="evalTarget" onchange="onEvalTargetChange(this.value)" style="margin-top:3px">${peerCandidates.map(n => `<option value="${esc(n)}" ${n === compEvalTarget ? 'selected' : ''}>${esc(n)}${myPeerVoteFor(n) ? ' (완료)' : ''}</option>`).join('')}</select></div>
             </div>
-            <div id="evalSliders">${core.SKILL_NAMES.map((n, i) => `<div class="comp-slider-item"><div class="eval-row"><label>${n}</label><input type="range" min="1" max="5" step="1" value="3" id="eval${i}" oninput="onEvalSliderInput(${i}, this.value)"><b id="evalVal${i}">3</b></div></div>`).join('')}</div>
-            <button class="btn" style="width:100%;margin-top:auto" onclick="saveCompetency()">평가 저장</button>
+            <div id="evalSliders">${core.SKILL_NAMES.map((n, i) => `<div class="comp-slider-item"><div class="eval-row"><label>${n}</label><input type="range" min="1" max="5" step="1" value="3" id="eval${i}" ${isLocked ? 'disabled' : ''} oninput="onEvalSliderInput(${i}, this.value)"><b id="evalVal${i}">3</b></div></div>`).join('')}</div>
+            <button class="btn" style="width:100%;margin-top:auto" ${isLocked ? 'disabled' : ''} onclick="saveCompetency()">${isLocked ? '🔒 마감된 분기' : `${esc(activeQ)} 평가 저장`}</button>
           </div>
         </div>
       </div>`;
@@ -1183,12 +1250,24 @@
     const me = myDisplayName();
     const target = type === 'self' ? me : ($('evalTarget') ? $('evalTarget').value : '');
     let existingScores = null;
+    let fromPrev = false;
     if (type === 'self') {
       const s = compCache.self && compCache.self[me];
       if (core.validScores(s)) existingScores = s;
+      else if (compCache.prevSelf && core.validScores(compCache.prevSelf[me])) {
+        existingScores = compCache.prevSelf[me];
+        fromPrev = true;
+      }
     } else if (target) {
       const v = (compCache.peer || []).find(x => x && !x.isSeed && x.evaluator === me && x.target === target);
       if (v && core.validScores(v.scores)) existingScores = v.scores;
+      else {
+        const pv = (compCache.prevPeer || []).find(x => x && !x.isSeed && x.evaluator === me && x.target === target);
+        if (pv && core.validScores(pv.scores)) {
+          existingScores = pv.scores;
+          fromPrev = true;
+        }
+      }
     }
     core.SKILL_NAMES.forEach((_, i) => {
       const val = existingScores ? Number(existingScores[i]) : 3;
@@ -1197,9 +1276,19 @@
     });
     const badge = $('evalStatusBadge');
     if (badge) {
-      badge.textContent = existingScores ? '기존 입력 점수 불러옴' : '신규 입력 (기본 3점)';
-      badge.style.background = existingScores ? '#e2f5ed' : '#f1f3f7';
-      badge.style.color = existingScores ? '#12805a' : '#6f7b91';
+      if (existingScores && !fromPrev) {
+        badge.textContent = '기존 입력 점수 불러옴';
+        badge.style.background = '#e2f5ed';
+        badge.style.color = '#12805a';
+      } else if (existingScores && fromPrev) {
+        badge.textContent = '전분기 점수 불러옴 (수정 후 저장)';
+        badge.style.background = '#edf2ff';
+        badge.style.color = '#2854d6';
+      } else {
+        badge.textContent = '신규 입력 (기본 3점)';
+        badge.style.background = '#f1f3f7';
+        badge.style.color = '#6f7b91';
+      }
     }
   }
 
@@ -1222,7 +1311,7 @@
     const type = $('evalType').value === 'peer' ? 'peer' : 'self';
     const target = type === 'self' ? myDisplayName() : $('evalTarget').value;
     const scores = core.SKILL_NAMES.map((_, i) => Number($('eval' + i).value));
-    const r = await api('/api/competency/eval', { method: 'POST', body: { type, target, scores } });
+    const r = await api('/api/competency/eval', { method: 'POST', body: { type, target, scores, quarter: compQuarter } });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { showToast(j.error || '평가 저장 실패', 'err'); return; }
     compEvalType = type;
@@ -1232,17 +1321,39 @@
     }
     compCache = null;
     await loadCompetency();
-    showToast(type === 'peer' ? `${target} 님의 동료평가를 저장했습니다.` : '자기평가를 저장했습니다.', 'ok');
+    showToast(type === 'peer' ? `${target} 님의 ${compQuarter} 동료평가를 저장했습니다.` : `${compQuarter} 자기평가를 저장했습니다.`, 'ok');
+  }
+
+  async function toggleCompQuarterLock() {
+    if (!isPL()) return;
+    const curLocked = !!(compCache && compCache.lock && compCache.lock.isLocked);
+    const nextLocked = !curLocked;
+    const msg = nextLocked
+      ? `${compQuarter} 분기 기술역량 평가를 마감(확정)할까요?\n마감 후에는 해당 분기 점수를 수정할 수 없습니다.`
+      : `${compQuarter} 분기 마감을 해제하여 다시 수정 가능하게 열까요?`;
+    if (!confirm(msg)) return;
+    const r = await api('/api/competency/quarter-lock', { method: 'POST', body: { quarter: compQuarter, locked: nextLocked } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { showToast(j.error || '분기 마감 처리 실패', 'err'); return; }
+    compCache = null;
+    render();
+    showToast(nextLocked ? `${compQuarter} 분기를 마감(확정)했습니다.` : `${compQuarter} 분기 마감을 해제했습니다.`, 'ok');
   }
 
   async function loadCompetency() {
     const box = $('compBody');
     if (!box) return;
     try {
-      const r = await api('/api/competency');
+      const r = await api('/api/competency?quarter=' + encodeURIComponent(compQuarter));
       if (!r.ok) throw new Error('load');
       compCache = await r.json();
       if (page === 'competency' && $('compBody')) {
+        const lockBtn = $('compLockBtn');
+        if (lockBtn) {
+          const isLocked = !!(compCache.lock && compCache.lock.isLocked);
+          lockBtn.textContent = isLocked ? '🔓 마감 해제' : '🔒 분기 마감';
+          lockBtn.className = isLocked ? 'btn danger small' : 'btn secondary small';
+        }
         $('compBody').innerHTML = renderCompetencyContent(compCache);
       }
     } catch (e) {
@@ -1252,14 +1363,28 @@
 
   function competency() {
     setTimeout(loadCompetency, 0);
-    return pageHead('COMPETENCY', '기술역량 관리', '6개 핵심 역량을 자기평가(50%)와 동료평가(50%)로 한눈에 비교합니다.',
-      `<div class="row-actions"><button class="btn secondary small" onclick="openCompetencyGuideModal()">기준 가이드</button><button class="btn light small" onclick="exportCompetencyCsv()">CSV</button></div>`) +
+    const qOpts = (compCache && Array.isArray(compCache.quarters)) ? compCache.quarters : core.listQuarterOptions();
+    const isLocked = !!(compCache && compCache.lock && compCache.lock.isLocked);
+    return pageHead('COMPETENCY', '기술 역량', '분기별 6개 핵심 역량을 자기평가(50%)와 동료평가(50%)로 누적 측정하고 전분기 대비 성장을 비교합니다.',
+      `<div class="row-actions" style="align-items:center">
+        <select id="compQuarterSel" class="field" style="width:auto;min-width:110px;padding:5px 10px;font-size:12.5px;font-weight:700" onchange="setCompQuarter(this.value)" aria-label="평가 분기 선택">
+          ${qOpts.map(q => `<option value="${esc(q)}" ${q === compQuarter ? 'selected' : ''}>${esc(q)}</option>`).join('')}
+        </select>
+        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--ink);cursor:pointer;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:#fff">
+          <input type="checkbox" ${compShowPrev ? 'checked' : ''} onchange="toggleCompShowPrev(this.checked)">
+          <span>전분기 비교선</span>
+        </label>
+        ${isPL() ? `<button id="compLockBtn" class="${isLocked ? 'btn danger small' : 'btn secondary small'}" onclick="toggleCompQuarterLock()">${isLocked ? '🔓 마감 해제' : '🔒 분기 마감'}</button>` : ''}
+        <button class="btn secondary small" onclick="openCompetencyGuideModal()">기준 가이드</button>
+        <button class="btn light small" onclick="exportCompetencyCsv()">CSV</button>
+      </div>`) +
       `<div id="compBody">${compCache ? renderCompetencyContent(compCache) : '<div class="card"><div class="empty">불러오는 중…</div></div>'}</div>`;
   }
 
   function exportCompetencyCsv() {
     if (!compCache) return;
     const people = compCache.people || loginPeople;
+    const q = compCache.quarter || compQuarter;
     const rows = people.map(n => {
       const s = scoresFor(compCache.self[n]);
       const votes = (compCache.peer || []).filter(v => v && v.target === n);
@@ -1271,9 +1396,9 @@
         if (ready && p[i]) { num += p[i] * 0.5; den += 0.5; }
         return den ? (num / den).toFixed(2) : '';
       });
-      return [n, ...comp];
+      return [q, n, ...comp];
     });
-    downloadCsv('smartwork-competency-' + core.todayISO() + '.csv', ['구성원', ...core.SKILL_NAMES], rows);
+    downloadCsv(`smartwork-competency-${q}.csv`, ['분기', '구성원', ...core.SKILL_NAMES], rows);
   }
 
   // ===== 5. 설정 =====
@@ -4140,6 +4265,9 @@
     deleteLinkAction,
 
     setCompTarget: val => { compTarget = val; if (compCache && $('compBody')) $('compBody').innerHTML = renderCompetencyContent(compCache); },
+    setCompQuarter: val => { if (core.isValidQuarterStr(val)) { compQuarter = val; compCache = null; render(); } },
+    toggleCompShowPrev: checked => { compShowPrev = !!checked; if (compCache && $('compBody')) $('compBody').innerHTML = renderCompetencyContent(compCache); },
+    toggleCompQuarterLock,
     openCompetencyGuideModal,
     onEvalSliderInput: (i, val) => { if ($('evalVal' + i)) $('evalVal' + i).textContent = val; },
     toggleEvalTarget,
