@@ -40,29 +40,33 @@ test('test_대시보드집계_개인별업무량과시간건수비교_정확한�
   });
 
   assert.equal(res.summary.goalCount, 3);
-  assert.equal(res.summary.taskCount, 9);
+  assert.equal(res.summary.taskCount, 12);
   assert.ok(res.summary.periodHours > 0);
+  assert.ok(res.summary.totalWorkHours > 0);
   assert.equal(res.memberComparison.length, 6);
 
-  const park = res.memberComparison.find(m => m.name === '박 책임');
-  const lee = res.memberComparison.find(m => m.name === '이 책임');
+  const park = res.memberComparison.find(m => m.name === '박정수');
+  const lee = res.memberComparison.find(m => m.name === '이정식');
   assert.ok(park.periodHours > 0);
+  assert.ok(park.periodWorkHours > 0);
+  assert.ok(Array.isArray(park.periodLogs) && park.periodLogs.length >= 2);
   assert.ok(lee.totalHours > 0);
   assert.equal(park.buckets.length, 7);
+  assert.equal(typeof park.buckets[0].workHours, 'number');
 });
 
 test('test_과제연결망_노드엣지협업매트릭스_정확한계산반환', () => {
   const snap = core.buildSeedSnapshot(new Date(2026, 11, 13));
   const gAll = core.computeGraphData(snap, {});
   assert.equal(gAll.metrics.totalGoals, 3);
-  assert.equal(gAll.metrics.totalTasks, 9);
-  assert.equal(gAll.metrics.totalLinks, 6);
-  assert.equal(gAll.metrics.crossMemberLinks, 6);
+  assert.equal(gAll.metrics.totalTasks, 12);
+  assert.equal(gAll.metrics.totalLinks, 7);
+  assert.equal(gAll.metrics.crossMemberLinks, 7);
   assert.equal(gAll.metrics.crossRatioPct, 100);
 
-  // 박 책임(t6) <-> 이 책임(t4) 연결 확인
-  assert.equal(gAll.metrics.pairMatrix.counts['박 책임']['이 책임'], 1);
-  assert.equal(gAll.metrics.pairMatrix.counts['이 책임']['박 책임'], 1);
+  // 박정수(t6) <-> 이정식(t4) 연결 확인
+  assert.equal(gAll.metrics.pairMatrix.counts['박정수']['이정식'], 1);
+  assert.equal(gAll.metrics.pairMatrix.counts['이정식']['박정수'], 1);
 
   // 허브 과제 t1 / t4 / t7 상위 포함 확인
   const topIds = gAll.metrics.topHubs.map(h => h.rawId);
@@ -72,20 +76,20 @@ test('test_과제연결망_노드엣지협업매트릭스_정확한계산반환'
 test('test_역량조회_동료평가3명미만일때_타인점수마스킹및본인평가유지', () => {
   const snap = core.buildSeedSnapshot(new Date(2026, 11, 13));
   snap.competencyPeer.push(
-    { evaluator: '박 책임', target: '최 선임', scores: [4, 4, 4, 4, 4, 4], evalDate: '2026-12-13', isSeed: false },
-    { evaluator: '이 책임', target: '최 선임', scores: [5, 5, 5, 5, 5, 5], evalDate: '2026-12-13', isSeed: false }
+    { evaluator: '박정수', target: '최은혁', scores: [4, 4, 4, 4, 4, 4], evalDate: '2026-12-13', isSeed: false },
+    { evaluator: '이정식', target: '최은혁', scores: [5, 5, 5, 5, 5, 5], evalDate: '2026-12-13', isSeed: false }
   );
 
-  const maskedForChoi = core.maskPeerVotes(snap.competencyPeer, '최 선임').filter(v => v.target === '최 선임');
+  const maskedForChoi = core.maskPeerVotes(snap.competencyPeer, '최은혁').filter(v => v.target === '최은혁');
   assert.equal(maskedForChoi.length, 2);
   assert.ok(maskedForChoi.every(v => v.hidden === true && v.scores === undefined));
 
-  const viewForPark = core.maskPeerVotes(snap.competencyPeer, '박 책임').filter(v => v.target === '최 선임');
-  const parkVote = viewForPark.find(v => v.evaluator === '박 책임');
+  const viewForPark = core.maskPeerVotes(snap.competencyPeer, '박정수').filter(v => v.target === '최은혁');
+  const parkVote = viewForPark.find(v => v.evaluator === '박정수');
   assert.deepEqual(parkVote.scores, [4, 4, 4, 4, 4, 4]);
 
-  snap.competencyPeer.push({ evaluator: '이 선임', target: '최 선임', scores: [3, 3, 3, 3, 3, 3], evalDate: '2026-12-13', isSeed: false });
-  const disclosed = core.maskPeerVotes(snap.competencyPeer, '최 선임').filter(v => v.target === '최 선임');
+  snap.competencyPeer.push({ evaluator: '이지민', target: '최은혁', scores: [3, 3, 3, 3, 3, 3], evalDate: '2026-12-13', isSeed: false });
+  const disclosed = core.maskPeerVotes(snap.competencyPeer, '최은혁').filter(v => v.target === '최은혁');
   assert.equal(disclosed.length, 3);
   assert.ok(disclosed.every(v => v.evaluator === '익명' && Array.isArray(v.scores)));
 });
@@ -128,11 +132,11 @@ test('test_근무계획집계_주간월간매트릭스및유형별합계_정확�
   assert.ok(Array.isArray(snap.schedules) && snap.schedules.length >= 10);
 
   snap.schedules = [
-    { memberName: core.DEFAULT_ADMIN, workDate: '2026-04-13', workType: '출근', note: '' },
-    { memberName: core.DEFAULT_ADMIN, workDate: '2026-04-14', workType: 'FT', note: '유연근무' },
+    { memberName: core.DEFAULT_ADMIN, workDate: '2026-04-13', workType: '출근', startTime: '08:30', endTime: '17:30', note: '' },
+    { memberName: core.DEFAULT_ADMIN, workDate: '2026-04-14', workType: 'FT', startTime: '08:00', endTime: '16:00', note: '유연근무' },
     { memberName: core.DEFAULT_ADMIN, workDate: '2026-04-15', workType: '휴가', note: '연차' },
-    { memberName: '박 책임', workDate: '2026-04-15', workType: 'FT', note: '오전 FT' },
-    { memberName: '이 책임', workDate: '2026-04-15', workType: '출근', note: '' }
+    { memberName: '박정수', workDate: '2026-04-15', workType: 'FT', startTime: '09:00', endTime: '19:00', note: '오전 FT' },
+    { memberName: '이정식', workDate: '2026-04-15', workType: '출근', note: '' }
   ];
 
   const week = core.computeScheduleMatrix(snap, { mode: 'week', anchorDate: '2026-04-15', now });
@@ -144,6 +148,7 @@ test('test_근무계획집계_주간월간매트릭스및유형별합계_정확�
   assert.equal(adminRow.summary['출근'], 1);
   assert.equal(adminRow.summary['FT'], 1);
   assert.equal(adminRow.summary['휴가'], 1);
+  assert.equal(adminRow.totalWorkHours, 15);
   assert.equal(week.todayScheduleSummary['휴가'], 1);
   assert.equal(week.todayScheduleSummary['FT'], 1);
   assert.equal(week.todayScheduleSummary['출근'], 1);
@@ -168,5 +173,14 @@ test('test_실운영빈스냅샷_구성원명단유지및예시데이터없음_�
   assert.equal(empty.schedules.length, 0);
   assert.equal(empty.competencyPeer.length, 0);
   assert.deepEqual(empty.competencySelf, {});
-  assert.equal(empty.profiles['박 책임'].certs.length, 0);
+  assert.equal(empty.profiles['박정수'].certs.length, 0);
+});
+
+test('test_근무시간계산_출근기본8시간점심제외및FT휴가반차_정확한시간반환', () => {
+  assert.equal(core.calcWorkHours('출근', '08:30', '17:30'), 8);
+  assert.equal(core.calcWorkHours('출근', '', ''), 8);
+  assert.equal(core.calcWorkHours('FT', '08:00', '16:00'), 7);
+  assert.equal(core.calcWorkHours('FT', '09:00', '19:00'), 9);
+  assert.equal(core.calcWorkHours('반차', '13:00', '17:00'), 4);
+  assert.equal(core.calcWorkHours('휴가', '08:30', '17:30'), 0);
 });

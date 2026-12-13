@@ -14,14 +14,15 @@ function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'smartwork-v3-test-'));
 }
 
-async function startTestServer(customDataDir) {
+async function startTestServer(customDataDir, extraOpts) {
   const dataDir = customDataDir || makeTempDir();
   const appServer = createAppServer({
     rootDir: path.resolve(__dirname, '..'),
     dataDir,
     port: 0,
     host: '127.0.0.1',
-    logLevel: 'ERROR'
+    logLevel: 'ERROR',
+    ...(extraOpts || {})
   });
   await new Promise(resolve => appServer.server.listen(0, '127.0.0.1', resolve));
   const addr = appServer.server.address();
@@ -101,10 +102,10 @@ test('test_서버인증및보안_초기설정로그인실패차단과비정상UR
 
     // 로그인 연속 실패 10회 후 429 차단
     for (let i = 0; i < 10; i++) {
-      const fail = await apiReq(ctx.baseUrl, '/api/login', { method: 'POST', body: { name: '서(PL)', password: 'wrong' } });
+      const fail = await apiReq(ctx.baseUrl, '/api/login', { method: 'POST', body: { name: '서종학', password: 'wrong' } });
       assert.equal(fail.status, 401);
     }
-    const blocked = await apiReq(ctx.baseUrl, '/api/login', { method: 'POST', body: { name: '서(PL)', password: 'pass1234' } });
+    const blocked = await apiReq(ctx.baseUrl, '/api/login', { method: 'POST', body: { name: '서종학', password: 'pass1234' } });
     assert.equal(blocked.status, 429);
   } finally {
     await ctx.appServer.close();
@@ -118,8 +119,8 @@ test('test_연간계획및세부과제와업무시간_권한제어및일주월�
     const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
     const adminToken = setup.json.token;
 
-    await apiReq(ctx.baseUrl, '/api/accounts', { method: 'POST', token: adminToken, body: { name: '박 책임', password: 'park1234' } });
-    const parkLogin = await apiReq(ctx.baseUrl, '/api/login', { method: 'POST', body: { name: '박 책임', password: 'park1234' } });
+    await apiReq(ctx.baseUrl, '/api/accounts', { method: 'POST', token: adminToken, body: { name: '박정수', password: 'park1234' } });
+    const parkLogin = await apiReq(ctx.baseUrl, '/api/login', { method: 'POST', body: { name: '박정수', password: 'park1234' } });
     const parkToken = parkLogin.json.token;
 
     // 1. 일반 파트원은 1년 메인 계획 등록 403 차단, PL은 200 성공
@@ -134,11 +135,11 @@ test('test_연간계획및세부과제와업무시간_권한제어및일주월�
     assert.equal(createdGoal.status, 200);
     const goalId = createdGoal.json.goal.id;
 
-    // 2. 박 책임이 본인 하부 세부 과제 등록 + 업무 시간(3.5h) 기록
+    // 2. 박정수가 본인 하부 세부 과제 등록 + 업무 시간(3.5h) 기록
     const createdTask = await apiReq(ctx.baseUrl, '/api/tasks', {
       method: 'POST',
       token: parkToken,
-      body: { goalId, title: '박 책임 하부 세부 과제', category: 'AI/DL 모델 개발', estimatedHours: 12 }
+      body: { goalId, title: '박정수 하부 세부 과제', category: 'AI/DL 모델 개발', estimatedHours: 12 }
     });
     assert.equal(createdTask.status, 200);
     const taskId = createdTask.json.task.id;
@@ -154,7 +155,7 @@ test('test_연간계획및세부과제와업무시간_권한제어및일주월�
     // 3. 대시보드 일/주/월 집계에 정확히 반영되었는지 확인
     const dashDay = await apiReq(ctx.baseUrl, `/api/dashboard?granularity=day&anchor=${today}`, { token: adminToken });
     assert.equal(dashDay.status, 200);
-    const parkStat = dashDay.json.memberComparison.find(m => m.name === '박 책임');
+    const parkStat = dashDay.json.memberComparison.find(m => m.name === '박정수');
     assert.ok(parkStat.periodHours >= 3.5);
     assert.ok(dashDay.json.goalProgress.some(g => g.id === goalId && g.totalTasks === 1));
   } finally {
@@ -164,21 +165,21 @@ test('test_연간계획및세부과제와업무시간_권한제어및일주월�
 });
 
 test('test_과제연결망API_연결생성중복방지자가연결방지및협업매트릭스_정상동작', async () => {
-  const ctx = await startTestServer();
+  const ctx = await startTestServer(undefined, { seedSample: false });
   try {
     const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
     const adminToken = setup.json.token;
 
-    // 깨끗한 실운영 DB에서 과제 2건 직접 생성
+    // 깨끗한 DB에서 과제 2건 직접 생성
     const tPark = await apiReq(ctx.baseUrl, '/api/tasks', {
       method: 'POST',
       token: adminToken,
-      body: { owner: '박 책임', title: '박 책임 과제' }
+      body: { owner: '박정수', title: '박정수 과제' }
     });
     const tLee = await apiReq(ctx.baseUrl, '/api/tasks', {
       method: 'POST',
       token: adminToken,
-      body: { owner: '이 선임', title: '이 선임 과제' }
+      body: { owner: '이지민', title: '이지민 과제' }
     });
     const idPark = tPark.json.task.id;
     const idLee = tLee.json.task.id;
@@ -191,7 +192,7 @@ test('test_과제연결망API_연결생성중복방지자가연결방지및협�
     });
     assert.equal(selfLink.status, 400);
 
-    // 새 연결 고리 생성(이 선임 -> 박 책임) 후 그래프 협업 매트릭스 반영 확인
+    // 새 연결 고리 생성(이지민 -> 박정수) 후 그래프 협업 매트릭스 반영 확인
     const newLink = await apiReq(ctx.baseUrl, '/api/links', {
       method: 'POST',
       token: adminToken,
@@ -210,7 +211,7 @@ test('test_과제연결망API_연결생성중복방지자가연결방지및협�
     const gRes = await apiReq(ctx.baseUrl, '/api/graph', { token: adminToken });
     assert.equal(gRes.status, 200);
     assert.equal(gRes.json.metrics.totalLinks, 1);
-    assert.equal(gRes.json.metrics.pairMatrix.counts['이 선임']['박 책임'], 1);
+    assert.equal(gRes.json.metrics.pairMatrix.counts['이지민']['박정수'], 1);
 
     // 연결 해제 확인
     const delLink = await apiReq(ctx.baseUrl, `/api/links/${newLink.json.link.id}`, { method: 'DELETE', token: adminToken });
@@ -272,10 +273,10 @@ test('test_개인회원가입및세션영속화_미가입자자체가입및중�
   let ctx = await startTestServer(dataDir);
   let parkToken = '';
   try {
-    // 1. 미가입 상태의 기존 명단 인원(박 책임)이 직접 개인 회원가입
+    // 1. 미가입 상태의 기존 명단 인원(박정수)이 직접 개인 회원가입
     const regPark = await apiReq(ctx.baseUrl, '/api/register', {
       method: 'POST',
-      body: { name: '박 책임', password: 'mysecret1' }
+      body: { name: '박정수', password: 'mysecret1' }
     });
     assert.equal(regPark.status, 200);
     assert.ok(regPark.json.token);
@@ -285,20 +286,20 @@ test('test_개인회원가입및세션영속화_미가입자자체가입및중�
     // 2. 동일 이름으로 중복 회원가입 시 409 차단
     const dupReg = await apiReq(ctx.baseUrl, '/api/register', {
       method: 'POST',
-      body: { name: '박 책임', password: 'otherpass' }
+      body: { name: '박정수', password: 'otherpass' }
     });
     assert.equal(dupReg.status, 409);
 
-    // 3. 명단에 없던 신규 파트원(한 선임) 직접 가입 -> members 및 status 반영 확인
+    // 3. 명단에 없던 신규 파트원(김민수) 직접 가입 -> members 및 status 반영 확인
     const regNew = await apiReq(ctx.baseUrl, '/api/register', {
       method: 'POST',
-      body: { name: '한 선임', role: '파트원', password: 'hanpass1' }
+      body: { name: '김민수', role: '파트원', password: 'hanpass1' }
     });
     assert.equal(regNew.status, 200);
     const st = await apiReq(ctx.baseUrl, '/api/status');
-    assert.ok(st.json.people.includes('한 선임'));
-    assert.ok(st.json.registeredNames.includes('박 책임'));
-    assert.ok(st.json.registeredNames.includes('한 선임'));
+    assert.ok(st.json.people.includes('김민수'));
+    assert.ok(st.json.registeredNames.includes('박정수'));
+    assert.ok(st.json.registeredNames.includes('김민수'));
   } finally {
     await ctx.appServer.close();
   }
@@ -308,7 +309,7 @@ test('test_개인회원가입및세션영속화_미가입자자체가입및중�
   try {
     const dashAfterRestart = await apiReq(ctx.baseUrl, '/api/dashboard', { token: parkToken });
     assert.equal(dashAfterRestart.status, 200);
-    assert.equal(dashAfterRestart.json.me, '박 책임');
+    assert.equal(dashAfterRestart.json.me, '박정수');
   } finally {
     await ctx.appServer.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -323,17 +324,17 @@ test('test_DB기록이력및DB상태조회_모든변경사항DB영구저장및�
 
     const regPark = await apiReq(ctx.baseUrl, '/api/register', {
       method: 'POST',
-      body: { name: '박 책임', password: 'park1234' }
+      body: { name: '박정수', password: 'park1234' }
     });
     const parkToken = regPark.json.token;
 
-    // 1. 최초 실행 시 예시(샘플) 과제·기록 없이 깨끗한 초기 DB 확인
+    // 1. 최초 실행 시 기본 샘플 데이터(12개 과제·28개 일지·근무계획 60건) 및 사내 URL 목록 확인
     const initInfo = await apiReq(ctx.baseUrl, '/api/db-info', { token: parkToken });
     assert.equal(initInfo.status, 200);
-    assert.equal(initInfo.json.counts.goals, 0);
-    assert.equal(initInfo.json.counts.tasks, 0);
-    assert.equal(initInfo.json.counts.logs, 0);
-    assert.equal(initInfo.json.counts.schedules, 0);
+    assert.equal(initInfo.json.counts.goals, 3);
+    assert.equal(initInfo.json.counts.tasks, 12);
+    assert.equal(initInfo.json.counts.logs, 28);
+    assert.ok(initInfo.json.counts.schedules >= 60);
     assert.ok(Array.isArray(initInfo.json.lanUrls));
 
     // 2. 과제 등록 및 업무 기록 남기기
@@ -352,8 +353,8 @@ test('test_DB기록이력및DB상태조회_모든변경사항DB영구저장및�
     const infoRes = await apiReq(ctx.baseUrl, '/api/db-info', { token: parkToken });
     assert.equal(infoRes.status, 200);
     assert.equal(infoRes.json.engine, 'sqlite');
-    assert.equal(infoRes.json.counts.tasks, 1);
-    assert.equal(infoRes.json.counts.logs, 1);
+    assert.equal(infoRes.json.counts.tasks, 13);
+    assert.equal(infoRes.json.counts.logs, 29);
     assert.ok(infoRes.json.counts.activityLogs >= 4);
     assert.ok(infoRes.json.recentActivity.some(a => a.summary.includes('DB 기록 테스트 과제')));
 
@@ -366,7 +367,7 @@ test('test_DB기록이력및DB상태조회_모든변경사항DB영구저장및�
     const buf = Buffer.from(await adminDl.arrayBuffer());
     assert.ok(buf.subarray(0, 15).toString('utf8').startsWith('SQLite format 3'));
 
-    // 5. 업무 데이터 초기화 API: 일반 파트원 403, PL 200 (구성원·계정은 유지되고 과제·기록만 삭제)
+    // 5. 업무 데이터 초기화 + 샘플 데이터 재채우기 API 검증
     const forbidReset = await apiReq(ctx.baseUrl, '/api/admin/clear-business-data', { method: 'POST', token: parkToken, body: {} });
     assert.equal(forbidReset.status, 403);
 
@@ -378,6 +379,17 @@ test('test_DB기록이력및DB상태조회_모든변경사항DB영구저장및�
     assert.equal(afterReset.json.counts.logs, 0);
     assert.ok(afterReset.json.counts.members >= 6);
     assert.ok(afterReset.json.counts.accounts >= 2);
+
+    const forbidSeed = await apiReq(ctx.baseUrl, '/api/admin/seed-sample-data', { method: 'POST', token: parkToken, body: {} });
+    assert.equal(forbidSeed.status, 403);
+
+    const okSeed = await apiReq(ctx.baseUrl, '/api/admin/seed-sample-data', { method: 'POST', token: adminToken, body: {} });
+    assert.equal(okSeed.status, 200);
+
+    const afterSeed = await apiReq(ctx.baseUrl, '/api/db-info', { token: adminToken });
+    assert.equal(afterSeed.json.counts.tasks, 12);
+    assert.equal(afterSeed.json.counts.logs, 28);
+    assert.ok(afterSeed.json.counts.accounts >= 2);
   } finally {
     await ctx.appServer.close();
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
@@ -393,7 +405,7 @@ test('test_근무계획API_개인입력일괄입력권한제어및DB영구저장
 
     const regPark = await apiReq(ctx.baseUrl, '/api/register', {
       method: 'POST',
-      body: { name: '박 책임', password: 'park1234' }
+      body: { name: '박정수', password: 'park1234' }
     });
     const parkToken = regPark.json.token;
 
@@ -401,14 +413,14 @@ test('test_근무계획API_개인입력일괄입력권한제어및DB영구저장
     const mon = core.mondayOf(today);
     const tue = core.addDaysISO(mon, 1);
 
-    // 1. 일반 파트원이 본인의 근무계획(FT, 휴가) 일괄 입력 -> 200
+    // 1. 일반 파트원이 본인의 근무계획(FT 08:00~16:00=7h, 휴가 0h) 일괄 입력 -> 200
     const saveSelf = await apiReq(ctx.baseUrl, '/api/schedules', {
       method: 'POST',
       token: parkToken,
       body: {
         entries: [
-          { memberName: '박 책임', workDate: mon, workType: 'FT', note: '유연근무 테스트' },
-          { memberName: '박 책임', workDate: tue, workType: '휴가', note: '연차 테스트' }
+          { memberName: '박정수', workDate: mon, workType: 'FT', startTime: '08:00', endTime: '16:00', note: '유연근무 테스트' },
+          { memberName: '박정수', workDate: tue, workType: '휴가', note: '연차 테스트' }
         ]
       }
     });
@@ -419,7 +431,7 @@ test('test_근무계획API_개인입력일괄입력권한제어및DB영구저장
     const forbid = await apiReq(ctx.baseUrl, '/api/schedules', {
       method: 'POST',
       token: parkToken,
-      body: { memberName: '이 책임', workDate: mon, workType: '휴가' }
+      body: { memberName: '이정식', workDate: mon, workType: '휴가' }
     });
     assert.equal(forbid.status, 403);
 
@@ -427,7 +439,7 @@ test('test_근무계획API_개인입력일괄입력권한제어및DB영구저장
     const plEdit = await apiReq(ctx.baseUrl, '/api/schedules', {
       method: 'POST',
       token: adminToken,
-      body: { memberName: '이 책임', workDate: mon, workType: '재택', note: 'PL 입력' }
+      body: { memberName: '이정식', workDate: mon, workType: '재택', note: 'PL 입력' }
     });
     assert.equal(plEdit.status, 200);
 
@@ -439,12 +451,12 @@ test('test_근무계획API_개인입력일괄입력권한제어및DB영구저장
     await ctx.appServer.close();
   }
 
-  // 5. 서버 재시작 후에도 근무계획이 SQLite DB에 유지되는지 검증
+  // 5. 서버 재시작 후에도 근무계획과 실근무시간이 SQLite DB에 유지되는지 검증
   ctx = await startTestServer(dataDir);
   try {
     const login = await apiReq(ctx.baseUrl, '/api/login', {
       method: 'POST',
-      body: { name: '박 책임', password: 'park1234' }
+      body: { name: '박정수', password: 'park1234' }
     });
     const today = core.todayISO();
     const mon = core.mondayOf(today);
@@ -452,11 +464,15 @@ test('test_근무계획API_개인입력일괄입력권한제어및DB영구저장
 
     const schRes = await apiReq(ctx.baseUrl, `/api/schedules?mode=week&anchor=${mon}`, { token: login.json.token });
     assert.equal(schRes.status, 200);
-    const parkRow = schRes.json.rows.find(r => r.name === '박 책임');
-    const leeRow = schRes.json.rows.find(r => r.name === '이 책임');
-    assert.equal(parkRow.cells.find(c => c.date === mon).workType, 'FT');
+    const parkRow = schRes.json.rows.find(r => r.name === '박정수');
+    const leeRow = schRes.json.rows.find(r => r.name === '이정식');
+    const monCell = parkRow.cells.find(c => c.date === mon);
+    assert.equal(monCell.workType, 'FT');
+    assert.equal(monCell.workHours, 7);
     assert.equal(parkRow.cells.find(c => c.date === tue).workType, '휴가');
+    assert.equal(parkRow.cells.find(c => c.date === tue).workHours, 0);
     assert.equal(leeRow.cells.find(c => c.date === mon).workType, '재택');
+    assert.equal(leeRow.cells.find(c => c.date === mon).workHours, 8);
   } finally {
     await ctx.appServer.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -575,7 +591,7 @@ test('test_클라이언트스크립트_실행초기화및전역핸들러노출_�
       await new Promise(resolve => setTimeout(resolve, 25));
     }
 
-    assert.ok(getEl('loginName').innerHTML.includes('서(PL)'), '로그인 이름 선택 상자에 서(PL) 옵션이 렌더링되어야 함');
+    assert.ok(getEl('loginName').innerHTML.includes('서종학'), '로그인 이름 선택 상자에 서종학 옵션이 렌더링되어야 함');
     assert.equal(getEl('loginSetWrap').classList.contains('hidden'), false, '초기 설정 시 관리자 비밀번호 입력 영역이 보여야 함');
     assert.equal(getEl('serverOfflinePanel').classList.contains('hidden'), true, '서버 연결 성공 시 오프라인 안내가 숨겨져야 함');
 
