@@ -1469,10 +1469,73 @@
       `<div id="schBody"><div class="card"><div class="empty">근무계획을 불러오는 중…</div></div></div>`;
   }
 
+  const TIME_HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+  const TIME_MINS_10 = ['00', '10', '20', '30', '40', '50'];
+
+  /**
+   * HH:MM 문자열을 10분 단위 시/분 객체로 정규화한다.
+   * @param {string} hhmm
+   * @param {string} fallback
+   * @returns {{h:string, m:string}}
+   */
+  function parseTime10m(hhmm, fallback) {
+    const raw = (hhmm && /^\d{2}:\d{2}$/.test(hhmm)) ? hhmm : (fallback || '08:30');
+    let h = Math.min(23, Math.max(0, Number(raw.slice(0, 2)) || 0));
+    let m = Math.round((Number(raw.slice(3, 5)) || 0) / 10) * 10;
+    if (m >= 60) {
+      m = 0;
+      h = Math.min(23, h + 1);
+    }
+    return { h: String(h).padStart(2, '0'), m: String(m).padStart(2, '0') };
+  }
+
+  function renderTime10mSelects(prefix, hhmm, disabled, fallback) {
+    const { h, m } = parseTime10m(hhmm, fallback);
+    const disAttr = disabled ? 'disabled' : '';
+    const val = disabled ? '' : `${h}:${m}`;
+    return `<div style="display:flex;gap:6px;align-items:center">
+      <select id="${prefix}H" class="field" ${disAttr} onchange="onScheduleTimeInput()" aria-label="시">
+        ${TIME_HOURS_24.map(hr => `<option value="${hr}" ${hr === h ? 'selected' : ''}>${hr}시</option>`).join('')}
+      </select>
+      <select id="${prefix}M" class="field" ${disAttr} onchange="onScheduleTimeInput()" aria-label="분 (10분 단위)">
+        ${TIME_MINS_10.map(mn => `<option value="${mn}" ${mn === m ? 'selected' : ''}>${mn}분</option>`).join('')}
+      </select>
+      <input type="hidden" id="${prefix}" value="${esc(val)}" />
+    </div>`;
+  }
+
+  function setTime10mValue(prefix, hhmm, disabled, fallback) {
+    const hEl = $(prefix + 'H');
+    const mEl = $(prefix + 'M');
+    const hid = $(prefix);
+    if (hhmm && /^\d{2}:\d{2}$/.test(hhmm)) {
+      const { h, m } = parseTime10m(hhmm, fallback);
+      if (hEl) hEl.value = h;
+      if (mEl) mEl.value = m;
+    }
+    if (hEl) hEl.disabled = !!disabled;
+    if (mEl) mEl.disabled = !!disabled;
+    if (hid) {
+      hid.value = disabled ? '' : ((hEl && mEl) ? `${hEl.value}:${mEl.value}` : (hhmm || ''));
+    }
+  }
+
+  function readTime10mValue(prefix) {
+    const hEl = $(prefix + 'H');
+    const mEl = $(prefix + 'M');
+    const hid = $(prefix);
+    if (hEl && mEl) {
+      const val = hEl.disabled ? '' : `${hEl.value}:${mEl.value}`;
+      if (hid) hid.value = val;
+      return val;
+    }
+    return hid ? hid.value : '';
+  }
+
   function onScheduleTimeInput() {
     const wt = $('schType') ? $('schType').value : '';
-    const st = $('schStart') ? $('schStart').value : '';
-    const en = $('schEnd') ? $('schEnd').value : '';
+    const st = readTime10mValue('schStart');
+    const en = readTime10mValue('schEnd');
     const box = $('schCalcHours');
     if (!box) return;
     if (!wt) {
@@ -1489,14 +1552,8 @@
     const wt = $('schType') ? $('schType').value : '';
     const meta = core.SCHEDULE_META[wt];
     const disableTime = !wt || wt === '휴가';
-    if ($('schStart')) {
-      $('schStart').value = meta ? meta.defaultStart : '';
-      $('schStart').disabled = disableTime;
-    }
-    if ($('schEnd')) {
-      $('schEnd').value = meta ? meta.defaultEnd : '';
-      $('schEnd').disabled = disableTime;
-    }
+    setTime10mValue('schStart', meta ? meta.defaultStart : '', disableTime, core.DEFAULT_WORK_START);
+    setTime10mValue('schEnd', meta ? meta.defaultEnd : '', disableTime, core.DEFAULT_WORK_END);
     onScheduleTimeInput();
   }
 
@@ -1542,8 +1599,8 @@
       <div class="form-item"><label>예상 실근무시간</label>
         <div id="schCalcHours" class="notice" style="margin:0;padding:8px 10px"></div>
       </div>
-      <div class="form-item"><label>출근 시각 (기본 08:30)</label><input id="schStart" type="time" class="field" value="${esc(existing.startTime)}" ${disableTime ? 'disabled' : ''} oninput="onScheduleTimeInput()" /></div>
-      <div class="form-item"><label>퇴근 시각 (기본 17:30)</label><input id="schEnd" type="time" class="field" value="${esc(existing.endTime)}" ${disableTime ? 'disabled' : ''} oninput="onScheduleTimeInput()" /></div>
+      <div class="form-item"><label>출근 시각 (기본 08:30 · 10분 단위)</label>${renderTime10mSelects('schStart', existing.startTime, disableTime, core.DEFAULT_WORK_START)}</div>
+      <div class="form-item"><label>퇴근 시각 (기본 17:30 · 10분 단위)</label>${renderTime10mSelects('schEnd', existing.endTime, disableTime, core.DEFAULT_WORK_END)}</div>
       <div class="form-item full"><label>메모 (선택)</label><input id="schNote" class="field" value="${esc(existing.note)}" placeholder="예: 오전 반차, 유연근무(FT), 외부 교육" /></div>
     </div>`, () => {
       const wt = $('schType').value;
@@ -1551,8 +1608,8 @@
         memberName: $('schMember').value,
         workDate: $('schDate').value,
         workType: wt,
-        startTime: wt && wt !== '휴가' ? $('schStart').value : '',
-        endTime: wt && wt !== '휴가' ? $('schEnd').value : '',
+        startTime: wt && wt !== '휴가' ? readTime10mValue('schStart') : '',
+        endTime: wt && wt !== '휴가' ? readTime10mValue('schEnd') : '',
         note: $('schNote').value.trim()
       };
       if (!body.workDate) {
