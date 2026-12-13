@@ -89,26 +89,20 @@
     return isPL() ? adminUser : currentUser;
   }
 
-  const MEMBER_ANIMAL_MAP = {
-    '서종학': '🦁',
-    '박정수': '🐻',
-    '이정식': '🦊',
-    '이지민': '🐰',
-    '정영석': '🐶',
-    '최은혁': '🐧'
-  };
-  const EXTRA_ANIMAL_POOL = ['🐱', '🐼', '🐨', '🐯', '🦉', '🦦', '🐸', '🐹'];
-
-  function memberAnimal(name) {
+  /**
+   * 구성원 이름에서 사내 프로필용 2글자 이니셜을 추출한다. (예: 서종학 -> 종학, 이정식 -> 정식)
+   * @param {string} name
+   * @returns {string}
+   */
+  function memberInitials(name) {
     const key = String(name || '').trim();
-    if (MEMBER_ANIMAL_MAP[key]) return MEMBER_ANIMAL_MAP[key];
-    let hash = 0;
-    for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
-    return EXTRA_ANIMAL_POOL[hash % EXTRA_ANIMAL_POOL.length];
+    if (!key) return '·';
+    if (/^[A-Za-z0-9\s]+$/.test(key)) return key.slice(0, 2).toUpperCase();
+    return key.length >= 3 ? key.slice(-2) : key;
   }
 
   function memberAnimalBadge(name, small) {
-    return `<span class="member-animal${small ? ' sm' : ''}" aria-hidden="true">${memberAnimal(name)}</span>`;
+    return `<span class="member-avatar${small ? ' sm' : ''}" aria-hidden="true">${esc(memberInitials(name))}</span>`;
   }
 
   function avatarName(n) {
