@@ -53,6 +53,12 @@ test('test_대시보드집계_개인별업무량과시간건수비교_정확한�
   assert.ok(lee.totalHours > 0);
   assert.equal(park.buckets.length, 7);
   assert.equal(typeof park.buckets[0].workHours, 'number');
+  assert.equal(typeof park.utilizationPct, 'number');
+  assert.ok(['under', 'optimal', 'over'].includes(park.utilizationBand));
+  assert.ok(park.periodWorkMD > 0 && typeof park.periodLogMD === 'number');
+  assert.equal(res.sparklines.workHours.length, 7);
+  assert.ok(res.goalProgress[0].estimatedMD > 0);
+  assert.ok(Array.isArray(res.riskTasks));
 });
 
 test('test_과제연결망_노드엣지협업매트릭스_정확한계산반환', () => {

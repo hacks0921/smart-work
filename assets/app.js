@@ -21,6 +21,8 @@
   let dashAnchor = core.todayISO();
   let dashYear = Number(core.todayISO().slice(0, 4));
   let dashMetric = 'hours'; // 'hours' | 'count'
+  let dashViewMode = 'matrix'; // 'matrix' | 'cards'
+  let dashSelectedPerson = '';
   let dashPersonFilter = 'all';
   let dashCache = null;
 
@@ -149,8 +151,24 @@
     return `<div class="page-head"><div><div class="eyebrow">${kicker}</div><h1>${title}</h1><div class="sub">${sub}</div></div>${button || ''}</div>`;
   }
 
-  function kpi(label, val, foot) {
-    return `<div class="card"><div class="kpi-label">${label}</div><div class="kpi-value">${val}</div><div class="kpi-foot">${foot}</div></div>`;
+  function kpi(label, val, foot, extraHtml, cardClass) {
+    return `<div class="card ${cardClass || ''}"><div class="kpi-label">${label}</div><div class="kpi-card-row"><div><div class="kpi-value">${val}</div></div>${extraHtml || ''}</div><div class="kpi-foot">${foot}</div></div>`;
+  }
+
+  function renderSparklineSvg(values, color) {
+    const arr = Array.isArray(values) && values.length ? values.map(v => Math.max(0, Number(v) || 0)) : [0, 0, 0];
+    const max = Math.max(1, ...arr);
+    const W = 78;
+    const H = 28;
+    const gap = 2;
+    const bw = Math.max(3, Math.floor((W - gap * (arr.length - 1)) / arr.length));
+    const bars = arr.map((v, idx) => {
+      const bh = v > 0 ? Math.max(3, Math.round((v / max) * (H - 4))) : 2;
+      const x = idx * (bw + gap);
+      const y = H - bh;
+      return `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="1.5" fill="${color}" fill-opacity="${v > 0 ? 0.85 : 0.2}"/>`;
+    }).join('');
+    return `<svg class="kpi-spark" viewBox="0 0 ${W} ${H}" aria-hidden="true">${bars}</svg>`;
   }
 
   function downloadCsv(filename, headers, rows) {
@@ -379,20 +397,109 @@
     </div>`;
   }
 
+  function renderAlertStrip(d) {
+    const risks = Array.isArray(d.riskTasks) ? d.riskTasks : [];
+    const overloaded = (d.memberComparison || []).filter(m => m.utilizationBand === 'over');
+    if (!risks.length && !overloaded.length) return '';
+    const chips = [
+      ...overloaded.map(m => `<button class="alert-chip" onclick="selectDashPerson('${esc(m.name)}')">과부하 · ${esc(m.name)} (${m.utilizationPct}%)</button>`),
+      ...risks.map(t => `<button class="alert-chip" onclick="selectDashPerson('${esc(t.owner)}')">지연 · ${esc(t.owner)} · ${esc(t.title.slice(0, 16))}</button>`)
+    ];
+    return `<div class="alert-strip">
+      <b>예외 · 주의 필요 (${overloaded.length + risks.length}건):</b>
+      ${chips.join('')}
+    </div>`;
+  }
+
+  function renderWorkloadMatrix(d, selectedName) {
+    const buckets = d.buckets || [];
+    const members = d.memberComparison || [];
+    const isDay = d.granularity === 'day';
+    const maxBucketHours = Math.max(8, ...members.flatMap(m => m.buckets.map(b => Math.max(b.workHours || 0, b.hours || 0))));
+
+    const thead = `<tr>
+      <th class="nowrap">구성원</th>
+      <th>가동률 (일지 / 실근무)</th>
+      ${buckets.map(b => `<th class="${b.isToday ? 'is-today' : b.isWeekend ? 'is-weekend' : ''}" style="text-align:center">
+        <div>${esc(isDay ? `${b.start.slice(8)}(${b.shortLabel})` : b.shortLabel)}</div>
+        ${b.isToday ? '<span class="today-tag" style="margin-top:2px">오늘</span>' : ''}
+      </th>`).join('')}
+      <th class="right nowrap">진행·지연</th>
+    </tr>`;
+
+    const tbody = members.map(m => {
+      const selected = m.name === selectedName;
+      const capWidth = Math.min(100, Math.max(4, m.utilizationPct));
+      const bandLabel = m.utilizationBand === 'over' ? '과부하' : (m.utilizationBand === 'optimal' ? '적정' : '여유');
+      const bandCls = m.utilizationBand || 'under';
+
+      const cells = m.buckets.map(b => {
+        const wPct = Math.min(100, Math.round(((b.workHours || 0) / maxBucketHours) * 100));
+        const lPct = Math.min(100, Math.round(((b.hours || 0) / maxBucketHours) * 100));
+        const schShort = b.workType && core.SCHEDULE_META[b.workType] ? core.SCHEDULE_META[b.workType].short : '';
+        const boxCls = b.workType === '휴가' ? 'is-vac' : (b.workType === 'FT' ? 'is-ft' : '');
+        const cellCls = ['wl-day-cell', b.isToday ? 'is-today' : (b.isWeekend ? 'is-weekend' : '')].filter(Boolean).join(' ');
+        const tip = `${m.name} · ${b.label}\n실근무: ${b.workHours}h (${b.workType || '미입력'})\n업무일지: ${b.hours}h (${b.logCount}건 · ${b.taskCount}과제)`;
+        return `<td class="${cellCls}" title="${esc(tip)}">
+          <div class="wl-dual-bar ${boxCls}">
+            <div class="wl-dual-ghost"><i style="width:${wPct}%"></i></div>
+            <div class="wl-dual-solid"><i style="width:${lPct}%"></i></div>
+            <div class="wl-cell-meta">
+              <span>${schShort ? esc(schShort) : (b.workHours ? b.workHours + 'h' : '-')}</span>
+              <span style="color:#2850c8">${b.hours ? b.hours + 'h' : (b.taskCount ? b.taskCount + '건' : '-')}</span>
+            </div>
+          </div>
+        </td>`;
+      }).join('');
+
+      return `<tr class="wl-row ${selected ? 'selected' : ''}" onclick="selectDashPerson('${esc(m.name)}')">
+        <td class="nowrap">
+          <div class="person"><span class="dot-color" style="background:${m.color}"></span><b>${esc(m.name)}</b></div>
+          <div class="small-note">${m.periodWorkHours}h (${m.periodWorkMD} MD)</div>
+        </td>
+        <td class="wl-cap-wrap">
+          <div class="wl-cap-head">
+            <span><b>${m.utilizationPct}%</b> · ${bandLabel}</span>
+            <span class="muted">${m.periodHours}h</span>
+          </div>
+          <div class="wl-cap-bar"><div class="wl-cap-fill ${bandCls}" style="width:${capWidth}%"></div><span class="wl-cap-mark"></span></div>
+        </td>
+        ${cells}
+        <td class="right nowrap">
+          <b>${m.inProgressTasks + m.plannedTasks}진행</b> · <span class="muted">${m.doneTasks}완료</span>
+          ${m.delayedTasks ? `<br><b style="color:var(--red)">지연 ${m.delayedTasks}건</b>` : ''}
+        </td>
+      </tr>`;
+    }).join('');
+
+    return `<div class="card" style="margin-bottom:16px">
+      <div class="section-title">
+        <span>개인별 가동률 · 타임라인 매트릭스 <span class="section-meta">Float · Tempo Dual-Layer (상단 녹색=실근무h · 하단 파랑=일지투입h · 행 클릭 시 아래 상세)</span></span>
+        <span class="small-note">적정 70~100% · 초과 100%+</span>
+      </div>
+      <div class="table-wrap"><table class="wl-matrix"><thead>${thead}</thead><tbody>${tbody}</tbody></table></div>
+    </div>`;
+  }
+
   function renderDashboardContent(d) {
     const s = d.summary;
     const granLabel = dashGranularity === 'day' ? '이번 주 일자별 (월~일)' : (dashGranularity === 'month' ? `월별 (${d.year}년)` : '주별 (최근 6주)');
 
     const goalCards = d.goalProgress.length
-      ? `<div class="grid equal-col">${d.goalProgress.map(g => `<div class="card" style="cursor:pointer;border-top:4px solid ${g.color}" onclick="openGoalInRoadmap('${esc(g.id)}')">
-          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
-            <span class="pill">${esc(g.year)}년 · ${esc(g.category)}</span>
-            <span class="status ${statusClass(g.status)}">${esc(g.status)}</span>
-          </div>
-          <h4 style="margin:10px 0 6px;font-size:15px">${esc(g.title)}</h4>
-          <div class="small-note">${g.targetMetric ? '목표: ' + esc(g.targetMetric) + ' · ' : ''}세부과제 ${g.doneTasks}/${g.totalTasks}건 완료 · 투입 ${g.hours}h</div>
-          <div class="progress" style="margin-top:10px"><i style="width:${g.completionPct}%;background:${g.color}"></i></div>
-        </div>`).join('')}</div>`
+      ? `<div class="grid equal-col">${d.goalProgress.map(g => {
+          const effortRatio = g.estimatedHours > 0 ? Math.min(100, Math.round(g.hours / g.estimatedHours * 100)) : g.completionPct;
+          const isOver = g.estimatedHours > 0 && g.hours > g.estimatedHours;
+          return `<div class="card" style="cursor:pointer;border-top:4px solid ${g.color}" onclick="openGoalInRoadmap('${esc(g.id)}')">
+            <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+              <span class="pill">${esc(g.year)}년 · ${esc(g.category)}</span>
+              <span class="status ${statusClass(g.status)}">${esc(g.status)}</span>
+            </div>
+            <h4 style="margin:10px 0 6px;font-size:15px">${esc(g.title)}</h4>
+            <div class="small-note">${g.targetMetric ? '목표: ' + esc(g.targetMetric) + ' · ' : ''}완료 ${g.doneTasks}/${g.totalTasks}건</div>
+            <div class="small-note" style="margin-top:3px">공수(Dual-Layer): 실투입 <b>${g.actualMD} MD</b> (${g.hours}h) / 계획 <b>${g.estimatedMD} MD</b> (${g.estimatedHours}h)</div>
+            <div class="dual-effort-bar" title="과제 완료율 ${g.completionPct}% · 공수 소진율 ${g.effortPct}%"><div class="dual-effort-fill ${isOver ? 'over' : ''}" style="width:${effortRatio}%"></div></div>
+          </div>`;
+        }).join('')}</div>`
       : '<div class="empty">등록된 1년 메인 계획이 없습니다. 「연간계획 · 세부과제」에서 추가해 주세요.</div>';
 
     const todaySch = Array.isArray(d.todaySchedules) ? d.todaySchedules : [];
@@ -409,45 +516,61 @@
       const timeTxt = item.workType && item.workType !== '휴가' && item.startTime
         ? ` <small class="muted">${esc(item.startTime)}~${esc(item.endTime)} (${item.workHours}h)</small>`
         : (item.workType === '휴가' ? ' <small class="muted">0h</small>' : '');
-      return `<div class="today-sch-chip" title="${esc(item.note || '')}">
+      return `<div class="today-sch-chip" title="${esc(item.note || '')}" onclick="selectDashPerson('${esc(item.name)}')" style="cursor:pointer">
         <span class="dot-color" style="background:${item.color}"></span>
         <b>${esc(item.name)}</b>
         <span class="sch-badge ${badgeCls}">${esc(label)}</span>${timeTxt}
       </div>`;
     }).join('');
 
+    const sp = d.sparklines || {};
+    const peopleList = d.memberComparison || [];
+    const activeSelected = peopleList.some(m => m.name === dashSelectedPerson)
+      ? dashSelectedPerson
+      : (peopleList.some(m => m.name === myDisplayName()) ? myDisplayName() : (peopleList[0] ? peopleList[0].name : ''));
+
+    const drillPerson = peopleList.find(m => m.name === activeSelected);
     const visibleMembers = dashPersonFilter === 'all'
-      ? d.memberComparison
-      : d.memberComparison.filter(m => m.name === dashPersonFilter);
+      ? peopleList
+      : peopleList.filter(m => m.name === dashPersonFilter);
 
     const personFilterHtml = `<div class="person-filter-bar">
-      <span class="small-note" style="font-weight:700">개인별 층별화 보기:</span>
-      <button class="person-chip-btn ${dashPersonFilter === 'all' ? 'active' : ''}" onclick="setDashPersonFilter('all')">전체 (${d.memberComparison.length}명)</button>
-      ${d.memberComparison.map(m => `<button class="person-chip-btn ${dashPersonFilter === m.name ? 'active' : ''}" onclick="setDashPersonFilter('${esc(m.name)}')">
-        <span class="dot-color" style="background:${m.color}"></span>${esc(m.name)} <small class="muted">${m.periodWorkHours}h</small>
+      <span class="small-note" style="font-weight:700">구성원 선택:</span>
+      <button class="person-chip-btn ${dashPersonFilter === 'all' ? 'active' : ''}" onclick="setDashPersonFilter('all')">전체 (${peopleList.length}명)</button>
+      ${peopleList.map(m => `<button class="person-chip-btn ${dashPersonFilter === m.name ? 'active' : ''}" onclick="setDashPersonFilter('${esc(m.name)}')">
+        <span class="dot-color" style="background:${m.color}"></span>${esc(m.name)} <small class="muted">${m.utilizationPct}%</small>
       </button>`).join('')}
     </div>`;
 
+    const midMicroSection = dashViewMode === 'matrix'
+      ? `${renderWorkloadMatrix(d, activeSelected)}
+         <div class="person-layer-stack">
+           ${drillPerson ? renderPersonLayerCard(drillPerson, d) : '<div class="card"><div class="empty">표시할 구성원이 없습니다.</div></div>'}
+         </div>`
+      : `${personFilterHtml}
+         <div class="person-layer-stack">
+           ${visibleMembers.map(m => renderPersonLayerCard(m, d)).join('') || '<div class="card"><div class="empty">표시할 구성원이 없습니다.</div></div>'}
+         </div>`;
+
     return `
       <div class="grid kpis">
-        ${kpi('기간 평균 실근무', (s.avgWorkHours || 0) + 'h', `기준 <strong>${s.expectedWorkHours || 0}h</strong> · 파트 총 ${s.totalWorkHours || 0}h`)}
-        ${kpi('FT · 휴가 · 반차 누적', `${s.totalFtDays || 0} / ${s.totalVacDays || 0} / ${s.totalHalfDays || 0}일`, `${granLabel} 전체 합계`)}
-        ${kpi('세부 과제 완료', `${s.doneCount} / ${s.taskCount}건`, `<strong>${s.completionPct}%</strong> 완료 · 지연 ${s.delayedCount}건`)}
-        ${kpi('기간 업무일지', `${s.periodLogs}건 (${s.periodHours}h)`, `과제 연결고리 <strong>${s.totalLinks}개</strong>`)}
+        ${kpi('파트 평균 가동률', (s.avgUtilizationPct || 0) + '%', `과부하(100%+) <strong>${s.overloadCount || 0}명</strong> · 기준 70~100%`, renderSparklineSvg(sp.logHours, '#3867e8'), (s.overloadCount || 0) > 0 ? 'kpi-warn' : '')}
+        ${kpi('기간 실근무 · MD', `${s.totalWorkHours || 0}h`, `<strong>${s.totalWorkMD || 0} MD</strong> · 1인 평균 ${s.avgWorkHours || 0}h`, renderSparklineSvg(sp.workHours, '#169b72'))}
+        ${kpi('FT · 휴가 · 반차 누적', `${s.totalFtDays || 0} / ${s.totalVacDays || 0} / ${s.totalHalfDays || 0}일`, `${granLabel} 전체 합계`, renderSparklineSvg(sp.ftVacDays, '#d88a18'))}
+        ${kpi('세부 과제 · 지연', `${s.doneCount} / ${s.taskCount}건`, `<strong>${s.completionPct}%</strong> 완료 · 지연 <strong style="color:${s.delayedCount ? 'var(--red)' : 'inherit'}">${s.delayedCount}건</strong>`, renderSparklineSvg(sp.logCount, s.delayedCount ? '#d64d58' : '#169b72'), s.delayedCount > 0 ? 'kpi-warn' : '')}
       </div>
+
+      ${renderAlertStrip(d)}
 
       <div class="card" style="margin-bottom:16px">
         <div class="section-title">
-          <span>오늘 근무 현황 <span class="section-meta">${esc(d.today)} · ${esc(schSumText)}</span></span>
+          <span>오늘 근무 현황 <span class="section-meta">${esc(d.today)} · ${esc(schSumText)} (이름 클릭 시 아래 상세 포커스)</span></span>
           <button class="btn light small" onclick="setPage('schedule')">근무계획표 관리</button>
         </div>
         <div class="today-sch-bar">${todaySchHtml || '<span class="small-note">구성원 정보가 없습니다.</span>'}</div>
       </div>
 
-      ${personFilterHtml}
-      <div class="person-layer-stack">
-        ${visibleMembers.map(m => renderPersonLayerCard(m, d)).join('') || '<div class="card"><div class="empty">표시할 구성원이 없습니다.</div></div>'}
-      </div>
+      ${midMicroSection}
 
       <div class="card" style="margin-bottom:16px">
         <div class="section-title">
@@ -459,7 +582,7 @@
 
       <div class="card">
         <div class="section-title">
-          <span>${d.year}년 메인 계획별 진척 현황</span>
+          <span>${d.year}년 메인 계획별 진척 · 공수(MD) 현황</span>
           <button class="btn light small" onclick="setPage('roadmap')">세부 과제 관리로 이동</button>
         </div>
         ${goalCards}
@@ -493,9 +616,13 @@
          <button class="btn secondary small" onclick="shiftDashAnchor(7)">다음 주 →</button>
          <span class="pill">기준 ${esc(dashAnchor)}</span>`;
 
-    return pageHead('DASHBOARD', '파트 업무 대시보드', '개인별 일자 근무시간(출근 8h 기준)·FT/휴가 누적·과제 건수와 주간 업무일지를 한눈에 파악합니다.',
+    return pageHead('DASHBOARD', '파트 업무 대시보드', '5초 가동률 매트릭스·스파크라인 KPI·개인별 일자 근무시간과 주간 업무일지를 통합 관리합니다.',
       `<div class="row-actions"><button class="btn secondary" onclick="printCurrentPage()">인쇄 / PDF</button><button class="btn" onclick="setPage('roadmap')">＋ 세부 과제 등록</button></div>`) +
       `<div class="toolbar">
+        <div class="tabs">
+          <button class="tab ${dashViewMode === 'matrix' ? 'active' : ''}" onclick="setDashViewMode('matrix')">가동률 매트릭스 + 상세</button>
+          <button class="tab ${dashViewMode === 'cards' ? 'active' : ''}" onclick="setDashViewMode('cards')">6명 전체 카드</button>
+        </div>
         <div class="tabs">
           <button class="tab ${dashGranularity === 'day' ? 'active' : ''}" onclick="setDashGranularity('day')">일별 (1주일)</button>
           <button class="tab ${dashGranularity === 'week' ? 'active' : ''}" onclick="setDashGranularity('week')">주별 (6주)</button>
@@ -2166,6 +2293,8 @@
     printCurrentPage,
     setDashGranularity: g => { dashGranularity = g; dashCache = null; render(); },
     setDashMetric: m => { dashMetric = m; if (dashCache && $('dashBody')) $('dashBody').innerHTML = renderDashboardContent(dashCache); else render(); },
+    setDashViewMode: v => { dashViewMode = v === 'cards' ? 'cards' : 'matrix'; render(); },
+    selectDashPerson: name => { dashSelectedPerson = name; dashViewMode = 'matrix'; if (dashCache && $('dashBody')) $('dashBody').innerHTML = renderDashboardContent(dashCache); else render(); },
     setDashPersonFilter: p => { dashPersonFilter = p; if (dashCache && $('dashBody')) $('dashBody').innerHTML = renderDashboardContent(dashCache); },
     shiftDashAnchor: days => { dashAnchor = core.addDaysISO(dashAnchor, days); dashYear = Number(dashAnchor.slice(0, 4)); dashCache = null; render(); },
     shiftDashYear: diff => { dashYear += diff; dashCache = null; render(); },

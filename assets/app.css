@@ -215,6 +215,42 @@ textarea{min-height:72px;resize:vertical}
 .person-log-top{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px}
 .person-log-title{font-weight:700;color:var(--ink)}
 .person-log-note{color:#5a657d;font-size:11.5px;line-height:1.45}
+
+/* 벤치마킹 기반 KPI 스파크라인·예외 알림·가동률 매트릭스·이중 막대 */
+.kpi-card-row{display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
+.kpi-spark{width:78px;height:28px;flex-shrink:0;overflow:visible}
+.card.kpi-warn{border-color:#f3c2c7;background:linear-gradient(180deg,#fffafa 0%,#fff 100%)}
+.alert-strip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;border-radius:11px;background:#fff5f5;border:1px solid #f4c2c7;margin-bottom:14px;font-size:12px;color:#982430}
+.alert-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:14px;background:#fff;border:1px solid #f2b4ba;color:#a81f2d;font-size:11.5px;font-weight:700;cursor:pointer}
+.alert-chip:hover{background:#ffe8ea}
+.wl-matrix{width:100%;border-collapse:separate;border-spacing:0}
+.wl-row{cursor:pointer;transition:background .12s}
+.wl-row:hover td{background:#f7faff}
+.wl-row.selected td{background:#eef3ff}
+.wl-row.selected td:first-child{box-shadow:inset 4px 0 0 #3867e8}
+.wl-cap-wrap{min-width:142px}
+.wl-cap-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11.5px;margin-bottom:4px}
+.wl-cap-bar{position:relative;height:8px;background:#edf0f5;border-radius:8px;overflow:hidden}
+.wl-cap-fill{height:100%;border-radius:8px;transition:width .2s}
+.wl-cap-fill.under{background:#94a3b8}
+.wl-cap-fill.optimal{background:#169b72}
+.wl-cap-fill.over{background:#d64d58}
+.wl-cap-mark{position:absolute;top:0;bottom:0;left:90%;width:1.5px;background:#64748b;opacity:.45}
+.wl-day-cell{text-align:center;min-width:74px;padding:7px 5px;vertical-align:middle}
+.wl-day-cell.is-today{background:#eef4ff!important;border-left:1.5px solid #3867e8;border-right:1.5px solid #3867e8}
+.wl-matrix th.is-today{background:#e4edff;color:#1d4ed8;border-top:2.5px solid #2563eb;border-left:1.5px solid #3867e8;border-right:1.5px solid #3867e8}
+.wl-day-cell.is-weekend{background:#fafbfd}
+.wl-dual-bar{display:grid;gap:3px;padding:4px 5px;border-radius:7px;background:#f8fafd;border:1px solid #e9eef6}
+.wl-dual-bar.is-vac{background:#fff3f4;border-color:#f7ccd0}
+.wl-dual-bar.is-ft{background:#f0f5ff;border-color:#ccdcff}
+.wl-dual-ghost{height:5px;background:#dfe7f3;border-radius:4px;overflow:hidden}
+.wl-dual-ghost i{display:block;height:100%;background:#169b72;border-radius:4px}
+.wl-dual-solid{height:5px;background:#e6ebf5;border-radius:4px;overflow:hidden}
+.wl-dual-solid i{display:block;height:100%;background:#3867e8;border-radius:4px}
+.wl-cell-meta{display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:700;color:#475569;margin-top:2px}
+.dual-effort-bar{position:relative;height:8px;background:#edf0f5;border-radius:8px;overflow:hidden;margin-top:6px}
+.dual-effort-fill{height:100%;border-radius:8px;background:var(--blue)}
+.dual-effort-fill.over{background:var(--red)}
 .toast-wrap{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:80;max-width:min(360px,calc(100vw - 32px));pointer-events:none}
 .toast{background:#17233d;color:#fff;padding:11px 15px;border-radius:10px;font-size:12.5px;font-weight:600;box-shadow:0 12px 30px rgba(16,27,51,.25);border-left:4px solid #7ea1ff;pointer-events:auto}
 .toast.ok{border-left-color:var(--green)}

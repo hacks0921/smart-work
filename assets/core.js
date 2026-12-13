@@ -512,6 +512,17 @@
       });
       const periodWorkHours = roundHours(myPeriodSchedules.reduce((sum, s) => sum + s.workHours, 0));
       const workHoursDelta = roundHours(periodWorkHours - expectedWorkHours);
+      const periodWorkMD = roundHours(periodWorkHours / STANDARD_DAILY_HOURS);
+      const periodLogMD = roundHours(periodHours / STANDARD_DAILY_HOURS);
+      const utilizationPct = periodWorkHours > 0
+        ? Math.round(periodHours / periodWorkHours * 100)
+        : (periodHours > 0 ? 100 : 0);
+      const utilizationBand = utilizationPct > 100 ? 'over' : (utilizationPct >= 70 ? 'optimal' : 'under');
+      const estimatedHours = roundHours(myTasks.reduce((sum, t) => sum + (Number(t.estimatedHours) || 0), 0));
+      const estimatedMD = roundHours(estimatedHours / STANDARD_DAILY_HOURS);
+      const activeTasks = myTasks
+        .filter(t => t.status !== '완료')
+        .map(t => ({ id: t.id, title: t.title, status: t.status, dueDate: t.dueDate || '' }));
 
       const periodTaskSet = new Set();
       myPeriodLogs.forEach(l => { if (l.taskId) periodTaskSet.add(l.taskId); });
@@ -584,6 +595,13 @@
         periodHours,
         totalHours,
         periodWorkHours,
+        periodWorkMD,
+        periodLogMD,
+        utilizationPct,
+        utilizationBand,
+        estimatedHours,
+        estimatedMD,
+        activeTasks,
         expectedWorkHours,
         workHoursDelta,
         scheduleSummary,
@@ -600,6 +618,10 @@
       const delayed = gTasks.filter(t => t.status === '지연' || (t.status !== '완료' && t.dueDate && t.dueDate < today)).length;
       const gTaskIds = new Set(gTasks.map(t => t.id));
       const gHours = roundHours(logs.filter(l => gTaskIds.has(l.taskId)).reduce((s, l) => s + (Number(l.hours) || 0), 0));
+      const estimatedHours = roundHours(gTasks.reduce((s, t) => s + (Number(t.estimatedHours) || 0), 0));
+      const estimatedMD = roundHours(estimatedHours / STANDARD_DAILY_HOURS);
+      const actualMD = roundHours(gHours / STANDARD_DAILY_HOURS);
+      const effortPct = estimatedHours > 0 ? Math.round(gHours / estimatedHours * 100) : 0;
       return {
         id: g.id,
         year: g.year,
@@ -613,13 +635,41 @@
         delayedTasks: delayed,
         inProgressTasks: Math.max(0, gTasks.length - done - delayed),
         completionPct: gTasks.length ? Math.round(done / gTasks.length * 100) : 0,
-        hours: gHours
+        hours: gHours,
+        estimatedHours,
+        estimatedMD,
+        actualMD,
+        effortPct
       };
     });
+
+    const riskTasks = tasks
+      .filter(t => t.status === '지연' || (t.status !== '완료' && t.dueDate && t.dueDate < today))
+      .slice()
+      .sort((a, b) => String(a.dueDate || '9999-99-99').localeCompare(String(b.dueDate || '9999-99-99')))
+      .slice(0, 6)
+      .map(t => ({
+        id: t.id,
+        title: t.title,
+        owner: t.owner,
+        dueDate: t.dueDate || '',
+        status: t.status
+      }));
+
+    const sparklines = {
+      workHours: buckets.map((_, idx) => roundHours(memberComparison.reduce((sum, m) => sum + ((m.buckets[idx] && m.buckets[idx].workHours) || 0), 0))),
+      logHours: buckets.map((_, idx) => roundHours(memberComparison.reduce((sum, m) => sum + ((m.buckets[idx] && m.buckets[idx].hours) || 0), 0))),
+      logCount: buckets.map((_, idx) => memberComparison.reduce((sum, m) => sum + ((m.buckets[idx] && m.buckets[idx].logCount) || 0), 0)),
+      ftVacDays: buckets.map((_, idx) => memberComparison.reduce((sum, m) => {
+        const b = m.buckets[idx];
+        return sum + (b ? (b.ftDays + b.vacDays + b.halfDays) : 0);
+      }, 0))
+    };
 
     const allDone = tasks.filter(t => t.status === '완료').length;
     const allDelayed = tasks.filter(t => t.status === '지연' || (t.status !== '완료' && t.dueDate && t.dueDate < today)).length;
     const periodLogsAll = logs.filter(l => inRange(l.logDate, rangeStart, rangeEnd));
+    const periodHoursAll = roundHours(periodLogsAll.reduce((s, l) => s + (Number(l.hours) || 0), 0));
     const crossLinksAll = links.filter(l => {
       const s = taskById[l.sourceTaskId];
       const t = taskById[l.targetTaskId];
@@ -631,6 +681,10 @@
     const totalFtDays = memberComparison.reduce((s, m) => s + (m.scheduleSummary['FT'] || 0), 0);
     const totalVacDays = memberComparison.reduce((s, m) => s + (m.scheduleSummary['휴가'] || 0), 0);
     const totalHalfDays = memberComparison.reduce((s, m) => s + (m.scheduleSummary['반차'] || 0), 0);
+    const totalWorkMD = roundHours(totalWorkHours / STANDARD_DAILY_HOURS);
+    const periodLogMD = roundHours(periodHoursAll / STANDARD_DAILY_HOURS);
+    const avgUtilizationPct = totalWorkHours > 0 ? Math.round(periodHoursAll / totalWorkHours * 100) : 0;
+    const overloadCount = memberComparison.filter(m => m.utilizationBand === 'over').length;
 
     return {
       granularity,
@@ -643,6 +697,8 @@
       buckets,
       memberComparison,
       goalProgress,
+      riskTasks,
+      sparklines,
       todaySchedules: schState.todaySchedules,
       todayScheduleSummary: schState.todayScheduleSummary,
       summary: {
@@ -653,10 +709,14 @@
         inProgressCount: Math.max(0, tasks.length - allDone - allDelayed),
         completionPct: tasks.length ? Math.round(allDone / tasks.length * 100) : 0,
         periodLogs: periodLogsAll.length,
-        periodHours: roundHours(periodLogsAll.reduce((s, l) => s + (Number(l.hours) || 0), 0)),
+        periodHours: periodHoursAll,
+        periodLogMD,
         totalHours: roundHours(logs.reduce((s, l) => s + (Number(l.hours) || 0), 0)),
         totalWorkHours,
+        totalWorkMD,
         avgWorkHours,
+        avgUtilizationPct,
+        overloadCount,
         expectedWorkHours,
         totalFtDays,
         totalVacDays,
