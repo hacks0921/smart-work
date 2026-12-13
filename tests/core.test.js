@@ -35,12 +35,13 @@ test('test_대시보드집계_개인별업무량과시간건수비교_정확한�
   const res = core.computeDashboardAnalytics(snap, {
     granularity: 'day',
     anchorDate: '2026-12-13',
-    year: 2026,
+    year: 2027,
     now
   });
 
   assert.equal(res.summary.goalCount, 3);
   assert.equal(res.summary.taskCount, 12);
+  assert.equal(res.summary.totalHeadcountSaving, 140);
   assert.ok(res.summary.periodHours > 0);
   assert.ok(res.summary.totalWorkHours > 0);
   assert.equal(res.memberComparison.length, 6);

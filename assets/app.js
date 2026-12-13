@@ -17,13 +17,14 @@
   let authToken = sessionStorage.getItem(STORAGE_TOKEN_KEY) || '';
 
   // 대시보드 상태
+  const TARGET_GOAL_YEAR = 2027;
   const dashGranularity = 'day'; // 대시보드는 이번 주(월~일) 기준으로 고정
   let dashAnchor = core.todayISO();
-  let dashYear = Number(core.todayISO().slice(0, 4));
+  let dashYear = TARGET_GOAL_YEAR;
   let dashCache = null;
 
-  // 연간계획 · 세부과제 상태
-  let roadYear = Number(core.todayISO().slice(0, 4));
+  // 연간계획 · 세부과제 상태 (전체 연도를 기본으로 하여 27년 목표와 테스트 데이터 모두 즉시 표시)
+  let roadYear = '';
   let roadGoalFilter = '';
   let roadOwnerFilter = '';
   let roadStatusFilter = '';
@@ -370,11 +371,24 @@
   }
 
   // ===== 2. 연간계획 · 세부과제 (1년 메인 계획 -> 하부 세부 과제) =====
+  /**
+   * 현재 날짜 기준으로 목표 완료일이 지난 미완료 과제를 자동으로 '지연'으로 판정한다.
+   * @param {object} t
+   * @returns {string}
+   */
+  function effectiveTaskStatus(t) {
+    if (!t) return '진행';
+    if (t.status === '완료') return '완료';
+    const due = t.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(t.dueDate) ? t.dueDate : '';
+    if (due && due < core.todayISO()) return '지연';
+    return t.status || '진행';
+  }
+
   function filterRoadTasks(tasks) {
     const q = roadSearch.trim().toLowerCase();
     return (tasks || []).filter(t => {
       if (roadOwnerFilter && t.owner !== roadOwnerFilter) return false;
-      if (roadStatusFilter && t.status !== roadStatusFilter) return false;
+      if (roadStatusFilter && effectiveTaskStatus(t) !== roadStatusFilter) return false;
       if (q) {
         const hay = `${t.title || ''} ${t.memo || ''} ${t.owner || ''} ${t.category || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -419,12 +433,14 @@
     endM = Math.min(12, Math.max(startM, endM));
     const leftPct = ((startM - 1) / 12) * 100;
     const widthPct = ((endM - startM + 1) / 12) * 100;
-    const barCls = t.status === '완료' ? 'is-done' : t.status === '지연' ? 'is-delay' : t.status === '계획' ? 'is-plan' : 'is-prog';
+    const effStatus = effectiveTaskStatus(t);
+    const barCls = effStatus === '완료' ? 'is-done' : effStatus === '지연' ? 'is-delay' : effStatus === '계획' ? 'is-plan' : 'is-prog';
     const label = startM === endM ? `${startM}월` : `${startM}~${endM}월`;
     const todayIso = core.todayISO();
     const nowM = Number(todayIso.slice(5, 7));
     const nowLinePct = ((nowM - 0.5) / 12) * 100;
-    const tip = `${sDate} ~ ${eDate} (${label})`;
+    const overdueTip = effStatus === '지연' && t.status !== '지연' ? ' · 기한 초과(지연)' : '';
+    const tip = `${sDate} ~ ${eDate} (${label})${overdueTip}`;
     return `<div class="gantt-track" title="${esc(tip)}">
       <div class="gantt-grid-bg">${'<i></i>'.repeat(12)}</div>
       <div class="gantt-now-line" style="left:${nowLinePct.toFixed(2)}%"></div>
@@ -436,12 +452,14 @@
     const linkCnt = taskLinksCount(t.id, dataObj.links);
     const editable = canEditTask(t);
     const hc = Math.max(0, Math.round((Number(t.headcountSaving) || 0) * 10) / 10);
+    const effStatus = effectiveTaskStatus(t);
+    const isAutoOverdue = effStatus === '지연' && t.status !== '지연';
 
     const statusCell = editable
       ? `<select class="status-inline" onchange="quickChangeTaskStatus('${esc(t.id)}', this.value)" aria-label="과제 상태">
-          ${core.TASK_STATUSES.map(st => `<option value="${esc(st)}" ${t.status === st ? 'selected' : ''}>${esc(st)}</option>`).join('')}
-         </select>`
-      : `<span class="status ${statusClass(t.status)}">${esc(t.status)}</span>`;
+          ${core.TASK_STATUSES.map(st => `<option value="${esc(st)}" ${effStatus === st ? 'selected' : ''}>${esc(st)}</option>`).join('')}
+         </select>${isAutoOverdue ? `<span class="status s-red" style="margin-left:4px;font-size:10px;padding:1px 5px" title="목표 완료일(${esc(t.dueDate)}) 초과">기한초과</span>` : ''}`
+      : `<span class="status ${statusClass(effStatus)}">${esc(effStatus)}</span>`;
 
     const taskTip = [t.category, `중요도 ${t.priority}`, t.memo].filter(Boolean).join(' · ');
     return `<tr data-task-id="${esc(t.id)}"${lastCreatedTaskId === t.id ? ' class="row-flash"' : ''}>
@@ -2916,7 +2934,7 @@
     if (!isPL()) { showToast('27년 목표는 PL만 등록·수정할 수 있습니다.', 'warn'); return; }
     const existing = goalId && roadCache ? roadCache.goals.find(g => g.id === goalId) : null;
     openModal(existing ? '27년 목표 수정' : '27년 목표 등록', `<div class="form-grid">
-      <div class="form-item"><label>연도</label><input class="field" type="number" id="gYear" value="${existing ? existing.year : (roadYear || Number(core.todayISO().slice(0, 4)))}"></div>
+      <div class="form-item"><label>연도</label><input class="field" type="number" id="gYear" value="${existing ? existing.year : (roadYear || TARGET_GOAL_YEAR)}"></div>
       <div class="form-item"><label>업무 유형</label><select id="gCat">${core.CATEGORIES.map(c => `<option ${existing && existing.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
       <div class="form-item full"><label>목표명 *</label><input class="field" id="gTitle" value="${existing ? esc(existing.title) : ''}" placeholder="예: AI/DL 기반 검사 오검·미검 획기적 개선"></div>
       <div class="form-item"><label>달성 기준 / 목표 지표</label><input class="field" id="gMetric" value="${existing ? esc(existing.targetMetric || '') : ''}" placeholder="예: 재검률 30% 절감"></div>
@@ -3690,8 +3708,8 @@
     setPage,
     render,
     printCurrentPage,
-    shiftDashAnchor: days => { dashAnchor = core.addDaysISO(dashAnchor, days); dashYear = Number(dashAnchor.slice(0, 4)); dashCache = null; render(); },
-    resetDashToday: () => { dashAnchor = core.todayISO(); dashYear = Number(dashAnchor.slice(0, 4)); dashCache = null; render(); },
+    shiftDashAnchor: days => { dashAnchor = core.addDaysISO(dashAnchor, days); dashCache = null; render(); },
+    resetDashToday: () => { dashAnchor = core.todayISO(); dashCache = null; render(); },
     openGoalInRoadmap: goalId => { roadGoalFilter = goalId; setPage('roadmap'); },
 
     setSchMode: m => { schMode = m === 'month' ? 'month' : 'week'; schCache = null; render(); },
