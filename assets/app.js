@@ -1883,9 +1883,9 @@
     if (cd.items && cd.items.length) {
       for (let i = 0; i < cd.items.length; i++) {
         const item = cd.items[i];
-        if (item && item.kind === 'file' && String(item.type || '').startsWith('image/')) {
+        if (item && item.kind === 'file' && (!item.type || String(item.type).startsWith('image/'))) {
           const f = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
-          if (f) files.push(f);
+          if (f && isSupportedImageFile(f)) files.push(f);
         }
       }
     }
@@ -1965,10 +1965,11 @@
       });
     });
 
-    const modalBox = $('modalBox');
-    if (modalBox && !wpModalPasteBound && typeof modalBox.addEventListener === 'function') {
+    if (!wpModalPasteBound && typeof document.addEventListener === 'function') {
       wpModalPasteBound = true;
-      modalBox.addEventListener('paste', e => {
+      document.addEventListener('paste', e => {
+        const modalBack = $('modalBack');
+        if (!modalBack || !modalBack.classList || !modalBack.classList.contains('show')) return;
         const planEd = $('wpPlanEditor');
         const resEd = $('wpResultEditor');
         const editablePlan = planEd && planEd.getAttribute && planEd.getAttribute('contenteditable') === 'true';
@@ -1979,11 +1980,8 @@
           (resEd && typeof resEd.contains === 'function' && resEd.contains(tgt))) {
           return;
         }
-        const files = extractClipboardImageFiles(e.clipboardData);
-        if (!files.length) return;
-        e.preventDefault();
-        const fallbackId = $(wpActiveEditorId) ? wpActiveEditorId : (editablePlan ? 'wpPlanEditor' : 'wpResultEditor');
-        files.forEach(f => uploadWpImageFile(f, fallbackId));
+        const targetId = $(wpActiveEditorId) ? wpActiveEditorId : (editablePlan ? 'wpPlanEditor' : 'wpResultEditor');
+        handleWpClipboardPaste(e, targetId);
       });
     }
   }
@@ -2482,10 +2480,7 @@
         ? esc(selectedItem.resultNote)
         : (isOwner ? '' : '<span class="muted">작성된 결과 내용이 없습니다.</span>'));
 
-    const dtParts = String(targetDate).split('-').map(Number);
-    const isMonday = new Date(dtParts[0], (dtParts[1] || 1) - 1, dtParts[2] || 1).getDay() === 1;
-    const hasResultContent = Boolean(core.stripHtmlText(curResultHtml) || /<img\b/i.test(curResultHtml) || (selectedItem && selectedItem.resultNote));
-    wpViewMode = (isMonday || isDraftNew || !hasResultContent) ? 'plan' : 'split';
+    wpViewMode = 'split';
 
     const plReqBannerHtml = selectedItem && selectedItem.assignedBy
       ? `<div class="wp-pl-req-box">
@@ -2588,9 +2583,13 @@
     }
     if (isOwner) {
       bindWpPasteHandlers();
-      if (isDraftNew && $('wpEditTitle') && typeof $('wpEditTitle').focus === 'function') {
-        setTimeout(() => { if ($('wpEditTitle')) $('wpEditTitle').focus(); }, 0);
-      }
+      setTimeout(() => {
+        if (isDraftNew && $('wpEditTitle') && typeof $('wpEditTitle').focus === 'function') {
+          $('wpEditTitle').focus();
+        } else if ($('wpPlanEditor') && typeof $('wpPlanEditor').focus === 'function') {
+          $('wpPlanEditor').focus();
+        }
+      }, 0);
     }
   }
 
