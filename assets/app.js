@@ -1000,7 +1000,7 @@
     return v ? Number(v).toFixed(2) : '—';
   }
 
-  const COMPACT_SKILL_LABELS = ['도메인', '설비', '시스템', '데이터', '자동화', 'AI/AX'];
+  const COMPACT_SKILL_LABELS = ['공정', '설비', '알고리즘', '시스템', '데이터', '자동화'];
 
   /**
    * 6개 기술역량 점수를 육각 방사형(레이더) SVG로 렌더링한다.
