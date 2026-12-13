@@ -625,6 +625,28 @@ textarea{min-height:72px;resize:vertical}
 .toast.warn{border-left-color:var(--amber)}
 .toast.err{border-left-color:var(--red);background:#3a1920}
 
+/* 그래프 시인성 & 성과 비교 차트 */
+.chart-bar{transition:opacity .12s ease,filter .12s ease}
+.chart-bar:hover{filter:brightness(1.08);opacity:.92}
+.gh-cell{transition:stroke .12s ease,filter .12s ease}
+.gh-cell:hover{stroke:#1d4ed8!important;stroke-width:1.6!important;filter:brightness(.95)}
+.perf-chart-list{display:flex;flex-direction:column;gap:8px}
+.perf-chart-scale{display:grid;grid-template-columns:92px 1fr 122px;align-items:center;gap:12px;margin-bottom:2px}
+.perf-scale-track{position:relative;height:16px;font-size:10px;color:#64748b}
+.perf-scale-track span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.perf-scale-track span:first-child{transform:none}
+.perf-scale-track span:last-child{transform:translateX(-100%)}
+.perf-chart-row{display:grid;grid-template-columns:92px 1fr 122px;align-items:center;gap:12px}
+.perf-chart-name{display:flex;align-items:center;gap:7px;font-size:13px;white-space:nowrap}
+.perf-rank{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:#f1f5f9;color:#475569;font-size:11px;font-weight:800}
+.perf-bar-track{position:relative;height:24px;background:#f1f5f9;border-radius:7px;overflow:hidden;border:1px solid #e2e8f0}
+.perf-bar-stack{display:flex;height:100%;width:100%}
+.perf-bar-seg{height:100%;transition:width .25s ease,filter .12s ease}
+.perf-bar-seg:hover{filter:brightness(1.08)}
+.perf-ref-line{position:absolute;top:0;bottom:0;width:1px;border-left:1.5px dashed rgba(100,116,139,.45);z-index:2;pointer-events:none}
+.perf-ref-line.is-s{border-left-color:rgba(16,185,129,.65)}
+.perf-chart-val{display:flex;align-items:center;justify-content:flex-end;gap:6px;font-variant-numeric:tabular-nums}
+
 @media(max-width:1200px){
  .comp-workspace{grid-template-columns:1fr}
 }

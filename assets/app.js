@@ -327,24 +327,25 @@
     const days = (heatmap && Array.isArray(heatmap.days)) ? heatmap.days : [];
     if (!days.length) return '<div class="empty">잔디 데이터가 없습니다.</div>';
 
-    const colors = ['#ebedf0', '#9be9a8', '#40c463', '#30a14e', '#216e39'];
-    const cell = compact ? 10 : 12;
+    const colors = ['#ebedf0', '#9be9a8', '#40c463', '#2ea043', '#196c2e'];
+    const cell = compact ? 10.5 : 12.5;
     const gap = compact ? 2.5 : 3;
     const step = cell + gap;
-    const padL = compact ? 22 : 28;
-    const padT = compact ? 15 : 18;
-    const padR = 6;
-    const padB = 4;
+    const padL = compact ? 24 : 30;
+    const padT = compact ? 17 : 20;
+    const padR = 8;
+    const padB = 5;
     const weeksCount = Math.ceil(days.length / 7);
     const W = padL + weeksCount * step + padR;
     const H = padT + 7 * step + padB;
     const dowKo = ['일', '월', '화', '수', '목', '금', '토'];
     const prefix = o.labelPrefix ? `${o.labelPrefix} · ` : '';
+    const todayIso = core.todayISO();
 
     let svg = '';
     [1, 3, 5].forEach(r => {
       const y = padT + r * step + cell - 2;
-      svg += `<text x="${padL - 5}" y="${y}" text-anchor="end" font-size="${compact ? '8.5' : '9.5'}" fill="#748096">${dowKo[r]}</text>`;
+      svg += `<text x="${padL - 6}" y="${y}" text-anchor="end" font-size="${compact ? '9.5' : '10.5'}" font-weight="600" fill="#475569">${dowKo[r]}</text>`;
     });
 
     let lastMonth = '';
@@ -356,7 +357,7 @@
       if (ym !== lastMonth && (w === 0 || Number(firstDay.date.slice(8, 10)) <= 7)) {
         lastMonth = ym;
         const x = padL + w * step;
-        svg += `<text x="${x}" y="${compact ? '10' : '11'}" font-size="${compact ? '8.5' : '9.5'}" font-weight="600" fill="#64748b">${mNum}월</text>`;
+        svg += `<text x="${x}" y="${compact ? '11.5' : '13'}" font-size="${compact ? '9.5' : '10.5'}" font-weight="700" fill="#334155">${mNum}월</text>`;
       }
     }
 
@@ -366,8 +367,12 @@
       const x = padL + w * step;
       const y = padT + r * step;
       const fill = colors[Math.min(4, Math.max(0, Number(item.level) || 0))];
-      const tip = `${prefix}${item.date} (${dowKo[r]}) · 완료 ${item.done}건 / 계획 ${item.total}건`;
-      svg += `<rect class="gh-cell" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${cell}" height="${cell}" rx="2" fill="${fill}" onclick="jumpToWeeklyDate('${esc(item.date)}')"><title>${esc(tip)}</title></rect>`;
+      const isToday = item.date === todayIso;
+      const strokeAttr = isToday
+        ? ' stroke="#2563eb" stroke-width="1.6"'
+        : ' stroke="rgba(15,23,42,0.07)" stroke-width="0.6"';
+      const tip = `${prefix}${item.date} (${dowKo[r]})${isToday ? ' [오늘]' : ''} · 완료 ${item.done}건 / 계획 ${item.total}건`;
+      svg += `<rect class="gh-cell" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${cell}" height="${cell}" rx="2.5" fill="${fill}"${strokeAttr} onclick="jumpToWeeklyDate('${esc(item.date)}')"><title>${esc(tip)}</title></rect>`;
     });
 
     if (compact) {
@@ -1058,27 +1063,35 @@
     const ang = i => -Math.PI / 2 + i * 2 * Math.PI / n;
     const pt = (i, v) => [cx + Math.cos(ang(i)) * R * (v / 5), cy + Math.sin(ang(i)) * R * (v / 5)];
     let grid = '';
-    for (let level = 1; level <= 5; level++) {
-      grid += `<polygon points="${core.SKILL_NAMES.map((_, i) => pt(i, level).join(',')).join(' ')}" fill="none" stroke="#e5eaf2" stroke-width="1"/>`;
+    for (let level = 5; level >= 1; level--) {
+      const bgFill = level === 5 ? '#f8fafc' : (level === 3 ? '#ffffff' : 'none');
+      const strokeCol = level === 5 ? '#cbd5e1' : (level === 3 ? '#cbd5e1' : '#e2e8f0');
+      const strokeW = level === 5 ? '1.2' : '1';
+      grid += `<polygon points="${core.SKILL_NAMES.map((_, i) => pt(i, level).join(',')).join(' ')}" fill="${bgFill}" stroke="${strokeCol}" stroke-width="${strokeW}"/>`;
     }
+    // 중앙 3점·외곽 5점 눈금 표기
+    [3, 5].forEach(lv => {
+      const p = pt(0, lv);
+      grid += `<text x="${(p[0] + 4).toFixed(1)}" y="${(p[1] + 3).toFixed(1)}" font-size="${compact ? '8' : '10'}" font-weight="700" fill="#94a3b8">${lv}</text>`;
+    });
     const axes = core.SKILL_NAMES.map((fullName, i) => {
       const q = pt(i, 5);
       const l = pt(i, labelFactor);
       const text = compact ? (COMPACT_SKILL_LABELS[i] || fullName) : fullName;
-      return `<line x1="${cx}" y1="${cy}" x2="${q[0]}" y2="${q[1]}" stroke="#e5eaf2"/><text class="radar-label" x="${l[0]}" y="${l[1]}" text-anchor="middle" dominant-baseline="middle"><title>${esc(fullName)}</title>${esc(text)}</text>`;
+      return `<line x1="${cx}" y1="${cy}" x2="${q[0]}" y2="${q[1]}" stroke="#dfe6f0" stroke-width="1"/><text class="radar-label" x="${l[0]}" y="${l[1]}" text-anchor="middle" dominant-baseline="middle" font-weight="700" fill="#334155"><title>${esc(fullName)}</title>${esc(text)}</text>`;
     }).join('');
-    const colors = ['#3867e8', '#e28a25', '#94a3b8'];
-    const strokeW = compact ? '2' : '2.5';
-    const dotR = compact ? 2.4 : 3;
+    const colors = ['#2563eb', '#ea580c', '#94a3b8'];
+    const strokeW = compact ? '2.2' : '2.8';
+    const dotR = compact ? 3.0 : 3.8;
     const shapes = series.map((s, k) => {
       const vals = s.values.map(v => Math.max(0, Math.min(5, v || 0)));
       if (!vals.some(v => v > 0)) return '';
       const pts = vals.map((v, i) => pt(i, v));
       const strokeColor = s.color || colors[k] || '#94a3b8';
       const dashAttr = s.dashed ? ' stroke-dasharray="4 3"' : '';
-      const fillOp = s.fillOp != null ? String(s.fillOp) : (s.dashed ? '.08' : '.14');
+      const fillOp = s.fillOp != null ? String(s.fillOp) : (s.dashed ? '.10' : '.18');
       const poly = `<polygon points="${pts.map(p => p.join(',')).join(' ')}" fill="${strokeColor}" fill-opacity="${fillOp}" stroke="${strokeColor}" stroke-width="${s.strokeW || strokeW}"${dashAttr} stroke-linejoin="round"/>`;
-      const dots = s.noDots ? '' : pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="${dotR}" fill="${strokeColor}"/>`).join('');
+      const dots = s.noDots ? '' : pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="${dotR}" fill="${strokeColor}" stroke="#ffffff" stroke-width="1.2"/>`).join('');
       return poly + dots;
     }).join('');
     return `<svg class="radar-svg${compact ? ' compact' : ''}" viewBox="0 0 ${vw} ${vh}" role="img" aria-label="기술역량 레이더 차트"><g>${grid}${axes}${shapes}</g></svg>`;
@@ -1624,28 +1637,37 @@
       const { r, cells, totalH, workedDays, avgDailyH, overtimeDays, overtimeHours } = item;
       const isTop = maxTotalH > 0 && totalH === maxTotalH;
       const W = 380;
-      const H = 118;
-      const padL = 28;
+      const H = 136;
+      const padL = 32;
       const padR = 10;
-      const padT = 14;
-      const padB = 20;
+      const padT = 18;
+      const padB = 22;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
       const yMax = sharedYMax;
       const n = Math.max(1, cells.length);
       const stepW = plotW / n;
-      const barW = Math.max(4, stepW - 2);
+      const barW = Math.max(4.5, stepW - 2);
 
       let svg = '';
+      // 주말 배경 음영 (평일 근무 패턴이 즉시 구분되도록)
+      cells.forEach((c, idx) => {
+        const day = mDays[idx];
+        if (day && (day.isWeekend || day.isHoliday)) {
+          const sx = padL + idx * stepW;
+          svg += `<rect x="${sx.toFixed(1)}" y="${padT}" width="${stepW.toFixed(1)}" height="${plotH}" fill="#f1f5f9" opacity="0.65"/>`;
+        }
+      });
+
       // 수평 기준선 (0h, 4h, 8h, yMax — 6명 모두 동일 스케일로 비교)
       [0, 4, 8, yMax].filter((v, i, arr) => v <= yMax && arr.indexOf(v) === i).forEach(v => {
         const y = padT + plotH - (v / yMax) * plotH;
-        const dash = v === 8 ? ' stroke-dasharray="3 2" stroke="#cbd5e1"' : ' stroke="#f1f5f9"';
-        svg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke-width="1"${dash}/>`;
-        svg += `<text x="${padL - 4}" y="${y + 3}" text-anchor="end" font-size="8.5" fill="${v === 8 ? '#64748b' : '#94a3b8'}" font-weight="${v === 8 ? '700' : '400'}">${v}h</text>`;
+        const dash = v === 8 ? ' stroke-dasharray="4 2.5" stroke="#94a3b8" stroke-width="1.2"' : ' stroke="#e2e8f0" stroke-width="1"';
+        svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}"${dash}/>`;
+        svg += `<text x="${padL - 5}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="${v === 8 ? '#334155' : '#64748b'}" font-weight="${v === 8 ? '800' : '600'}">${v}h</text>`;
       });
 
-      // 일별 막대: 기본 근무시간(0~8h)은 차분한 회색, 8h 초과근무 구간만 파랑으로 강조
+      // 일별 막대: 기본 근무시간(0~8h) 에메랄드 초록, 8h 초과근무 구간 로열 블루
       cells.forEach((c, idx) => {
         const day = mDays[idx];
         const hVal = Number(c.workHours) || 0;
@@ -1653,27 +1675,33 @@
         const tip = `${c.date}${day ? '(' + day.weekday + ')' : ''} · ${hVal ? hVal + 'h' : '미근무'}${c.startTime && c.endTime ? ' (' + c.startTime + '~' + c.endTime + ')' : ''}`;
         if (hVal > 0) {
           const baseH = Math.min(hVal, core.STANDARD_DAILY_HOURS);
-          const bh = Math.max(2, (baseH / yMax) * plotH);
+          const bh = Math.max(2.5, (baseH / yMax) * plotH);
           const y = padT + plotH - bh;
-          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="#34d399"><title>${esc(tip)}</title></rect>`;
+          svg += `<rect class="chart-bar" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="#10b981"><title>${esc(tip)}</title></rect>`;
           if (hVal > core.STANDARD_DAILY_HOURS) {
             const totalBh = (hVal / yMax) * plotH;
-            const overBh = Math.max(2.5, totalBh - bh);
+            const overBh = Math.max(3, totalBh - bh);
             const overY = padT + plotH - totalBh;
-            svg += `<rect x="${x.toFixed(1)}" y="${overY.toFixed(1)}" width="${barW.toFixed(1)}" height="${overBh.toFixed(1)}" rx="1.5" fill="#2563eb"><title>${esc(tip)} (초과 +${core.roundHours(hVal - core.STANDARD_DAILY_HOURS)}h)</title></rect>`;
+            svg += `<rect class="chart-bar" x="${x.toFixed(1)}" y="${overY.toFixed(1)}" width="${barW.toFixed(1)}" height="${overBh.toFixed(1)}" rx="2" fill="#2563eb"><title>${esc(tip)} (초과 +${core.roundHours(hVal - core.STANDARD_DAILY_HOURS)}h)</title></rect>`;
           }
         }
         const dayNum = day ? day.dayNum : (idx + 1);
         if (dayNum === 1 || dayNum % 5 === 0 || idx === n - 1) {
-          svg += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="8.5" fill="#94a3b8">${dayNum}</text>`;
+          svg += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="10" font-weight="600" fill="#64748b">${dayNum}</text>`;
         }
       });
 
-      // 개인 일 평균 근무시간 점선
+      // 개인 일 평균 근무시간 점선 + 배경 필 배지 (막대와 겹치지 않도록 가독성 확보)
       if (avgDailyH > 0) {
         const avgY = padT + plotH - (Math.min(yMax, avgDailyH) / yMax) * plotH;
-        svg += `<line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" stroke="#d97706" stroke-width="1.5" stroke-dasharray="4 2"/>`;
-        svg += `<text x="${W - padR - 2}" y="${Math.max(10, avgY - 3).toFixed(1)}" text-anchor="end" font-size="8.5" font-weight="800" fill="#b45309">평균 ${avgDailyH}h</text>`;
+        const lbl = `평균 ${avgDailyH}h`;
+        const pillW = 54;
+        const pillH = 15;
+        const pillX = W - padR - pillW;
+        const pillY = Math.max(2, avgY - pillH - 2);
+        svg += `<line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" stroke="#d97706" stroke-width="1.8" stroke-dasharray="4 2.5"/>`;
+        svg += `<rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${pillW}" height="${pillH}" rx="4" fill="#fffbeb" stroke="#f59e0b" stroke-width="1"/>`;
+        svg += `<text x="${(pillX + pillW / 2).toFixed(1)}" y="${(pillY + 10.8).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#b45309">${lbl}</text>`;
       }
 
       const overtimeSummary = overtimeDays > 0
@@ -2145,27 +2173,36 @@
       const { r, cells, activeDays, totalCnt, doneCnt, pct, avgDailyDone } = item;
       const isTop = maxDoneCnt > 0 && doneCnt === maxDoneCnt;
       const W = 380;
-      const H = 118;
-      const padL = 28;
+      const H = 136;
+      const padL = 32;
       const padR = 10;
-      const padT = 14;
-      const padB = 20;
+      const padT = 18;
+      const padB = 22;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
       const yMax = sharedWpYMax;
       const n = Math.max(1, cells.length);
       const stepW = plotW / n;
-      const barW = Math.max(4, stepW - 2);
+      const barW = Math.max(4.5, stepW - 2);
 
       let svg = '';
+      // 주말 배경 음영
+      cells.forEach((c, idx) => {
+        const day = mWpDays[idx];
+        if (day && (day.isWeekend || day.isHoliday)) {
+          const sx = padL + idx * stepW;
+          svg += `<rect x="${sx.toFixed(1)}" y="${padT}" width="${stepW.toFixed(1)}" height="${plotH}" fill="#f1f5f9" opacity="0.65"/>`;
+        }
+      });
+
       const midTick = Math.round(yMax / 2);
       [0, midTick, yMax].filter((v, i, arr) => arr.indexOf(v) === i).forEach(v => {
         const y = padT + plotH - (v / yMax) * plotH;
-        svg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#f1f5f9" stroke-width="1"/>`;
-        svg += `<text x="${padL - 4}" y="${y + 3}" text-anchor="end" font-size="8.5" fill="#94a3b8">${v}건</text>`;
+        svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-width="1"/>`;
+        svg += `<text x="${padL - 5}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" font-weight="600" fill="#64748b">${v}건</text>`;
       });
 
-      // 일별 막대: 전체 계획은 차분한 회색, 완료 건수는 초록색으로 채움
+      // 일별 막대: 전체 계획은 차분한 슬레이트, 완료 건수는 선명한 에메랄드 초록
       cells.forEach((c, idx) => {
         const day = mWpDays[idx];
         const tot = Number(c.total) || 0;
@@ -2173,26 +2210,32 @@
         const x = padL + idx * stepW + (stepW - barW) / 2;
         const tip = `${c.date}${day ? '(' + day.weekday + ')' : ''} · 완료 ${dn}건 / 계획 ${tot}건`;
         if (tot > 0) {
-          const bh = Math.max(2.5, (tot / yMax) * plotH);
+          const bh = Math.max(3, (tot / yMax) * plotH);
           const y = padT + plotH - bh;
-          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="#cbd5e1"><title>${esc(tip)}</title></rect>`;
+          svg += `<rect class="chart-bar" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="#cbd5e1"><title>${esc(tip)}</title></rect>`;
           if (dn > 0) {
-            const dh = Math.max(2.5, (dn / yMax) * plotH);
+            const dh = Math.max(3, (dn / yMax) * plotH);
             const dy = padT + plotH - dh;
-            svg += `<rect x="${x.toFixed(1)}" y="${dy.toFixed(1)}" width="${barW.toFixed(1)}" height="${dh.toFixed(1)}" rx="1.5" fill="#169b72"><title>${esc(tip)}</title></rect>`;
+            svg += `<rect class="chart-bar" x="${x.toFixed(1)}" y="${dy.toFixed(1)}" width="${barW.toFixed(1)}" height="${dh.toFixed(1)}" rx="2" fill="#10b981"><title>${esc(tip)}</title></rect>`;
           }
         }
         const dayNum = day ? day.dayNum : (idx + 1);
         if (dayNum === 1 || dayNum % 5 === 0 || idx === n - 1) {
-          svg += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="8.5" fill="#94a3b8">${dayNum}</text>`;
+          svg += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="10" font-weight="600" fill="#64748b">${dayNum}</text>`;
         }
       });
 
-      // 개인 일 평균 완료 건수 점선
+      // 개인 일 평균 완료 건수 점선 + 필 배지
       if (avgDailyDone > 0) {
         const avgY = padT + plotH - (Math.min(yMax, avgDailyDone) / yMax) * plotH;
-        svg += `<line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" stroke="#d97706" stroke-width="1.5" stroke-dasharray="4 2"/>`;
-        svg += `<text x="${W - padR - 2}" y="${Math.max(10, avgY - 3).toFixed(1)}" text-anchor="end" font-size="8.5" font-weight="800" fill="#b45309">평균 ${avgDailyDone}건</text>`;
+        const lbl = `평균 ${avgDailyDone}건`;
+        const pillW = 58;
+        const pillH = 15;
+        const pillX = W - padR - pillW;
+        const pillY = Math.max(2, avgY - pillH - 2);
+        svg += `<line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" stroke="#d97706" stroke-width="1.8" stroke-dasharray="4 2.5"/>`;
+        svg += `<rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${pillW}" height="${pillH}" rx="4" fill="#fffbeb" stroke="#f59e0b" stroke-width="1"/>`;
+        svg += `<text x="${(pillX + pillW / 2).toFixed(1)}" y="${(pillY + 10.8).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#b45309">${lbl}</text>`;
       }
 
       const doneSummary = totalCnt > 0
@@ -4472,6 +4515,89 @@
   }
 
   // ===== PL 전용: 성과 평가 (분기 · 연말 종합) =====
+  function renderPerformanceChart(d) {
+    const rows = (d && d.rows) || [];
+    if (!rows.length) return '';
+    const w = d.weights || { goal: 40, exec: 25, comp: 25, work: 10 };
+    const wSum = Math.max(1, w.goal + w.exec + w.comp + w.work);
+    const isAnnual = !!d.isAnnual;
+    const sorted = rows.slice().sort((a, b) => (Number(b.finalScore) || 0) - (Number(a.finalScore) || 0));
+    const gradeColor = g => (g === 'S' ? '#10b981' : (g === 'A' ? '#2563eb' : (g === 'B' ? '#f59e0b' : '#ef4444')));
+
+    const legendHtml = isAnnual
+      ? `<div class="legend" style="margin:0;font-size:11.5px">
+          <span><i style="background:#10b981"></i>S (90↑)</span>
+          <span><i style="background:#2563eb"></i>A (80↑)</span>
+          <span><i style="background:#f59e0b"></i>B (70↑)</span>
+          <span><i style="background:#ef4444"></i>C (70 미만)</span>
+        </div>`
+      : `<div class="legend" style="margin:0;font-size:11.5px">
+          <span><i style="background:#3b82f6"></i>목표·A-Cost (${w.goal}%)</span>
+          <span><i style="background:#10b981"></i>주간 실행 (${w.exec}%)</span>
+          <span><i style="background:#8b5cf6"></i>역량·자격 (${w.comp}%)</span>
+          <span><i style="background:#f59e0b"></i>근무 성실 (${w.work}%)</span>
+        </div>`;
+
+    const barsHtml = sorted.map((r, idx) => {
+      const score = Math.max(0, Math.min(100, Number(r.finalScore) || 0));
+      let segsHtml = '';
+      if (isAnnual) {
+        segsHtml = `<div class="perf-bar-seg" style="width:${score}%;background:${gradeColor(r.grade)}" title="${esc(r.memberName)} 연간 종합 ${score.toFixed(1)}점"></div>`;
+      } else {
+        const pGoal = Math.max(0, (Number(r.goalScore) || 0) * w.goal / wSum);
+        const pExec = Math.max(0, (Number(r.execScore) || 0) * w.exec / wSum);
+        const pComp = Math.max(0, (Number(r.compScore) || 0) * w.comp / wSum);
+        const pWork = Math.max(0, (Number(r.workScore) || 0) * w.work / wSum);
+        const adj = Number(r.plAdjust) || 0;
+        segsHtml = `
+          ${pGoal > 0 ? `<div class="perf-bar-seg" style="width:${pGoal.toFixed(2)}%;background:#3b82f6" title="목표·A-Cost 기여: ${pGoal.toFixed(1)}점"></div>` : ''}
+          ${pExec > 0 ? `<div class="perf-bar-seg" style="width:${pExec.toFixed(2)}%;background:#10b981" title="주간 실행 기여: ${pExec.toFixed(1)}점"></div>` : ''}
+          ${pComp > 0 ? `<div class="perf-bar-seg" style="width:${pComp.toFixed(2)}%;background:#8b5cf6" title="역량·자격 기여: ${pComp.toFixed(1)}점"></div>` : ''}
+          ${pWork > 0 ? `<div class="perf-bar-seg" style="width:${pWork.toFixed(2)}%;background:#f59e0b" title="근무 성실 기여: ${pWork.toFixed(1)}점"></div>` : ''}
+          ${adj > 0 ? `<div class="perf-bar-seg" style="width:${Math.min(10, adj).toFixed(2)}%;background:#0f172a" title="PL 정성 가점: +${adj.toFixed(1)}점"></div>` : ''}`;
+      }
+      const adjBadge = (!isAnnual && Number(r.plAdjust))
+        ? `<span class="pill" style="font-size:10px;padding:1px 5px;background:${r.plAdjust > 0 ? '#e8f7f1' : '#ffebed'};color:${r.plAdjust > 0 ? '#117a59' : '#b8323e'}">${r.plAdjust > 0 ? '+' : ''}${r.plAdjust}</span>`
+        : '';
+      return `<div class="perf-chart-row">
+        <div class="perf-chart-name"><span class="perf-rank">${idx + 1}</span><b>${esc(r.memberName)}</b></div>
+        <div class="perf-bar-track">
+          <div class="perf-ref-line" style="left:70%" title="B 등급 기준 (70점)"></div>
+          <div class="perf-ref-line" style="left:80%" title="A 등급 기준 (80점)"></div>
+          <div class="perf-ref-line is-s" style="left:90%" title="S 등급 기준 (90점)"></div>
+          <div class="perf-bar-stack">${segsHtml}</div>
+        </div>
+        <div class="perf-chart-val">
+          <b style="color:${gradeColor(r.grade)};font-size:14px">${score.toFixed(1)}</b>
+          ${adjBadge}
+          <span class="status ${r.grade === 'S' ? 's-good' : (r.grade === 'A' ? 's-blue' : (r.grade === 'B' ? 's-warn' : 's-bad'))}" style="font-weight:800;min-width:24px;text-align:center;padding:1px 6px">${esc(r.grade || '-')}</span>
+        </div>
+      </div>`;
+    }).join('');
+
+    return `<div class="card" style="margin-bottom:10px;padding:14px 16px">
+      <div class="section-title" style="margin-bottom:12px">
+        <span>구성원별 성과 비교 <span class="section-meta">${esc(d.quarter)} · 높은 점수순 정렬 · 기준선 70(B) / 80(A) / 90(S)</span></span>
+        ${legendHtml}
+      </div>
+      <div class="perf-chart-list">
+        <div class="perf-chart-scale">
+          <div></div>
+          <div class="perf-scale-track">
+            <span style="left:0%">0</span>
+            <span style="left:50%">50</span>
+            <span style="left:70%;color:#b45309;font-weight:700">70 (B)</span>
+            <span style="left:80%;color:#1d4ed8;font-weight:700">80 (A)</span>
+            <span style="left:90%;color:#047857;font-weight:800">90 (S)</span>
+            <span style="left:100%">100</span>
+          </div>
+          <div></div>
+        </div>
+        ${barsHtml}
+      </div>
+    </div>`;
+  }
+
   function renderPerformanceContent(d) {
     if (!d) return '<div class="card"><div class="empty">성과 평가 데이터를 불러오는 중...</div></div>';
     const w = d.weights || { goal: 40, exec: 25, comp: 25, work: 10 };
@@ -4539,7 +4665,7 @@
           <td style="text-align:center">${gradeBadge(r.grade)}</td>
         </tr>`;
       }).join('');
-      return `${toolbarHtml}${weightsHtml}
+      return `${toolbarHtml}${weightsHtml}${renderPerformanceChart(d)}
         <div class="card">
           <div class="section-title">
             <span>${esc(d.year)}년 연말 종합 평가표 <span class="section-meta">등급 기준: S(90↑) · A(80↑) · B(70↑) · C(70 미만)</span></span>
@@ -4573,7 +4699,7 @@
       </td>
     </tr>`).join('');
 
-    return `${toolbarHtml}${weightsHtml}
+    return `${toolbarHtml}${weightsHtml}${renderPerformanceChart(d)}
       <div class="card">
         <div class="section-title">
           <span>${esc(d.quarter)} 분기 성과 평가표 <span class="section-meta">4개 지표 자동 산출 + PL 정성 조정(±10점) · S(90↑)/A(80↑)/B(70↑)/C</span></span>
