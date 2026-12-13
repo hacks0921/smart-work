@@ -307,20 +307,10 @@
       <div class="dash-main">
         <div class="card">
           <div class="section-title">
-            <span>근무실적 <span class="section-meta">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)} · 개인별 실근무(h)</span></span>
-            <button class="btn light xs" onclick="setPage('schedule')">근무계획 ›</button>
-          </div>
-          ${renderVerticalGroupedBarChart(members, 'work', { height: 165 })}
-        </div>
-      </div>
-
-      <div class="dash-bottom">
-        <div class="card">
-          <div class="section-title">
             <span>주간 업무계획 현황 <span class="section-meta">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)} · 계획 vs 완료(건)</span></span>
             <button class="btn light xs" onclick="setPage('weekly')">주간업무 입력 ›</button>
           </div>
-          ${renderVerticalGroupedBarChart(members, 'plans', { height: 165 })}
+          ${renderVerticalGroupedBarChart(members, 'plans', { height: 225 })}
         </div>
       </div>`;
   }
@@ -355,7 +345,7 @@
 
   function dashboard() {
     setTimeout(loadDashboard, 0);
-    return pageHead('DASHBOARD', '대시보드', '27년 목표 요약 · 근무실적 · 주간업무계획 현황을 한눈에 확인합니다.',
+    return pageHead('DASHBOARD', '대시보드', '27년 목표 요약과 이번 주 업무계획 현황을 한눈에 확인합니다.',
       `<div class="dash-head-right">
         ${formatTodayBadgeHtml()}
         <div class="row-actions">
@@ -1215,6 +1205,12 @@
       <td colspan="5" class="small-note right">기본 출근 08:30~17:30 (점심 12:00~13:00 제외 8h)</td>
     </tr>`;
 
+    const schChartMembers = rows.map(r => ({
+      name: r.name,
+      periodWorkHours: Number(r.totalWorkHours) || 0,
+      scheduleSummary: r.summary || {}
+    }));
+
     return `
       <div class="card" style="margin-bottom:10px;padding:9px 14px">
         <div class="toolbar">
@@ -1237,7 +1233,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="card" style="margin-bottom:12px">
         ${legendHtml}
         <div class="table-wrap">
           <table class="sch-table ${isMonth ? 'is-month' : ''}">
@@ -1246,6 +1242,13 @@
             <tfoot>${tfoot}</tfoot>
           </table>
         </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">
+          <span>근무실적 <span class="section-meta">${esc(rangeLabel)} · 개인별 실근무(h)</span></span>
+        </div>
+        ${renderVerticalGroupedBarChart(schChartMembers, 'work', { height: 170 })}
       </div>`;
   }
 
