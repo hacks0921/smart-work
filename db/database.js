@@ -106,6 +106,15 @@ function openDatabase(options) {
     }
   }());
 
+  // 실제 동료평가(is_seed = 0)가 등록된 대상에 잔존하는 초기 시드(is_seed = 1)를 정리한다.
+  (function cleanupStalePeerSeeds() {
+    try {
+      db.exec('DELETE FROM competency_peer WHERE is_seed = 1 AND target IN (SELECT DISTINCT target FROM competency_peer WHERE is_seed = 0);');
+    } catch (e) {
+      logger.warning('competency_peer 시드 정리 실패', e);
+    }
+  }());
+
   let inTxDepth = 0;
   function runInTransaction(fn) {
     if (inTxDepth > 0) return fn();
@@ -1093,7 +1102,8 @@ function openDatabase(options) {
     const nowIso = new Date().toISOString();
     const today = core.todayISO();
     runInTransaction(() => {
-      db.prepare('DELETE FROM competency_peer WHERE evaluator = ? AND target = ? AND is_seed = 0').run(evaluator, target);
+      db.prepare('DELETE FROM competency_peer WHERE target = ? AND is_seed = 1').run(target);
+      db.prepare('DELETE FROM competency_peer WHERE evaluator = ? AND target = ?').run(evaluator, target);
       db.prepare('INSERT INTO competency_peer (evaluator, target, scores_json, eval_date, is_seed, updated_at) VALUES (?, ?, ?, ?, 0, ?)')
         .run(evaluator, target, JSON.stringify(scores), today, nowIso);
     });

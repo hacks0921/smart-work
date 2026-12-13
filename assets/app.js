@@ -52,6 +52,8 @@
 
   // 기술역량 상태
   let compTarget = '';
+  let compEvalType = 'self';
+  let compEvalTarget = '';
   let compCache = null;
 
   const $ = id => document.getElementById(id);
@@ -1088,7 +1090,9 @@
       const vals = s.values.map(v => Math.max(0, Math.min(5, v || 0)));
       if (!vals.some(v => v > 0)) return '';
       const pts = vals.map((v, i) => pt(i, v));
-      const poly = `<polygon points="${pts.map(p => p.join(',')).join(' ')}" fill="${colors[k]}" fill-opacity=".14" stroke="${colors[k]}" stroke-width="${strokeW}" stroke-linejoin="round"/>`;
+      const dashAttr = s.dashed ? ' stroke-dasharray="4 3"' : '';
+      const fillOp = s.dashed ? '.08' : '.14';
+      const poly = `<polygon points="${pts.map(p => p.join(',')).join(' ')}" fill="${colors[k]}" fill-opacity="${fillOp}" stroke="${colors[k]}" stroke-width="${strokeW}"${dashAttr} stroke-linejoin="round"/>`;
       const dots = pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="${dotR}" fill="${colors[k]}"/>`).join('');
       return poly + dots;
     }).join('');
@@ -1109,8 +1113,15 @@
     if (!compTarget || !people.includes(compTarget)) compTarget = myDisplayName();
     const target = compTarget;
 
+    const meName = myDisplayName();
+    const peerCandidates = people.filter(n => n !== meName);
+    if (!compEvalTarget || !peerCandidates.includes(compEvalTarget)) {
+      compEvalTarget = (target !== meName && peerCandidates.includes(target)) ? target : (peerCandidates[0] || '');
+    }
+
     const votesFor = t => (cData.peer || []).filter(v => v && v.target === t);
     const disclosedFor = t => votesFor(t).filter(v => !v.hidden && core.validScores(v.scores));
+    const myPeerVoteFor = t => (cData.peer || []).find(v => v && !v.isSeed && !v.hidden && v.evaluator === meName && v.target === t && core.validScores(v.scores));
     const compositeFor = t => {
       const s = scoresFor(cData.self[t]);
       const p = avgScores(disclosedFor(t));
@@ -1128,9 +1139,10 @@
     const votes = votesFor(target);
     const peerReady = votes.length >= core.MIN_PEER_DISCLOSURE_COUNT;
     const peer = peerReady ? avgScores(disclosedFor(target)) : core.SKILL_NAMES.map(() => 0);
+    const targetMyVote = myPeerVoteFor(target);
     const comp = compositeFor(target);
     const profile = (cData.profiles && cData.profiles[target]) || core.createDefaultProfile();
-    const canEditProfile = isPL() || target === myDisplayName();
+    const canEditProfile = isPL() || target === meName;
     const profileNorm = core.normalizeCertificationValues(profile.official, profile.certs);
     const targetAcquired = [profileNorm.ax, profileNorm.mas, profileNorm.sixSigma].filter(v => v && v !== '미취득');
 
@@ -1139,12 +1151,20 @@
       const pVotes = votesFor(personName);
       const pReady = pVotes.length >= core.MIN_PEER_DISCLOSURE_COUNT;
       const pPeer = pReady ? avgScores(disclosedFor(personName)) : core.SKILL_NAMES.map(() => 0);
+      const pMyVote = myPeerVoteFor(personName);
+      const peerSeriesValues = pReady ? pPeer : (pMyVote ? scoresFor(pMyVote.scores) : core.SKILL_NAMES.map(() => 0));
+      const peerSeriesDashed = !pReady && !!pMyVote;
+      const peerFootHtml = pReady
+        ? `동료 <b>${fmt(mean(pPeer))}</b> (${pVotes.length}명)`
+        : (pMyVote
+          ? `내 입력 <b>${fmt(mean(pMyVote.scores))}</b> (${pVotes.length}/${core.MIN_PEER_DISCLOSURE_COUNT}명)`
+          : `동료 <b>비공개</b> (${pVotes.length}/${core.MIN_PEER_DISCLOSURE_COUNT}명)`);
       const pComp = compositeFor(personName);
       const pProfile = (cData.profiles && cData.profiles[personName]) || core.createDefaultProfile();
       const pNorm = core.normalizeCertificationValues(pProfile.official, pProfile.certs);
       const acquiredCerts = [pNorm.ax, pNorm.mas, pNorm.sixSigma].filter(v => v && v !== '미취득');
       const color = core.MEMBER_COLORS[idx % core.MEMBER_COLORS.length];
-      const canEditCard = isPL() || personName === myDisplayName();
+      const canEditCard = isPL() || personName === meName;
       return `
         <div class="radar-member-card${personName === target ? ' active' : ''}" onclick="setCompTarget('${esc(personName)}')">
           <div class="radar-card-head">
@@ -1160,10 +1180,10 @@
           <div class="radar-card-certs">
             ${acquiredCerts.length ? acquiredCerts.map(c => `<span class="pill">${esc(c)}</span>`).join('') : '<span class="muted">자격 미등록</span>'}
           </div>
-          <div class="radar-card-chart">${radarSvg([{ label: '자기평가', values: pSelf }, { label: '동료평가', values: pPeer }], { compact: true })}</div>
+          <div class="radar-card-chart">${radarSvg([{ label: '자기평가', values: pSelf }, { label: '동료평가', values: peerSeriesValues, dashed: peerSeriesDashed }], { compact: true })}</div>
           <div class="radar-card-foot">
             <span>자기 <b>${fmt(mean(pSelf))}</b></span>
-            <span>동료 <b>${pReady ? fmt(mean(pPeer)) : '비공개'}</b> (${pVotes.length}명)</span>
+            <span>${peerFootHtml}</span>
           </div>
         </div>`;
     }).join('');
@@ -1174,7 +1194,7 @@
         <div class="card comp-radar-panel">
           <div class="radar-grid-head">
             <h3 class="section-title" style="margin:0">파트원 전체 기술역량 (${people.length}명)</h3>
-            <div class="legend" style="margin:0"><span><i style="background:#3867e8"></i>자기평가</span><span><i style="background:#e28a25"></i>동료평가 (3명+ 공개)</span></div>
+            <div class="legend" style="margin:0"><span><i style="background:#3867e8"></i>자기평가</span><span><i style="background:#e28a25"></i>동료평균(3명+)</span><span><i class="dashed"></i>내 입력(3명 미만)</span></div>
           </div>
           <div class="radar-grid">${radarCardsHtml}</div>
         </div>
@@ -1188,7 +1208,7 @@
             </div>
             <div class="comp-mini-scores">
               <div class="comp-mini-box"><small>자기평균</small><b>${fmt(mean(self))}</b></div>
-              <div class="comp-mini-box"><small>동료평균</small><b>${peerReady ? fmt(mean(peer)) : '비공개'}</b></div>
+              <div class="comp-mini-box"><small>${peerReady ? '동료평균' : (targetMyVote ? '내 입력' : '동료평균')}</small><b>${peerReady ? fmt(mean(peer)) : (targetMyVote ? fmt(mean(targetMyVote.scores)) : '비공개')}</b></div>
               <div class="comp-mini-box" style="background:#edf2ff"><small>종합</small><b style="color:#315bd1">${fmt(mean(comp))}</b></div>
             </div>
             <div class="comp-cert-strip">
@@ -1202,8 +1222,8 @@
           <div class="comp-side-eval">
             <h3 class="section-title" style="margin:0;font-size:14px">평가 입력 <span class="pill" id="evalStatusBadge">불러오는 중</span></h3>
             <div class="comp-eval-selectors">
-              <div><label class="small-note"><b>평가 유형</b></label><select id="evalType" onchange="toggleEvalTarget()" style="margin-top:3px"><option value="self">자기평가 (${esc(myDisplayName())})</option><option value="peer">동료평가</option></select></div>
-              <div id="evalTargetWrap" class="hidden"><label class="small-note"><b>평가 대상</b></label><select id="evalTarget" onchange="syncEvalSliders()" style="margin-top:3px">${people.filter(n => n !== myDisplayName()).map(n => `<option>${esc(n)}</option>`).join('')}</select></div>
+              <div><label class="small-note"><b>평가 유형</b></label><select id="evalType" onchange="toggleEvalTarget()" style="margin-top:3px"><option value="self" ${compEvalType === 'self' ? 'selected' : ''}>자기평가 (${esc(meName)})</option><option value="peer" ${compEvalType === 'peer' ? 'selected' : ''}>동료평가</option></select></div>
+              <div id="evalTargetWrap" class="${compEvalType === 'peer' ? '' : 'hidden'}"><label class="small-note"><b>평가 대상</b></label><select id="evalTarget" onchange="onEvalTargetChange(this.value)" style="margin-top:3px">${peerCandidates.map(n => `<option value="${esc(n)}" ${n === compEvalTarget ? 'selected' : ''}>${esc(n)}${myPeerVoteFor(n) ? ' (완료)' : ''}</option>`).join('')}</select></div>
             </div>
             <div id="evalSliders">${core.SKILL_NAMES.map((n, i) => `<div class="comp-slider-item"><div class="eval-row"><label>${n}</label><input type="range" min="1" max="5" step="1" value="3" id="eval${i}" oninput="onEvalSliderInput(${i}, this.value)"><b id="evalVal${i}">3</b></div></div>`).join('')}</div>
             <button class="btn" style="width:100%;margin-top:auto" onclick="saveCompetency()">평가 저장</button>
@@ -1241,20 +1261,34 @@
 
   function toggleEvalTarget() {
     const t = $('evalType').value;
-    $('evalTargetWrap').classList.toggle('hidden', t === 'self');
+    compEvalType = t === 'peer' ? 'peer' : 'self';
+    if (compEvalType === 'peer' && $('evalTarget')) {
+      compEvalTarget = $('evalTarget').value;
+    }
+    $('evalTargetWrap').classList.toggle('hidden', compEvalType === 'self');
+    syncEvalSliders();
+  }
+
+  function onEvalTargetChange(val) {
+    compEvalTarget = val;
     syncEvalSliders();
   }
 
   async function saveCompetency() {
-    const type = $('evalType').value;
+    const type = $('evalType').value === 'peer' ? 'peer' : 'self';
     const target = type === 'self' ? myDisplayName() : $('evalTarget').value;
     const scores = core.SKILL_NAMES.map((_, i) => Number($('eval' + i).value));
     const r = await api('/api/competency/eval', { method: 'POST', body: { type, target, scores } });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { showToast(j.error || '평가 저장 실패', 'err'); return; }
+    compEvalType = type;
+    if (type === 'peer') {
+      compEvalTarget = target;
+      compTarget = target;
+    }
     compCache = null;
-    loadCompetency();
-    showToast('역량 평가를 저장했습니다.', 'ok');
+    await loadCompetency();
+    showToast(type === 'peer' ? `${target} 님의 동료평가를 저장했습니다.` : '자기평가를 저장했습니다.', 'ok');
   }
 
   async function loadCompetency() {
@@ -2472,6 +2506,7 @@
     openCompetencyGuideModal,
     onEvalSliderInput: (i, val) => { if ($('evalVal' + i)) $('evalVal' + i).textContent = val; },
     toggleEvalTarget,
+    onEvalTargetChange,
     syncEvalSliders,
     saveCompetency,
     openProfileEditor,

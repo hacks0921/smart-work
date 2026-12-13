@@ -784,3 +784,41 @@ test('test_클라이언트_세부과제등록후필터동기화및즉시표시_�
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
   }
 });
+
+test('test_동료평가저장시_가짜시드제거및본인입력즉시반영과익명보호_정상동작', async () => {
+  const ctx = await startTestServer(null, { seedSample: true });
+  try {
+    const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
+    const adminToken = setup.json.token;
+
+    // 서종학(PL)이 박정수에게 실제 동료평가 저장
+    const evalRes = await apiReq(ctx.baseUrl, '/api/competency/eval', {
+      method: 'POST',
+      token: adminToken,
+      body: { type: 'peer', target: '박정수', scores: [5, 4, 5, 5, 5, 5] }
+    });
+    assert.equal(evalRes.status, 200);
+
+    // 1. 박정수 대상 초기 시드(is_seed=1)가 정리되어 서종학 실제 평가 1건만 남아야 함
+    const compForAdmin = await apiReq(ctx.baseUrl, '/api/competency', { token: adminToken });
+    assert.equal(compForAdmin.status, 200);
+    const parkVotesByAdmin = compForAdmin.json.peer.filter(v => v.target === '박정수');
+    assert.equal(parkVotesByAdmin.length, 1, '가짜 시드 4건이 제거되고 실제 평가 1건만 남아야 함');
+    assert.equal(parkVotesByAdmin[0].isSeed, false);
+    assert.equal(parkVotesByAdmin[0].evaluator, '서종학');
+    assert.deepEqual(parkVotesByAdmin[0].scores, [5, 4, 5, 5, 5, 5], '평가자 본인은 본인 입력 점수를 즉시 볼 수 있어야 함');
+
+    // 2. 대상자 본인(박정수) 조회 시 3명 미만이면 hidden:true로 익명 보호가 유지되어야 함
+    const regPark = await apiReq(ctx.baseUrl, '/api/register', { method: 'POST', body: { name: '박정수', password: 'park1234' } });
+    assert.equal(regPark.status, 200);
+    const compForPark = await apiReq(ctx.baseUrl, '/api/competency', { token: regPark.json.token });
+    assert.equal(compForPark.status, 200);
+    const parkVotesSelf = compForPark.json.peer.filter(v => v.target === '박정수');
+    assert.equal(parkVotesSelf.length, 1);
+    assert.equal(parkVotesSelf[0].hidden, true);
+    assert.equal(parkVotesSelf[0].scores, undefined);
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(ctx.dataDir, { recursive: true, force: true });
+  }
+});

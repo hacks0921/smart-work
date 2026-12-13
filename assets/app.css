@@ -166,6 +166,7 @@ textarea{min-height:72px;resize:vertical}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:#59667d;margin:8px 0 0}
 .legend span{display:flex;align-items:center;gap:6px}
 .legend i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.legend i.dashed{background:transparent;border:2px dashed #e28a25}
 .score-cards{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;margin-top:12px}
 .score-cards.three{grid-template-columns:repeat(3,1fr)}
 .score-box{background:#f6f8fc;border:1px solid var(--line);padding:11px;border-radius:10px}
