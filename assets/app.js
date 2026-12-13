@@ -3054,7 +3054,7 @@
           </select>
           <div class="wp-meta-actions">
             <label class="wp-done-chk">
-              <input type="checkbox" id="wpEditDone" ${curDone ? 'checked' : ''} ${!isOwner ? 'disabled' : ''}>
+              <input type="checkbox" id="wpEditDone" ${curDone ? 'checked' : ''} ${!isOwner ? 'disabled' : (curId ? `onchange="toggleWeeklyPlanDone('${esc(curId)}', this.checked, '${esc(targetName)}', '${esc(targetDate)}')"` : '')}>
               <span>완료</span>
             </label>
             ${isOwner ? `
@@ -3154,11 +3154,21 @@
   }
 
   async function toggleWeeklyPlanDone(id, isDone, memberName, planDate) {
-    const r = await api('/api/weekly-plans/' + encodeURIComponent(id), { method: 'PUT', body: { isDone: !!isDone } });
+    const body = { isDone: !!isDone };
+    // 워크스페이스에서 작성 중이던 내용이 있으면 유실되지 않도록 함께 반영
+    if ($('wpEditTitle')) {
+      const t = $('wpEditTitle').value.trim();
+      if (t) body.title = t;
+    }
+    if ($('wpEditGoal')) body.goalId = $('wpEditGoal').value || null;
+    if ($('wpPlanEditor')) body.planHtml = $('wpPlanEditor').innerHTML;
+    if ($('wpResultEditor')) body.resultHtml = $('wpResultEditor').innerHTML;
+    const r = await api('/api/weekly-plans/' + encodeURIComponent(id), { method: 'PUT', body });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { showToast(j.error || '상태 변경 실패', 'err'); return; }
     dashCache = null;
     await loadWeeklyPlans({ memberName, planDate, activeItemId: id });
+    showToast(isDone ? '완료 처리되었습니다.' : '미완료 상태로 변경되었습니다.', 'ok');
   }
 
   async function deleteWeeklyPlanItem(id, memberName, planDate) {
