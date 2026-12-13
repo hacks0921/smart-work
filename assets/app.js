@@ -3360,7 +3360,8 @@
             <button class="${histOrder === 'asc' ? 'active' : ''}" onclick="setHistOrder('asc')">시간순 ↓</button>
             <button class="${histOrder === 'desc' ? 'active' : ''}" onclick="setHistOrder('desc')">최신순 ↑</button>
           </div>
-          <input class="field" id="histSearchInput" type="search" value="${esc(histSearch)}" placeholder="과제명·계획·결과 검색..." style="min-width:170px;max-width:240px" oninput="onHistSearchInput(this.value)" />
+          <input class="field" id="histSearchInput" type="search" name="hist_timeline_query" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" value="${esc(histSearch)}" placeholder="과제명·계획·결과 검색..." style="min-width:170px;max-width:240px" oninput="onHistSearchInput(this.value)" />
+          ${histSearch || histGoalId || histStatus ? '<button type="button" class="btn secondary small" onclick="resetHistFilters()">초기화</button>' : ''}
           <span class="pill" style="margin-left:auto;background:#e8f7f1;color:#117a59">총 ${d.totalCount || 0}건 (완료 ${d.doneCount || 0}건)</span>
         </div>
       </div>`;
@@ -4437,6 +4438,7 @@
     setHistStatus: val => { histStatus = val; histCache = null; loadHistory(); },
     setHistOrder: val => { histOrder = val === 'desc' ? 'desc' : 'asc'; histCache = null; loadHistory(); },
     onHistSearchInput,
+    resetHistFilters: () => { histGoalId = ''; histStatus = ''; histSearch = ''; histCache = null; loadHistory(); },
     openHistoryItemInWeekly,
 
     setRoadYear: val => { roadYear = val; refreshRoadmapBodyOnly(); },
