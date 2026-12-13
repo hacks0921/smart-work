@@ -1922,6 +1922,104 @@
         </div>`
       : '';
 
+    const mWp = d.monthlyStats || { monthStr: d.monthStr, days, rows, summary: d.summary };
+    const mWpDays = mWp.days || [];
+    const mWpRows = mWp.rows || [];
+    const mWpLabel = mWp.monthStr || d.monthStr || '';
+
+    const wpPerfStats = mWpRows.map(r => {
+      const cells = r.cells || [];
+      const activeDays = cells.filter(c => (Number(c.total) || 0) > 0).length;
+      const totalCnt = Number(r.totalCount) || 0;
+      const doneCnt = Number(r.doneCount) || 0;
+      const pct = Number(r.completionPct) || 0;
+      const avgDailyDone = activeDays ? Math.round((doneCnt / activeDays) * 10) / 10 : 0;
+      return { r, cells, activeDays, totalCnt, doneCnt, pct, avgDailyDone };
+    });
+
+    const maxDoneCnt = Math.max(0, ...wpPerfStats.map(x => x.doneCnt));
+    const topWpMember = maxDoneCnt > 0 ? wpPerfStats.find(x => x.doneCnt === maxDoneCnt) : null;
+    const globalMaxDayPlan = Math.max(4, ...wpPerfStats.flatMap(x => x.cells.map(c => Number(c.total) || 0)));
+    const sharedWpYMax = Math.ceil(globalMaxDayPlan / 2) * 2;
+    const partDoneSum = wpPerfStats.reduce((s, x) => s + x.doneCnt, 0);
+    const partPlanSum = wpPerfStats.reduce((s, x) => s + x.totalCnt, 0);
+    const partAvgDone = wpPerfStats.length ? Math.round((partDoneSum / wpPerfStats.length) * 10) / 10 : 0;
+    const partPct = partPlanSum > 0 ? Math.round(partDoneSum / partPlanSum * 100) : 0;
+
+    const renderPersonMonthlyWpBars = item => {
+      const { r, cells, activeDays, totalCnt, doneCnt, pct, avgDailyDone } = item;
+      const isTop = maxDoneCnt > 0 && doneCnt === maxDoneCnt;
+      const W = 380;
+      const H = 118;
+      const padL = 28;
+      const padR = 10;
+      const padT = 14;
+      const padB = 20;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const yMax = sharedWpYMax;
+      const n = Math.max(1, cells.length);
+      const stepW = plotW / n;
+      const barW = Math.max(4, stepW - 2);
+
+      let svg = '';
+      const midTick = Math.round(yMax / 2);
+      [0, midTick, yMax].filter((v, i, arr) => arr.indexOf(v) === i).forEach(v => {
+        const y = padT + plotH - (v / yMax) * plotH;
+        svg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#f1f5f9" stroke-width="1"/>`;
+        svg += `<text x="${padL - 4}" y="${y + 3}" text-anchor="end" font-size="8.5" fill="#94a3b8">${v}건</text>`;
+      });
+
+      // 일별 막대: 전체 계획은 차분한 회색, 완료 건수는 초록색으로 채움
+      cells.forEach((c, idx) => {
+        const day = mWpDays[idx];
+        const tot = Number(c.total) || 0;
+        const dn = Number(c.done) || 0;
+        const x = padL + idx * stepW + (stepW - barW) / 2;
+        const tip = `${c.date}${day ? '(' + day.weekday + ')' : ''} · 완료 ${dn}건 / 계획 ${tot}건`;
+        if (tot > 0) {
+          const bh = Math.max(2.5, (tot / yMax) * plotH);
+          const y = padT + plotH - bh;
+          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="#cbd5e1"><title>${esc(tip)}</title></rect>`;
+          if (dn > 0) {
+            const dh = Math.max(2.5, (dn / yMax) * plotH);
+            const dy = padT + plotH - dh;
+            svg += `<rect x="${x.toFixed(1)}" y="${dy.toFixed(1)}" width="${barW.toFixed(1)}" height="${dh.toFixed(1)}" rx="1.5" fill="#169b72"><title>${esc(tip)}</title></rect>`;
+          }
+        }
+        const dayNum = day ? day.dayNum : (idx + 1);
+        if (dayNum === 1 || dayNum % 5 === 0 || idx === n - 1) {
+          svg += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="8.5" fill="#94a3b8">${dayNum}</text>`;
+        }
+      });
+
+      // 개인 일 평균 완료 건수 점선
+      if (avgDailyDone > 0) {
+        const avgY = padT + plotH - (Math.min(yMax, avgDailyDone) / yMax) * plotH;
+        svg += `<line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" stroke="#d97706" stroke-width="1.5" stroke-dasharray="4 2"/>`;
+        svg += `<text x="${W - padR - 2}" y="${Math.max(10, avgY - 3).toFixed(1)}" text-anchor="end" font-size="8.5" font-weight="800" fill="#b45309">평균 ${avgDailyDone}건</text>`;
+      }
+
+      const doneSummary = totalCnt > 0
+        ? `<span style="color:var(--green);font-weight:700">완료 ${doneCnt} / 계획 ${totalCnt}건</span>`
+        : `<span class="muted">등록된 계획 없음</span>`;
+
+      return `<div class="sch-perf-card"${isTop ? ' style="border-color:#86efac"' : ''}>
+        <div class="sch-perf-head">
+          <div class="person"><b>${esc(r.name)}</b>${isTop ? '<span class="pill" style="background:#e8f7f1;color:#117a59;padding:1px 6px;font-size:10px;margin-left:2px">최다</span>' : ''}</div>
+          <div class="sch-perf-nums">
+            <span style="font-size:13.5px;font-weight:800;color:var(--ink)">${doneCnt}건</span>
+            <span class="muted" style="font-size:11.5px;font-weight:600">달성 ${pct}%</span>
+          </div>
+        </div>
+        <svg class="sch-perf-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(r.name)} ${esc(mWpLabel)} 일별 업무실적">${svg}</svg>
+        <div class="sch-perf-foot">
+          ${doneSummary}
+          <span>작성 ${activeDays}일</span>
+        </div>
+      </div>`;
+    };
+
     return `
       <div class="card" style="margin-bottom:10px;padding:9px 14px">
         <div class="toolbar">
@@ -1958,15 +2056,16 @@
 
       <div class="card">
         <div class="section-title">
-          <span>개인별 업무 계획 · 완료 현황 <span class="section-meta">${esc(rangeLabel)} · 계획 vs 완료(건)</span></span>
-          <span class="pill" style="background:#e8f7f1;color:#117a59">파트 달성률 ${d.summary ? (d.summary.completionPct || 0) : 0}%</span>
+          <span>월간 업무실적 <span class="section-meta">${esc(mWpLabel)} · <span style="color:#64748b">■</span> 계획 · <span style="color:#169b72">■</span> 완료 · <span style="color:#d97706">---</span> 일 평균 완료</span></span>
+          <div class="row-actions">
+            ${topWpMember ? `<span class="pill" style="background:#e8f7f1;color:#117a59">최다 ${esc(topWpMember.r.name)} ${topWpMember.doneCnt}건</span>` : ''}
+            <span class="pill" style="background:#f1f5f9;color:#334155">월 평균 ${partAvgDone}건</span>
+            <span class="pill" style="background:#edf2ff;color:#2854d6">파트 달성률 ${partPct}%</span>
+          </div>
         </div>
-        ${renderVerticalGroupedBarChart(rows.map(r => ({
-          name: r.name,
-          periodPlanTotal: r.totalCount || 0,
-          periodPlanDone: r.doneCount || 0,
-          periodPlanPct: r.completionPct || 0
-        })), 'plans', { height: 215 })}
+        <div class="sch-perf-grid">
+          ${wpPerfStats.map(renderPersonMonthlyWpBars).join('')}
+        </div>
       </div>`;
   }
 

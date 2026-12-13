@@ -752,6 +752,9 @@ function createAppServer(options) {
             ...wp,
             goalTitle: wp.goalId ? (goalTitleById.get(wp.goalId) || '') : ''
           }));
+        const monthlyStats = matrix.mode === 'month'
+          ? { monthStr: matrix.monthStr, days: matrix.days, rows: matrix.rows, summary: matrix.summary }
+          : core.computeWeeklyPlanMatrix(snap, { mode: 'month', monthStr: matrix.monthStr });
         return sendJSON(res, 200, {
           me,
           admin,
@@ -759,6 +762,7 @@ function createAppServer(options) {
           people,
           goals: snap.goals,
           myAssignedRequests,
+          monthlyStats,
           ...matrix
         });
       }

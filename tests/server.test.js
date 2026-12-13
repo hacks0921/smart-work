@@ -928,7 +928,7 @@ test('test_클라이언트_전페이지렌더링스모크_오류없음', async (
     await waitUntil(() => getEl('wpBody').innerHTML.includes('wp-table'), '주간업무 계획 로드');
     assert.equal(getEl('wpBody').innerHTML.includes('불러오지 못했습니다'), false);
     assert.ok(getEl('wpBody').innerHTML.includes('서종학'), '주간업무 계획표에 서종학이 표시되어야 함');
-    assert.ok(getEl('wpBody').innerHTML.includes('개인별 업무 계획 · 완료 현황') && getEl('wpBody').innerHTML.includes('vchart-svg'), '업무 계획/실적 하단에 개인별 계획·완료 막대 그래프가 렌더링되어야 함');
+    assert.ok(getEl('wpBody').innerHTML.includes('월간 업무실적') && getEl('wpBody').innerHTML.includes('sch-perf-svg'), '업무 계획/실적 하단에 월간 업무실적 3x2 개인별 막대 카드가 렌더링되어야 함');
     assert.ok(getEl('wpBody').innerHTML.includes('달성률'), '주간업무 계획표에 달성률 열이 표시되어야 함');
 
     // 3. KPI(연간 목표 · 세부 과제) 페이지 렌더 검증
