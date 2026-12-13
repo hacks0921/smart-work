@@ -160,7 +160,8 @@
   }
 
   function pageHead(kicker, title, sub, button) {
-    return `<div class="page-head"><div><div class="eyebrow">${kicker}</div><h1>${title}</h1><div class="sub">${sub}</div></div>${button || ''}</div>`;
+    if (!sub && !button) return '';
+    return `<div class="page-head"><div class="sub">${sub || ''}</div>${button || ''}</div>`;
   }
 
   function kpi(label, val, foot, extraHtml, cardClass) {

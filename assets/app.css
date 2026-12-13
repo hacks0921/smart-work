@@ -16,7 +16,7 @@ button{cursor:pointer;border:0}
 .sidebar-bottom{margin-top:auto;border-top:1px solid #34415b;padding:12px 8px 0;color:#a9b6ca;font-size:11px;line-height:1.55}
 .main{flex:1;min-width:0}
 .topbar{height:52px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 20px;position:sticky;top:0;z-index:5}
-.crumb{font-weight:800;font-size:15px}
+.crumb{font-weight:800;font-size:17px;letter-spacing:-.4px;color:var(--ink)}
 .top-actions{display:flex;align-items:center;gap:8px}
 .role-select{border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:#fff;color:#34405a}
 .avatar{width:32px;height:32px;border-radius:50%;background:#e9efff;color:#315bd1;display:grid;place-items:center;font-weight:800;font-size:13px}
@@ -37,10 +37,10 @@ button{cursor:pointer;border:0}
 .notif-msg{font-size:12px;color:#475569;line-height:1.45;word-break:break-word}
 .notif-meta{font-size:11px;color:var(--blue);font-weight:700}
 .content{padding:14px 20px 18px;max-width:1560px;margin:auto}
-.page-head{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:10px;gap:10px;flex-wrap:wrap}
+.page-head{display:flex;justify-content:space-between;align-items:center;min-height:30px;margin-bottom:10px;gap:10px;flex-wrap:wrap}
 .eyebrow{color:var(--blue);font-size:10px;font-weight:800;letter-spacing:1px;margin-bottom:2px}
 .page-head h1{margin:0;font-size:20px;letter-spacing:-.6px}
-.sub{color:var(--muted);margin-top:3px;font-size:12px}
+.sub{color:var(--muted);margin-top:0;font-size:12.5px}
 .btn{padding:8px 13px;border-radius:8px;font-weight:700;background:var(--blue);color:#fff}
 .btn:hover{filter:brightness(.96)}
 .btn.secondary{background:#fff;color:#43516b;border:1px solid var(--line)}
