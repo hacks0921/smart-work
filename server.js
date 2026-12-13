@@ -26,13 +26,13 @@ const LOG_LEVELS = { DEBUG: 10, INFO: 20, WARNING: 30, ERROR: 40, CRITICAL: 50 }
 
 // 이전 버전 실명 데이터 자동 마이그레이션용 SHA-256 해시 매핑 (평문 실명 미포함)
 const HASH_RENAME_MAP = {
-  '874bd215af0340c2c090f1c24f79db38f60abef9c0b76a2c018bda218a8ae468': '박 책임',
-  'ee9a44ebd6ed944434ab614ba5daf8fde3cb0acb33998f0af66a02933e7e1a87': '이 책임',
-  '38f1e48b4bf9eb6d141b33d5a19da7238b18621b4860d02ab39c393a9769bfd5': '이 선임',
-  '1ad2c4875cc5cecc488ce6fc6e532574058252e1b29e9764314f6197fd099c0d': '정 선임',
-  '7c6bf6e90d654c261d088543e80a9c06e8609c91636cd672fc611e19703bbd82': '최 선임',
-  '325f0265bb324b9def8b3c16f3e80a8af1cf40fd353c4b2d5c9f4defbade0c1796': '서(PL)',
-  '746706a5e6d0bbc661bc6f284d92e7a9b62ac6768393e8dea8b8b08529f0d35e': '서(PL)'
+  '874bd215af0340c2c090f1c24f79db38f60abef9c0b76a2c018bda218a8ae468': '박정수',
+  'ee9a44ebd6ed944434ab614ba5daf8fde3cb0acb33998f0af66a02933e7e1a87': '이정식',
+  '38f1e48b4bf9eb6d141b33d5a19da7238b18621b4860d02ab39c393a9769bfd5': '이지민',
+  '1ad2c4875cc5cecc488ce6fc6e532574058252e1b29e9764314f6197fd099c0d': '정영석',
+  '7c6bf6e90d654c261d088543e80a9c06e8609c91636cd672fc611e19703bbd82': '최은혁',
+  '325f0265bb324b9def8b3c16f3e80a8af1cf40fd353c4b2d5c9f4defbade0c1796': '서종학',
+  '746706a5e6d0bbc661bc6f284d92e7a9b62ac6768393e8dea8b8b08529f0d35e': '서종학'
 };
 
 const STATIC_ASSETS = {
@@ -207,7 +207,7 @@ function createAppServer(options) {
     logger,
     resolveLegacyName: createNameResolver(rootDir, logger),
     dailyBackupDays,
-    seedSample: opts.seedSample === true || process.env.SEED_SAMPLE_DATA === '1'
+    seedSample: opts.seedSample !== undefined ? opts.seedSample : (process.env.SEED_SAMPLE_DATA !== '0')
   });
 
   // ===== 비밀번호 / 세션 / 로그인 보호 =====
@@ -640,6 +640,8 @@ function createAppServer(options) {
             memberName,
             workDate: String(item.workDate || '').trim(),
             workType: String(item.workType || '').trim(),
+            startTime: String(item.startTime || '').trim(),
+            endTime: String(item.endTime || '').trim(),
             note: String(item.note || '').trim()
           });
         }
@@ -721,6 +723,14 @@ function createAppServer(options) {
         dbRepo.clearBusinessData();
         dbRepo.recordActivity(me, 'RESET', 'workspace', 'all', 'PL이 업무 데이터 전체 초기화(구성원·계정 유지)');
         logger.info(`PL(${me})이 업무 데이터 전체를 초기화했습니다.`);
+        return sendJSON(res, 200, { ok: true });
+      }
+
+      if (p === '/api/admin/seed-sample-data' && req.method === 'POST') {
+        if (!isAdmin) return sendJSON(res, 403, { error: 'PL만 예시 데이터를 생성할 수 있습니다.' });
+        dbRepo.seedSampleData();
+        dbRepo.recordActivity(me, 'SEED', 'workspace', 'all', 'PL이 기본 예시 데이터(6인·목표·과제·일지·근무계획) 채움');
+        logger.info(`PL(${me})이 예시 데이터를 생성했습니다.`);
         return sendJSON(res, 200, { ok: true });
       }
 

@@ -123,6 +123,9 @@ CREATE TABLE IF NOT EXISTS work_schedules (
   member_name TEXT NOT NULL REFERENCES members(name) ON UPDATE CASCADE ON DELETE CASCADE,
   work_date TEXT NOT NULL,
   work_type TEXT NOT NULL,
+  start_time TEXT NOT NULL DEFAULT '',
+  end_time TEXT NOT NULL DEFAULT '',
+  work_hours REAL NOT NULL DEFAULT 0,
   note TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL,
   PRIMARY KEY (member_name, work_date)

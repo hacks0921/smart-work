@@ -26,7 +26,7 @@ function openDatabase(options) {
   };
   const resolveLegacyName = opts.resolveLegacyName || (() => null);
   const keepDailyDays = Number(opts.dailyBackupDays) > 0 ? Math.floor(Number(opts.dailyBackupDays)) : DEFAULT_DAILY_BACKUP_DAYS;
-  const seedSample = opts.seedSample === true;
+  const seedSample = opts.seedSample !== false;
 
   const DB_FILE = path.join(dataDir, 'smartwork.db');
   const LEGACY_JSON_FILE = path.join(dataDir, 'data.json');
@@ -40,6 +40,45 @@ function openDatabase(options) {
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA busy_timeout = 5000;');
   db.exec(fs.readFileSync(schemaPath, 'utf8'));
+
+  // 기존 DB의 work_schedules 테이블에 출퇴근 시각·실근무시간 컬럼이 없으면 안전하게 추가 보정
+  (function ensureWorkScheduleColumns() {
+    try {
+      const cols = new Set(db.prepare('PRAGMA table_info(work_schedules)').all().map(c => c.name));
+      let added = false;
+      if (!cols.has('start_time')) {
+        db.exec("ALTER TABLE work_schedules ADD COLUMN start_time TEXT NOT NULL DEFAULT '';");
+        added = true;
+      }
+      if (!cols.has('end_time')) {
+        db.exec("ALTER TABLE work_schedules ADD COLUMN end_time TEXT NOT NULL DEFAULT '';");
+        added = true;
+      }
+      if (!cols.has('work_hours')) {
+        db.exec('ALTER TABLE work_schedules ADD COLUMN work_hours REAL NOT NULL DEFAULT 0;');
+        added = true;
+      }
+      if (added || cols.has('work_hours')) {
+        const rows = db.prepare('SELECT member_name, work_date, work_type, start_time, end_time, work_hours FROM work_schedules').all();
+        const upd = db.prepare('UPDATE work_schedules SET start_time = ?, end_time = ?, work_hours = ? WHERE member_name = ? AND work_date = ?');
+        for (const r of rows) {
+          if (r.work_type === '휴가') continue;
+          const meta = core.SCHEDULE_META[r.work_type];
+          if (!meta) continue;
+          const s = r.start_time || meta.defaultStart;
+          const e = r.end_time || meta.defaultEnd;
+          const h = (Number(r.work_hours) > 0 && r.start_time && r.end_time)
+            ? Number(r.work_hours)
+            : core.calcWorkHours(r.work_type, s, e);
+          if (s !== r.start_time || e !== r.end_time || Number(r.work_hours) !== h) {
+            upd.run(s, e, h, r.member_name, r.work_date);
+          }
+        }
+      }
+    } catch (e) {
+      logger.warning('work_schedules 컬럼 자동 마이그레이션 점검 실패', e);
+    }
+  }());
 
   let inTxDepth = 0;
   function runInTransaction(fn) {
@@ -275,13 +314,26 @@ function openDatabase(options) {
     }
 
     const insSchedule = db.prepare(
-      `INSERT OR REPLACE INTO work_schedules (member_name, work_date, work_type, note, updated_at)
-       VALUES (?, ?, ?, ?, ?)`
+      `INSERT OR REPLACE INTO work_schedules (member_name, work_date, work_type, start_time, end_time, work_hours, note, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     );
     for (const s of snap.schedules || []) {
       if (!s || !memberSet.has(s.memberName) || !/^\d{4}-\d{2}-\d{2}$/.test(String(s.workDate || ''))) continue;
       if (!core.SCHEDULE_TYPES.includes(s.workType)) continue;
-      insSchedule.run(s.memberName, s.workDate, s.workType, String(s.note || '').slice(0, 200), s.updatedAt || nowIso);
+      const meta = core.SCHEDULE_META[s.workType];
+      const startTime = s.workType === '휴가' ? '' : String(s.startTime || (meta && meta.defaultStart) || '').trim();
+      const endTime = s.workType === '휴가' ? '' : String(s.endTime || (meta && meta.defaultEnd) || '').trim();
+      const workHours = core.calcWorkHours(s.workType, startTime, endTime);
+      insSchedule.run(
+        s.memberName,
+        s.workDate,
+        s.workType,
+        startTime,
+        endTime,
+        workHours,
+        String(s.note || '').slice(0, 200),
+        s.updatedAt || nowIso
+      );
     }
   }
 
@@ -406,7 +458,46 @@ function openDatabase(options) {
     ensureDailyBackup();
   }
 
+  /**
+   * 이전 기본 직급형 명칭('서(PL)', '박 책임' 등)이 DB에 남아 있으면 실명 6인('서종학', '박정수' 등)으로 안전 이관한다.
+   */
+  function migrateLegacyDefaultMemberNames() {
+    const renamePairs = [
+      ['서(PL)', '서종학'],
+      ['박 책임', '박정수'],
+      ['이 책임', '이정식'],
+      ['이 선임', '이지민'],
+      ['정 선임', '정영석'],
+      ['최 선임', '최은혁']
+    ];
+    let updatedCount = 0;
+    runInTransaction(() => {
+      const hasOld = db.prepare('SELECT 1 FROM members WHERE name = ?').get('서(PL)');
+      const hasNew = db.prepare('SELECT 1 FROM members WHERE name = ?').get('서종학');
+      if (!hasOld && hasNew) return;
+      const updMember = db.prepare('UPDATE members SET name = ? WHERE name = ?');
+      const updEval = db.prepare('UPDATE competency_peer SET evaluator = ? WHERE evaluator = ?');
+      const updGoalOwner = db.prepare('UPDATE yearly_goals SET owner = ? WHERE owner = ?');
+      const updLogActor = db.prepare('UPDATE activity_logs SET actor = ? WHERE actor = ?');
+      const updLinkBy = db.prepare('UPDATE task_links SET created_by = ? WHERE created_by = ?');
+      for (const [oldName, newName] of renamePairs) {
+        const oldExists = db.prepare('SELECT 1 FROM members WHERE name = ?').get(oldName);
+        const newExists = db.prepare('SELECT 1 FROM members WHERE name = ?').get(newName);
+        if (oldExists && !newExists) {
+          updMember.run(newName, oldName);
+          updEval.run(newName, oldName);
+          updGoalOwner.run(newName, oldName);
+          updLogActor.run(newName, oldName);
+          updLinkBy.run(newName, oldName);
+          updatedCount += 1;
+        }
+      }
+    });
+    return updatedCount;
+  }
+
   initializeIfNeeded();
+  migrateLegacyDefaultMemberNames();
 
   // ===== 조회 / 스냅샷 =====
   function getMembers(includeInactive) {
@@ -532,11 +623,14 @@ function openDatabase(options) {
     }));
 
     const schedules = db.prepare(
-      'SELECT member_name, work_date, work_type, note, updated_at FROM work_schedules ORDER BY work_date ASC, member_name ASC'
+      'SELECT member_name, work_date, work_type, start_time, end_time, work_hours, note, updated_at FROM work_schedules ORDER BY work_date ASC, member_name ASC'
     ).all().map(s => ({
       memberName: s.member_name,
       workDate: s.work_date,
       workType: s.work_type,
+      startTime: s.start_time || '',
+      endTime: s.end_time || '',
+      workHours: Number(s.work_hours) || 0,
       note: s.note,
       updatedAt: s.updated_at
     }));
@@ -1007,10 +1101,13 @@ function openDatabase(options) {
       const memberSet = new Set(db.prepare('SELECT name FROM members WHERE active = 1').all().map(r => r.name));
       const delStmt = db.prepare('DELETE FROM work_schedules WHERE member_name = ? AND work_date = ?');
       const upStmt = db.prepare(
-        `INSERT INTO work_schedules (member_name, work_date, work_type, note, updated_at)
-         VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO work_schedules (member_name, work_date, work_type, start_time, end_time, work_hours, note, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(member_name, work_date) DO UPDATE SET
            work_type = excluded.work_type,
+           start_time = excluded.start_time,
+           end_time = excluded.end_time,
+           work_hours = excluded.work_hours,
            note = excluded.note,
            updated_at = excluded.updated_at`
       );
@@ -1030,7 +1127,15 @@ function openDatabase(options) {
           if (!core.SCHEDULE_TYPES.includes(workType)) {
             throw new Error(`올바르지 않은 근무 유형입니다: ${workType}`);
           }
-          upStmt.run(memberName, workDate, workType, note, nowIso);
+          const meta = core.SCHEDULE_META[workType];
+          const startTime = workType === '휴가'
+            ? ''
+            : String(item.startTime || (meta && meta.defaultStart) || '').trim();
+          const endTime = workType === '휴가'
+            ? ''
+            : String(item.endTime || (meta && meta.defaultEnd) || '').trim();
+          const workHours = core.calcWorkHours(workType, startTime, endTime);
+          upStmt.run(memberName, workDate, workType, startTime, endTime, workHours, note, nowIso);
           changed += 1;
         }
       }
@@ -1112,6 +1217,40 @@ function openDatabase(options) {
         'DELETE FROM yearly_goals; ' +
         'DELETE FROM work_schedules;'
       );
+    });
+    ensureDailyBackup();
+    return { ok: true };
+  }
+
+  /**
+   * 기존 가입 계정과 세션은 유지한 채 풍부한 샘플 데이터(6인 목표·과제·업무일지·근무계획·연결망·역량평가)를 채운다.
+   */
+  function seedSampleData() {
+    try {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const prePath = path.join(BACKUP_DIR, `pre-seed-${stamp}.db`).replace(/'/g, "''");
+      db.exec(`VACUUM INTO '${prePath}'`);
+    } catch (e) {
+      logger.warning('샘플 데이터 생성 전 안전 DB 백업 실패', e);
+    }
+
+    runInTransaction(() => {
+      const existingAccounts = {};
+      db.prepare('SELECT name, salt, hash, role FROM accounts').all().forEach(a => {
+        existingAccounts[a.name] = a;
+      });
+      const existingSessions = db.prepare('SELECT token, member_name, expires_at, created_at FROM sessions').all();
+      db.exec(
+        'DELETE FROM competency_peer; DELETE FROM competency_self; DELETE FROM profiles; ' +
+        'DELETE FROM task_links; DELETE FROM work_logs; DELETE FROM tasks; ' +
+        'DELETE FROM yearly_goals; DELETE FROM work_schedules; DELETE FROM accounts; DELETE FROM members;'
+      );
+      insertSnapshotInternal(core.buildSeedSnapshot(), existingAccounts);
+      const insSess = db.prepare('INSERT OR IGNORE INTO sessions (token, member_name, expires_at, created_at) VALUES (?, ?, ?, ?)');
+      for (const s of existingSessions) {
+        const hasMember = db.prepare('SELECT name FROM members WHERE name = ?').get(s.member_name);
+        if (hasMember) insSess.run(s.token, s.member_name, s.expires_at, s.created_at);
+      }
     });
     ensureDailyBackup();
     return { ok: true };
@@ -1225,6 +1364,8 @@ function openDatabase(options) {
     exportPersonalData,
     restoreFromSnapshot,
     clearBusinessData,
+    seedSampleData,
+    migrateLegacyDefaultMemberNames,
     listDailyBackups,
     ensureDailyBackup,
     close

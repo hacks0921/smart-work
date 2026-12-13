@@ -8,8 +8,8 @@
   'use strict';
 
   // ===== 공통 상수 =====
-  const DEFAULT_ADMIN = '서(PL)';
-  const DEFAULT_MEMBERS = ['박 책임', '이 책임', '이 선임', '정 선임', '최 선임'];
+  const DEFAULT_ADMIN = '서종학';
+  const DEFAULT_MEMBERS = ['박정수', '이정식', '이지민', '정영석', '최은혁'];
   const CATEGORIES = ['기술개발', '검사자동화', 'AI/DL 모델 개발', 'Recipe 개선', '운영 및 품질 대응', '기타'];
   const TASK_STATUSES = ['계획', '진행', '완료', '지연'];
   const GOAL_STATUSES = ['진행', '완료', '보류'];
@@ -17,14 +17,19 @@
   const LINK_RELATIONS = ['협업', '선행', '데이터공유', '기술지원'];
   const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
   const GRANULARITIES = ['day', 'week', 'month'];
+  const DEFAULT_WORK_START = '08:30';
+  const DEFAULT_WORK_END = '17:30';
+  const LUNCH_START_MIN = 12 * 60;
+  const LUNCH_END_MIN = 13 * 60;
+  const STANDARD_DAILY_HOURS = 8;
   const SCHEDULE_TYPES = ['출근', 'FT', '휴가', '반차', '재택', '출장/교육'];
   const SCHEDULE_META = {
-    '출근': { cls: 'sch-work', color: '#169b72', bg: '#e8f7f1', short: '출근' },
-    'FT': { cls: 'sch-ft', color: '#3867e8', bg: '#edf2ff', short: 'FT' },
-    '휴가': { cls: 'sch-vac', color: '#d64d58', bg: '#ffebed', short: '휴가' },
-    '반차': { cls: 'sch-half', color: '#d88a18', bg: '#fff4df', short: '반차' },
-    '재택': { cls: 'sch-home', color: '#8b5cf6', bg: '#f3edff', short: '재택' },
-    '출장/교육': { cls: 'sch-trip', color: '#0891b2', bg: '#e6f7fa', short: '출장' }
+    '출근': { cls: 'sch-work', color: '#169b72', bg: '#e8f7f1', short: '출근', defaultStart: '08:30', defaultEnd: '17:30', defaultHours: 8 },
+    'FT': { cls: 'sch-ft', color: '#3867e8', bg: '#edf2ff', short: 'FT', defaultStart: '08:30', defaultEnd: '17:30', defaultHours: 8 },
+    '휴가': { cls: 'sch-vac', color: '#d64d58', bg: '#ffebed', short: '휴가', defaultStart: '', defaultEnd: '', defaultHours: 0 },
+    '반차': { cls: 'sch-half', color: '#d88a18', bg: '#fff4df', short: '반차', defaultStart: '13:00', defaultEnd: '17:00', defaultHours: 4 },
+    '재택': { cls: 'sch-home', color: '#8b5cf6', bg: '#f3edff', short: '재택', defaultStart: '08:30', defaultEnd: '17:30', defaultHours: 8 },
+    '출장/교육': { cls: 'sch-trip', color: '#0891b2', bg: '#e6f7fa', short: '출장', defaultStart: '08:30', defaultEnd: '17:30', defaultHours: 8 }
   };
 
   const MEMBER_COLORS = ['#3867e8', '#169b72', '#d88a18', '#8b5cf6', '#d64d58', '#0891b2', '#db2777', '#65a30d'];
@@ -89,7 +94,7 @@
   ];
 
   const SEED_PROFILES = {
-    '서(PL)': {
+    '서종학': {
       role: 'PL',
       certs: ['6시그마 MBB', 'Spotfire Expert'],
       official: { ax: 'AX Level 2 (추정 · 확인 필요)', mas: '확인 필요' },
@@ -103,7 +108,7 @@
       },
       status: '초기 정보 입력 · 공식 인증 등급 확인 필요'
     },
-    '박 책임': {
+    '박정수': {
       role: '파트원',
       certs: ['6시그마 GB (추정 · 확인 필요)'],
       official: { ax: 'AX Level 2', mas: '확인 필요' },
@@ -117,7 +122,7 @@
       },
       status: '초기 정보 입력 · 6시그마 등급 확인 필요'
     },
-    '이 책임': {
+    '이정식': {
       role: '파트원',
       certs: [],
       official: { ax: 'AX Level 1', mas: '확인 필요' },
@@ -131,7 +136,7 @@
       },
       status: '초기 정보 입력 · 실제 수행 사례 확인 필요'
     },
-    '이 선임': {
+    '이지민': {
       role: '파트원',
       certs: [],
       official: { ax: 'AX Level 1', mas: '확인 필요' },
@@ -145,7 +150,7 @@
       },
       status: '초기 정보 입력 · 자격 및 과제 상태 확인 필요'
     },
-    '정 선임': {
+    '정영석': {
       role: '파트원',
       certs: [],
       official: { ax: 'AX Level 1', mas: '확인 필요' },
@@ -159,7 +164,7 @@
       },
       status: '초기 정보 입력 · Spotfire 등급 확인 필요'
     },
-    '최 선임': {
+    '최은혁': {
       role: '신규 전입',
       certs: [],
       official: { ax: '확인 필요', mas: '확인 필요' },
@@ -176,11 +181,11 @@
   };
 
   const INITIAL_ASSESSMENT_SEED = {
-    '박 책임': { self: [4.5, 4.7, 4.5, 4.1, 4.0, 4.2], peer: [4.4, 4.6, 4.4, 4.0, 3.9, 4.1], pl: [4.6, 4.8, 4.6, 4.2, 4.1, 4.3] },
-    '서(PL)': { self: [4.3, 4.3, 4.2, 3.9, 3.6, 4.0], peer: [4.2, 4.3, 4.1, 3.8, 3.5, 3.9], pl: [4.3, 4.4, 4.2, 3.9, 3.7, 4.0] },
-    '이 책임': { self: [3.8, 3.9, 3.7, 3.0, 4.6, 3.4], peer: [3.7, 3.8, 3.6, 2.9, 4.5, 3.3], pl: [3.9, 4.0, 3.8, 3.0, 4.7, 3.5] },
-    '이 선임': { self: [3.5, 3.4, 3.5, 4.0, 3.2, 3.4], peer: [3.5, 3.4, 3.6, 3.9, 3.2, 3.4], pl: [3.6, 3.5, 3.7, 4.0, 3.3, 3.5] },
-    '정 선임': { self: [2.9, 2.8, 2.7, 2.8, 2.6, 2.7], peer: [2.8, 2.7, 2.7, 2.7, 2.5, 2.6], pl: [3.0, 2.9, 2.8, 2.9, 2.7, 2.8] }
+    '박정수': { self: [4.5, 4.7, 4.5, 4.1, 4.0, 4.2], peer: [4.4, 4.6, 4.4, 4.0, 3.9, 4.1], pl: [4.6, 4.8, 4.6, 4.2, 4.1, 4.3] },
+    '서종학': { self: [4.3, 4.3, 4.2, 3.9, 3.6, 4.0], peer: [4.2, 4.3, 4.1, 3.8, 3.5, 3.9], pl: [4.3, 4.4, 4.2, 3.9, 3.7, 4.0] },
+    '이정식': { self: [3.8, 3.9, 3.7, 3.0, 4.6, 3.4], peer: [3.7, 3.8, 3.6, 2.9, 4.5, 3.3], pl: [3.9, 4.0, 3.8, 3.0, 4.7, 3.5] },
+    '이지민': { self: [3.5, 3.4, 3.5, 4.0, 3.2, 3.4], peer: [3.5, 3.4, 3.6, 3.9, 3.2, 3.4], pl: [3.6, 3.5, 3.7, 4.0, 3.3, 3.5] },
+    '정영석': { self: [2.9, 2.8, 2.7, 2.8, 2.6, 2.7], peer: [2.8, 2.7, 2.7, 2.7, 2.5, 2.6], pl: [3.0, 2.9, 2.8, 2.9, 2.7, 2.8] }
   };
 
   // ===== 로컬 타임존 기준 날짜 유틸리티 =====
@@ -268,6 +273,68 @@
     return Math.round((Number(n) || 0) * 10) / 10;
   }
 
+  function parseTimeMinutes(hhmm) {
+    const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(hhmm || '').trim());
+    if (!m) return null;
+    return Number(m[1]) * 60 + Number(m[2]);
+  }
+
+  /**
+   * 근무유형과 출퇴근 시각(HH:MM)을 바탕으로 점심시간(12:00~13:00) 겹침을 제외한 실근무시간(h)을 계산한다.
+   * 출근 기본 08:30~17:30 → 9시간 - 점심 1시간 = 8시간.
+   * @param {string} workType
+   * @param {string} [startTime]
+   * @param {string} [endTime]
+   */
+  function calcWorkHours(workType, startTime, endTime) {
+    if (!workType || workType === '휴가') return 0;
+    const meta = SCHEDULE_META[workType];
+    if (!meta) return 0;
+    const sMin = parseTimeMinutes(startTime);
+    const eMin = parseTimeMinutes(endTime);
+    if (sMin !== null && eMin !== null && eMin > sMin) {
+      const lunchOverlap = Math.max(0, Math.min(eMin, LUNCH_END_MIN) - Math.max(sMin, LUNCH_START_MIN));
+      return roundHours(Math.max(0, eMin - sMin - lunchOverlap) / 60);
+    }
+    return meta.defaultHours;
+  }
+
+  function normalizeScheduleEntry(s) {
+    if (!s || !SCHEDULE_TYPES.includes(s.workType)) return null;
+    const meta = SCHEDULE_META[s.workType];
+    const startTime = s.workType === '휴가'
+      ? ''
+      : (parseTimeMinutes(s.startTime) !== null ? String(s.startTime).trim() : meta.defaultStart);
+    const endTime = s.workType === '휴가'
+      ? ''
+      : (parseTimeMinutes(s.endTime) !== null ? String(s.endTime).trim() : meta.defaultEnd);
+    const hasValidHours = s.workHours !== undefined && s.workHours !== null && s.workHours !== '' && Number.isFinite(Number(s.workHours))
+      && (s.workType === '휴가' || Number(s.workHours) > 0);
+    const workHours = (parseTimeMinutes(s.startTime) !== null && parseTimeMinutes(s.endTime) !== null)
+      ? calcWorkHours(s.workType, startTime, endTime)
+      : (hasValidHours ? roundHours(s.workHours) : calcWorkHours(s.workType, startTime, endTime));
+    return {
+      workType: s.workType,
+      startTime,
+      endTime,
+      workHours,
+      note: s.note || ''
+    };
+  }
+
+  function countWeekdaysInRange(startIso, endIso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(startIso || '')) || !/^\d{4}-\d{2}-\d{2}$/.test(String(endIso || ''))) return 0;
+    let cur = new Date(startIso + 'T00:00:00');
+    const end = new Date(endIso + 'T00:00:00');
+    let count = 0;
+    while (cur <= end) {
+      const wd = cur.getDay();
+      if (wd >= 1 && wd <= 5) count += 1;
+      cur.setDate(cur.getDate() + 1);
+    }
+    return count;
+  }
+
   /**
    * 일 / 주 / 월 단위 시계열 버킷 배열을 생성한다.
    * @param {'day'|'week'|'month'} granularity
@@ -334,9 +401,30 @@
     const tasks = snapshot.tasks || [];
     const logs = snapshot.logs || [];
     const links = snapshot.links || [];
+    const schedules = snapshot.schedules || [];
+    const expectedWorkHours = countWeekdaysInRange(rangeStart, rangeEnd) * STANDARD_DAILY_HOURS;
+
+    const schByKey = {};
+    for (const rawS of schedules) {
+      if (!rawS || !rawS.memberName || !rawS.workDate) continue;
+      const norm = normalizeScheduleEntry(rawS);
+      if (!norm) continue;
+      schByKey[`${rawS.memberName}|${rawS.workDate}`] = {
+        memberName: rawS.memberName,
+        workDate: rawS.workDate,
+        ...norm
+      };
+    }
+    const allNormalizedSchedules = Object.values(schByKey);
 
     const taskById = {};
     tasks.forEach(t => { taskById[t.id] = t; });
+
+    const emptySchCounter = () => {
+      const c = {};
+      SCHEDULE_TYPES.forEach(t => { c[t] = 0; });
+      return c;
+    };
 
     const memberComparison = activeMembers.map((m, idx) => {
       const name = m.name;
@@ -353,6 +441,30 @@
       const myPeriodLogs = myAllLogs.filter(l => inRange(l.logDate, rangeStart, rangeEnd));
       const periodHours = roundHours(myPeriodLogs.reduce((s, l) => s + (Number(l.hours) || 0), 0));
       const totalHours = roundHours(myAllLogs.reduce((s, l) => s + (Number(l.hours) || 0), 0));
+
+      const periodLogsDetailed = myPeriodLogs
+        .slice()
+        .sort((a, b) => String(b.logDate || '').localeCompare(String(a.logDate || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+        .map(l => {
+          const tObj = taskById[l.taskId];
+          return {
+            id: l.id,
+            taskId: l.taskId,
+            taskTitle: tObj ? tObj.title : '(연결 과제 없음)',
+            logDate: l.logDate,
+            hours: roundHours(l.hours),
+            note: l.note || '',
+            statusSnapshot: l.statusSnapshot || (tObj ? tObj.status : '진행')
+          };
+        });
+
+      const myPeriodSchedules = allNormalizedSchedules.filter(s => s.memberName === name && inRange(s.workDate, rangeStart, rangeEnd));
+      const scheduleSummary = emptySchCounter();
+      myPeriodSchedules.forEach(s => {
+        if (scheduleSummary[s.workType] !== undefined) scheduleSummary[s.workType] += 1;
+      });
+      const periodWorkHours = roundHours(myPeriodSchedules.reduce((sum, s) => sum + s.workHours, 0));
+      const workHoursDelta = roundHours(periodWorkHours - expectedWorkHours);
 
       const periodTaskSet = new Set();
       myPeriodLogs.forEach(l => { if (l.taskId) periodTaskSet.add(l.taskId); });
@@ -375,13 +487,37 @@
       const bucketStats = buckets.map(b => {
         const bLogs = myAllLogs.filter(l => inRange(l.logDate, b.start, b.end));
         const bTaskSet = new Set(bLogs.map(l => l.taskId).filter(Boolean));
+        const isDayBucket = b.start === b.end;
+        const bDate = new Date(b.start + 'T00:00:00');
+        const wd = bDate.getDay();
+        const isWeekend = isDayBucket ? (wd === 0 || wd === 6) : false;
+        const isToday = isDayBucket ? (b.start === today) : inRange(today, b.start, b.end);
+
+        const bSchList = isDayBucket
+          ? (schByKey[`${name}|${b.start}`] ? [schByKey[`${name}|${b.start}`]] : [])
+          : myPeriodSchedules.filter(s => inRange(s.workDate, b.start, b.end));
+        const bWorkHours = roundHours(bSchList.reduce((sum, s) => sum + s.workHours, 0));
+        const daySch = isDayBucket ? (bSchList[0] || null) : null;
+
         return {
           key: b.key,
+          start: b.start,
+          end: b.end,
           label: b.label,
           shortLabel: b.shortLabel,
+          isWeekend,
+          isToday,
           logCount: bLogs.length,
           taskCount: bTaskSet.size,
-          hours: roundHours(bLogs.reduce((s, l) => s + (Number(l.hours) || 0), 0))
+          hours: roundHours(bLogs.reduce((s, l) => s + (Number(l.hours) || 0), 0)),
+          workHours: bWorkHours,
+          workType: daySch ? daySch.workType : '',
+          startTime: daySch ? daySch.startTime : '',
+          endTime: daySch ? daySch.endTime : '',
+          schNote: daySch ? daySch.note : '',
+          ftDays: bSchList.filter(s => s.workType === 'FT').length,
+          vacDays: bSchList.filter(s => s.workType === '휴가').length,
+          halfDays: bSchList.filter(s => s.workType === '반차').length
         };
       });
 
@@ -400,6 +536,11 @@
         periodLogCount: myPeriodLogs.length,
         periodHours,
         totalHours,
+        periodWorkHours,
+        expectedWorkHours,
+        workHoursDelta,
+        scheduleSummary,
+        periodLogs: periodLogsDetailed,
         linkCount: myLinks.length,
         crossMemberLinks,
         buckets: bucketStats
@@ -438,6 +579,11 @@
       return s && t && s.owner !== t.owner;
     }).length;
     const schState = computeScheduleMatrix(snapshot, { mode: 'week', anchorDate: today, now: o.now });
+    const totalWorkHours = roundHours(memberComparison.reduce((s, m) => s + m.periodWorkHours, 0));
+    const avgWorkHours = memberComparison.length ? roundHours(totalWorkHours / memberComparison.length) : 0;
+    const totalFtDays = memberComparison.reduce((s, m) => s + (m.scheduleSummary['FT'] || 0), 0);
+    const totalVacDays = memberComparison.reduce((s, m) => s + (m.scheduleSummary['휴가'] || 0), 0);
+    const totalHalfDays = memberComparison.reduce((s, m) => s + (m.scheduleSummary['반차'] || 0), 0);
 
     return {
       granularity,
@@ -462,6 +608,12 @@
         periodLogs: periodLogsAll.length,
         periodHours: roundHours(periodLogsAll.reduce((s, l) => s + (Number(l.hours) || 0), 0)),
         totalHours: roundHours(logs.reduce((s, l) => s + (Number(l.hours) || 0), 0)),
+        totalWorkHours,
+        avgWorkHours,
+        expectedWorkHours,
+        totalFtDays,
+        totalVacDays,
+        totalHalfDays,
         totalLinks: links.length,
         crossMemberLinks: crossLinksAll
       }
@@ -529,11 +681,9 @@
     const schMap = {};
     for (const s of (snap.schedules || [])) {
       if (!s || !s.memberName || !s.workDate) continue;
-      if (!SCHEDULE_TYPES.includes(s.workType)) continue;
-      schMap[`${s.memberName}|${s.workDate}`] = {
-        workType: s.workType,
-        note: s.note || ''
-      };
+      const norm = normalizeScheduleEntry(s);
+      if (!norm) continue;
+      schMap[`${s.memberName}|${s.workDate}`] = norm;
     }
 
     const emptyCounter = () => {
@@ -544,28 +694,38 @@
 
     const dailySummary = {};
     days.forEach(d => { dailySummary[d.date] = emptyCounter(); });
+    const expectedWorkHours = days.filter(d => !d.isWeekend).length * STANDARD_DAILY_HOURS;
 
     const rows = members.map(m => {
       const summary = emptyCounter();
+      let totalWorkHours = 0;
       const cells = days.map(d => {
         const found = schMap[`${m.name}|${d.date}`];
         const workType = found ? found.workType : '';
+        const startTime = found ? found.startTime : '';
+        const endTime = found ? found.endTime : '';
+        const workHours = found ? found.workHours : 0;
         const note = found ? found.note : '';
         if (workType) {
           summary[workType] += 1;
           dailySummary[d.date][workType] += 1;
+          totalWorkHours += workHours;
         } else if (!d.isWeekend) {
           summary.unrecorded += 1;
           dailySummary[d.date].unrecorded += 1;
         }
-        return { date: d.date, workType, note };
+        return { date: d.date, workType, startTime, endTime, workHours, note };
       });
+      const roundedTotal = roundHours(totalWorkHours);
       return {
         name: m.name,
         color: memberColor(m.name, allPeopleNames),
         isAdmin: !!m.isAdmin,
         cells,
-        summary
+        summary,
+        totalWorkHours: roundedTotal,
+        expectedWorkHours,
+        workHoursDelta: roundHours(roundedTotal - expectedWorkHours)
       };
     });
 
@@ -573,6 +733,9 @@
     const todaySchedules = members.map(m => {
       const found = schMap[`${m.name}|${today}`];
       const workType = found ? found.workType : '';
+      const startTime = found ? found.startTime : '';
+      const endTime = found ? found.endTime : '';
+      const workHours = found ? found.workHours : 0;
       const note = found ? found.note : '';
       if (workType) todaySummary[workType] += 1;
       else todaySummary.unrecorded += 1;
@@ -581,6 +744,9 @@
         color: memberColor(m.name, allPeopleNames),
         isAdmin: !!m.isAdmin,
         workType,
+        startTime,
+        endTime,
+        workHours,
         note
       };
     });
@@ -806,12 +972,17 @@
       { name: DEFAULT_ADMIN, role: 'PL', sortOrder: 0, isAdmin: true, active: 1 },
       ...DEFAULT_MEMBERS.map((name, idx) => ({
         name,
-        role: name === '최 선임' ? '신규 전입' : '파트원',
+        role: name === '최은혁' ? '신규 전입' : '파트원',
         sortOrder: idx + 1,
         isAdmin: false,
         active: 1
       }))
     ];
+
+    const weekMon = mondayOf(today);
+    const prevMon = addDaysISO(weekMon, -7);
+    const dAt = offset => addDaysISO(weekMon, offset);
+    const pAt = offset => addDaysISO(prevMon, offset);
 
     const goals = [
       {
@@ -853,39 +1024,65 @@
     ];
 
     const tasks = [
-      { id: 't1', goalId: 'g1', owner: '박 책임', title: 'AP4 DL Filtering 조건 개선', category: 'AI/DL 모델 개발', priority: '상', status: '진행', startDate: datePlus(-14, now), dueDate: datePlus(5, now), completedAt: null, estimatedHours: 24, memo: 'Non-killer 불량 재분류 조건 튜닝 및 양산 검증' },
-      { id: 't2', goalId: 'g1', owner: '최 선임', title: '신규 DL 모델 테스트 데이터셋 정제', category: 'AI/DL 모델 개발', priority: '중', status: '진행', startDate: datePlus(-10, now), dueDate: datePlus(7, now), completedAt: null, estimatedHours: 16, memo: '라벨링 정합성 검수 및 성능 벤치마크' },
-      { id: 't3', goalId: 'g1', owner: '서(PL)', title: '연간 AI 과제 양산 적용 기준 수립', category: 'AI/DL 모델 개발', priority: '상', status: '완료', startDate: datePlus(-21, now), dueDate: datePlus(-3, now), completedAt: datePlus(-4, now), estimatedHours: 10, memo: '평가 지표 및 롤백 가이드 배포' },
-      { id: 't4', goalId: 'g2', owner: '이 책임', title: 'PI 돌출 검사 자동판정 로직 개발', category: '검사자동화', priority: '상', status: '진행', startDate: datePlus(-12, now), dueDate: datePlus(4, now), completedAt: null, estimatedHours: 28, memo: 'C# 설비 인터페이스 연동 및 예외 처리' },
-      { id: 't5', goalId: 'g2', owner: '이 선임', title: 'ADJ Recipe 고정좌표 최적화', category: 'Recipe 개선', priority: '중', status: '완료', startDate: datePlus(-18, now), dueDate: datePlus(-2, now), completedAt: datePlus(-2, now), estimatedHours: 14, memo: 'Recipe 조건 개선 후 수율 확인 완료' },
-      { id: 't6', goalId: 'g2', owner: '박 책임', title: '자동판정 설비 광학계 편차 점검', category: '설비 이해도', priority: '중', status: '계획', startDate: datePlus(0, now), dueDate: datePlus(10, now), completedAt: null, estimatedHours: 12, memo: '설비 간 조명 편차 캘리브레이션' },
-      { id: 't7', goalId: 'g3', owner: '정 선임', title: '반복 불량 패턴 Spotfire 대시보드', category: '운영 및 품질 대응', priority: '상', status: '진행', startDate: datePlus(-9, now), dueDate: datePlus(3, now), completedAt: null, estimatedHours: 18, memo: '공정별 이상 알림 시각화 구축' },
-      { id: 't8', goalId: 'g3', owner: '이 선임', title: '자동판정 결과 Spotfire 연동 검증', category: '데이터 분석·활용', priority: '중', status: '진행', startDate: datePlus(-6, now), dueDate: datePlus(6, now), completedAt: null, estimatedHours: 12, memo: '데이터 정합성 점검' },
-      { id: 't9', goalId: 'g3', owner: '이 책임', title: '설비 알람 로그 자동 파서 구현', category: '기술개발', priority: '하', status: '지연', startDate: datePlus(-15, now), dueDate: datePlus(-1, now), completedAt: null, estimatedHours: 10, memo: '예외 포맷 보완 필요' }
+      { id: 't1', goalId: 'g1', owner: '박정수', title: 'AP4 DL Filtering 조건 개선', category: 'AI/DL 모델 개발', priority: '상', status: '진행', startDate: pAt(0), dueDate: dAt(10), completedAt: null, estimatedHours: 24, memo: 'Non-killer 불량 재분류 조건 튜닝 및 양산 검증' },
+      { id: 't2', goalId: 'g1', owner: '최은혁', title: '신규 DL 모델 테스트 데이터셋 정제', category: 'AI/DL 모델 개발', priority: '중', status: '진행', startDate: pAt(1), dueDate: dAt(12), completedAt: null, estimatedHours: 16, memo: '라벨링 정합성 검수 및 성능 벤치마크' },
+      { id: 't3', goalId: 'g1', owner: '서종학', title: '연간 AI 과제 양산 적용 기준 수립', category: 'AI/DL 모델 개발', priority: '상', status: '완료', startDate: pAt(-7), dueDate: dAt(-1), completedAt: pAt(4), estimatedHours: 10, memo: '평가 지표 및 롤백 가이드 배포' },
+      { id: 't4', goalId: 'g2', owner: '이정식', title: 'PI 돌출 검사 자동판정 로직 개발', category: '검사자동화', priority: '상', status: '진행', startDate: pAt(0), dueDate: dAt(9), completedAt: null, estimatedHours: 28, memo: 'C# 설비 인터페이스 연동 및 예외 처리' },
+      { id: 't5', goalId: 'g2', owner: '이지민', title: 'ADJ Recipe 고정좌표 최적화', category: 'Recipe 개선', priority: '중', status: '완료', startDate: pAt(-4), dueDate: pAt(4), completedAt: pAt(4), estimatedHours: 14, memo: 'Recipe 조건 개선 후 수율 확인 완료' },
+      { id: 't6', goalId: 'g2', owner: '박정수', title: '자동판정 설비 광학계 편차 점검', category: '설비 이해도', priority: '중', status: '계획', startDate: dAt(1), dueDate: dAt(14), completedAt: null, estimatedHours: 12, memo: '설비 간 조명 편차 캘리브레이션' },
+      { id: 't7', goalId: 'g3', owner: '정영석', title: '반복 불량 패턴 Spotfire 대시보드', category: '운영 및 품질 대응', priority: '상', status: '진행', startDate: pAt(1), dueDate: dAt(7), completedAt: null, estimatedHours: 18, memo: '공정별 이상 알림 시각화 구축' },
+      { id: 't8', goalId: 'g3', owner: '이지민', title: '자동판정 결과 Spotfire 연동 검증', category: '데이터 분석·활용', priority: '중', status: '진행', startDate: pAt(3), dueDate: dAt(11), completedAt: null, estimatedHours: 12, memo: '데이터 정합성 점검' },
+      { id: 't9', goalId: 'g3', owner: '이정식', title: '설비 알람 로그 자동 파서 구현', category: '기술개발', priority: '하', status: '지연', startDate: pAt(-2), dueDate: dAt(-1), completedAt: null, estimatedHours: 10, memo: '예외 포맷 보완 필요' },
+      { id: 't10', goalId: 'g3', owner: '서종학', title: '분기별 파트 기술역량·업무 로드 밸런싱', category: '운영 및 품질 대응', priority: '중', status: '진행', startDate: dAt(0), dueDate: dAt(14), completedAt: null, estimatedHours: 8, memo: '주간 FT/휴가 반영한 과제 배분 조율' },
+      { id: 't11', goalId: 'g2', owner: '정영석', title: '주간 공정 품질 리포트 자동 생성 스크립트', category: '검사자동화', priority: '중', status: '진행', startDate: dAt(0), dueDate: dAt(8), completedAt: null, estimatedHours: 14, memo: 'Excel/Spotfire 집계 시간 단축' },
+      { id: 't12', goalId: 'g1', owner: '최은혁', title: '검사 광학계 결함 이미지 전처리 파이프라인', category: '기술개발', priority: '중', status: '계획', startDate: dAt(2), dueDate: dAt(16), completedAt: null, estimatedHours: 12, memo: '노이즈 제거 필터 비교 테스트' }
     ];
 
     const logs = [
-      { id: 'l1', taskId: 't1', owner: '박 책임', logDate: datePlus(-5, now), hours: 4.5, note: 'Non-killer 후보군 데이터 추출 및 분포 확인', statusSnapshot: '진행' },
-      { id: 'l2', taskId: 't1', owner: '박 책임', logDate: datePlus(-1, now), hours: 5.0, note: '임계치 파라미터 3종 비교 검증', statusSnapshot: '진행' },
-      { id: 'l3', taskId: 't2', owner: '최 선임', logDate: datePlus(-4, now), hours: 3.5, note: '오라벨 이미지 120건 재검수', statusSnapshot: '진행' },
-      { id: 'l4', taskId: 't2', owner: '최 선임', logDate: today, hours: 3.0, note: '검증셋 F1-score 측정', statusSnapshot: '진행' },
-      { id: 'l5', taskId: 't3', owner: '서(PL)', logDate: datePlus(-6, now), hours: 3.0, note: '현장 적용 승인 기준 초안 리뷰', statusSnapshot: '완료' },
-      { id: 'l6', taskId: 't4', owner: '이 책임', logDate: datePlus(-3, now), hours: 6.0, note: '설비 DLL 인터페이스 연동 테스트', statusSnapshot: '진행' },
-      { id: 'l7', taskId: 't4', owner: '이 책임', logDate: today, hours: 4.0, note: '실 설비 시뮬레이터 응답 시간 튜닝', statusSnapshot: '진행' },
-      { id: 'l8', taskId: 't5', owner: '이 선임', logDate: datePlus(-7, now), hours: 4.0, note: '고정좌표 Recipe 조건 1차 반영', statusSnapshot: '진행' },
-      { id: 'l9', taskId: 't5', owner: '이 선임', logDate: datePlus(-2, now), hours: 3.5, note: '양산 라인 안정성 확인 후 완료 처리', statusSnapshot: '완료' },
-      { id: 'l10', taskId: 't7', owner: '정 선임', logDate: datePlus(-3, now), hours: 5.0, note: 'Spotfire Pareto 차트 및 알람 계산식 구성', statusSnapshot: '진행' },
-      { id: 'l11', taskId: 't7', owner: '정 선임', logDate: datePlus(-1, now), hours: 4.5, note: '공정 조건별 편차 테이블 연결', statusSnapshot: '진행' },
-      { id: 'l12', taskId: 't8', owner: '이 선임', logDate: today, hours: 2.5, note: '자동판정 로그 DB 테이블과 Spotfire 조인 확인', statusSnapshot: '진행' }
+      // 서종학 (이번 주 3건 + 지난 주 2건)
+      { id: 'l1', taskId: 't3', owner: '서종학', logDate: pAt(2), hours: 3.5, note: '양산 적용 승인 지표 1차 검토', statusSnapshot: '진행' },
+      { id: 'l2', taskId: 't3', owner: '서종학', logDate: pAt(4), hours: 4.0, note: '최종 가이드 문서화 및 완료 배포', statusSnapshot: '완료' },
+      { id: 'l3', taskId: 't10', owner: '서종학', logDate: dAt(0), hours: 2.5, note: '주간 파트 과제 우선순위 및 리소스 점검', statusSnapshot: '진행' },
+      { id: 'l4', taskId: 't10', owner: '서종학', logDate: dAt(2), hours: 3.0, note: 'FT/휴가 일정 반영해 대시보드 일정 조정', statusSnapshot: '진행' },
+      { id: 'l5', taskId: 't10', owner: '서종학', logDate: dAt(4), hours: 2.0, note: '신규 전입 인력 온보딩 과제 중간 리뷰', statusSnapshot: '진행' },
+      // 박정수 (이번 주 3건 + 지난 주 2건)
+      { id: 'l6', taskId: 't1', owner: '박정수', logDate: pAt(1), hours: 4.5, note: 'Non-killer 후보군 데이터 추출 및 분포 확인', statusSnapshot: '진행' },
+      { id: 'l7', taskId: 't1', owner: '박정수', logDate: pAt(4), hours: 5.0, note: '임계치 파라미터 3종 비교 검증', statusSnapshot: '진행' },
+      { id: 'l8', taskId: 't1', owner: '박정수', logDate: dAt(0), hours: 5.5, note: 'AP4 DL 모델 오검 케이스 42건 원인 분류', statusSnapshot: '진행' },
+      { id: 'l9', taskId: 't1', owner: '박정수', logDate: dAt(2), hours: 4.0, note: '재검률 28% 절감 조건 검증 완료', statusSnapshot: '진행' },
+      { id: 'l10', taskId: 't6', owner: '박정수', logDate: dAt(3), hours: 3.5, note: 'A호기/B호기 조명 휘도 편차 측정', statusSnapshot: '계획' },
+      // 이정식 (이번 주 3건 + 지난 주 2건)
+      { id: 'l11', taskId: 't4', owner: '이정식', logDate: pAt(2), hours: 6.0, note: '설비 DLL 인터페이스 연동 테스트', statusSnapshot: '진행' },
+      { id: 'l12', taskId: 't9', owner: '이정식', logDate: pAt(4), hours: 3.5, note: '비정상 알람 포맷 3종 예외 처리 보완', statusSnapshot: '지연' },
+      { id: 'l13', taskId: 't4', owner: '이정식', logDate: dAt(0), hours: 5.0, note: '실 설비 시뮬레이터 응답 시간 튜닝', statusSnapshot: '진행' },
+      { id: 'l14', taskId: 't4', owner: '이정식', logDate: dAt(1), hours: 4.5, note: 'PI 돌출 임계 판정 스레드 안정화', statusSnapshot: '진행' },
+      { id: 'l15', taskId: 't9', owner: '이정식', logDate: dAt(4), hours: 3.0, note: '파서 정규식 오류 수정 및 로그 검증', statusSnapshot: '진행' },
+      // 이지민 (이번 주 3건 + 지난 주 2건)
+      { id: 'l16', taskId: 't5', owner: '이지민', logDate: pAt(1), hours: 4.0, note: '고정좌표 Recipe 조건 1차 반영', statusSnapshot: '진행' },
+      { id: 'l17', taskId: 't5', owner: '이지민', logDate: pAt(4), hours: 3.5, note: '양산 라인 안정성 확인 후 완료 처리', statusSnapshot: '완료' },
+      { id: 'l18', taskId: 't8', owner: '이지민', logDate: dAt(0), hours: 3.5, note: '자동판정 로그 DB 테이블과 Spotfire 조인 확인', statusSnapshot: '진행' },
+      { id: 'l19', taskId: 't8', owner: '이지민', logDate: dAt(2), hours: 4.5, note: '오검/미검 추이 차트 계산식 검수', statusSnapshot: '진행' },
+      { id: 'l20', taskId: 't8', owner: '이지민', logDate: dAt(4), hours: 3.0, note: 'Spotfire 자동 새로고침 주기 5분 설정 테스트', statusSnapshot: '진행' },
+      // 정영석 (이번 주 3건 + 지난 주 1건)
+      { id: 'l21', taskId: 't7', owner: '정영석', logDate: pAt(3), hours: 5.0, note: 'Spotfire Pareto 차트 및 알람 계산식 구성', statusSnapshot: '진행' },
+      { id: 'l22', taskId: 't7', owner: '정영석', logDate: dAt(1), hours: 4.5, note: '공정 조건별 편차 테이블 연결', statusSnapshot: '진행' },
+      { id: 'l23', taskId: 't11', owner: '정영석', logDate: dAt(3), hours: 4.0, note: '주간 불량 요약 Excel 자동 추출 구현', statusSnapshot: '진행' },
+      { id: 'l24', taskId: 't7', owner: '정영석', logDate: dAt(4), hours: 3.5, note: '품질 이상 경보 메일 템플릿 연동', statusSnapshot: '진행' },
+      // 최은혁 (이번 주 3건 + 지난 주 1건)
+      { id: 'l25', taskId: 't2', owner: '최은혁', logDate: pAt(2), hours: 3.5, note: '오라벨 이미지 120건 재검수', statusSnapshot: '진행' },
+      { id: 'l26', taskId: 't2', owner: '최은혁', logDate: dAt(0), hours: 4.0, note: '검증셋 F1-score 측정 및 혼동행렬 정리', statusSnapshot: '진행' },
+      { id: 'l27', taskId: 't12', owner: '최은혁', logDate: dAt(2), hours: 3.5, note: '결함 이미지 조명 정규화 필터 비교', statusSnapshot: '계획' },
+      { id: 'l28', taskId: 't2', owner: '최은혁', logDate: dAt(3), hours: 4.0, note: '신규 학습셋 450장 클래스 밸런싱 완료', statusSnapshot: '진행' }
     ];
 
     const links = [
       { id: 'lk1', sourceTaskId: 't2', targetTaskId: 't1', relation: '데이터공유', note: '정제된 테스트 데이터셋을 AP4 DL 검증에 직접 활용', createdBy: DEFAULT_ADMIN },
       { id: 'lk2', sourceTaskId: 't3', targetTaskId: 't1', relation: '선행', note: '수립된 양산 기준에 맞춰 필터링 임계치 검증', createdBy: DEFAULT_ADMIN },
-      { id: 'lk3', sourceTaskId: 't6', targetTaskId: 't4', relation: '기술지원', note: '광학계 편차 보정 결과를 자동판정 임계치에 반영', createdBy: '박 책임' },
-      { id: 'lk4', sourceTaskId: 't4', targetTaskId: 't8', relation: '데이터공유', note: '자동판정 결과 로그를 Spotfire 대시보드로 연동', createdBy: '이 책임' },
-      { id: 'lk5', sourceTaskId: 't8', targetTaskId: 't7', relation: '협업', note: '자동판정 결과와 반복 불량 대시보드 통합', createdBy: '이 선임' },
-      { id: 'lk6', sourceTaskId: 't9', targetTaskId: 't7', relation: '협업', note: '설비 알람 파서 출력값을 품질 이슈 경보에 연계', createdBy: '이 책임' }
+      { id: 'lk3', sourceTaskId: 't6', targetTaskId: 't4', relation: '기술지원', note: '광학계 편차 보정 결과를 자동판정 임계치에 반영', createdBy: '박정수' },
+      { id: 'lk4', sourceTaskId: 't4', targetTaskId: 't8', relation: '데이터공유', note: '자동판정 결과 로그를 Spotfire 대시보드로 연동', createdBy: '이정식' },
+      { id: 'lk5', sourceTaskId: 't8', targetTaskId: 't7', relation: '협업', note: '자동판정 결과와 반복 불량 대시보드 통합', createdBy: '이지민' },
+      { id: 'lk6', sourceTaskId: 't9', targetTaskId: 't7', relation: '협업', note: '설비 알람 파서 출력값을 품질 이슈 경보에 연계', createdBy: '이정식' },
+      { id: 'lk7', sourceTaskId: 't11', targetTaskId: 't10', relation: '데이터공유', note: '주간 품질 리포트를 파트 운영 점검에 활용', createdBy: '정영석' }
     ];
 
     const competencySelf = {};
@@ -912,26 +1109,77 @@
       }
     });
 
-    const weekMon = mondayOf(today);
     const schedules = [];
-    const sampleSchedulePatterns = [
-      ['출근', '출근', 'FT', '출근', '재택'],
-      ['출근', 'FT', '출근', '출근', '출근'],
-      ['FT', '출근', '출근', '반차', '출근'],
-      ['출근', '출근', '휴가', '출근', '출근'],
-      ['재택', '출근', '출근', 'FT', '출근'],
-      ['출근', '출장/교육', '출장/교육', '출근', '출근']
+    const thisWeekPatterns = [
+      [
+        { wt: '출근', s: '08:30', e: '17:30', n: '' },
+        { wt: '출근', s: '08:30', e: '17:30', n: '' },
+        { wt: 'FT', s: '08:00', e: '16:00', n: '조기 출근 FT' },
+        { wt: '출근', s: '08:30', e: '17:30', n: '' },
+        { wt: '재택', s: '08:30', e: '17:30', n: '문서·기획 재택' }
+      ],
+      [
+        { wt: '출근', s: '08:30', e: '17:30', n: '' },
+        { wt: 'FT', s: '09:00', e: '19:00', n: '집중근무 9h' },
+        { wt: '출근', s: '08:30', e: '17:30', n: '' },
+        { wt: '출근', s: '08:30', e: '17:30', n: '' },
+        { wt: 'FT', s: '08:00', e: '16:00', n: '주말 전 단축 FT' }
+      ],
+      [
+        { wt: 'FT', s: '07:30', e: '16:30', n: '오전 조기 출근 FT' },
+        { wt: '출근', s: '08:30', e: '17:30', n: '' },
+        { wt: '출근', s: '08:30', e: '17:30', n: '' },
+        { wt: '반차', s: '13:00', e: '17:00', n: '오전 개인 용무 반차' },
+        { wt: '출근', s: '08:30', e: '17:30', n: '' }
+      ],
+      [
+        { wt: '출근', s: '08:30', e: '17:30', n: '' },
+        { wt: '출근', s: '08:30', e: '17:30', n: '' },
+        { wt: '휴가', s: '', e: '', n: '연차 휴가' },
+        { wt: '출근', s: '08:30', e: '17:30', n: '' },
+        { wt: 'FT', s: '09:30', e: '18:30', n: '유연근무 FT' }
+      ],
+      [
+        { wt: '재택', s: '08:30', e: '17:30', n: '대시보드 개발 재택' },
+        { wt: '출근', s: '08:30', e: '17:30', n: '' },
+        { wt: '출근', s: '08:30', e: '17:30', n: '' },
+        { wt: 'FT', s: '08:00', e: '17:30', n: '자동화 배포 FT 8.5h' },
+        { wt: '출근', s: '08:30', e: '17:30', n: '' }
+      ],
+      [
+        { wt: '출근', s: '08:30', e: '17:30', n: '' },
+        { wt: '출장/교육', s: '08:30', e: '17:30', n: '신규 입사자 사내 교육' },
+        { wt: '출장/교육', s: '08:30', e: '17:30', n: '신규 입사자 사내 교육' },
+        { wt: '출근', s: '08:30', e: '17:30', n: '' },
+        { wt: '출근', s: '08:30', e: '17:30', n: '' }
+      ]
     ];
     members.forEach((m, mIdx) => {
-      const pat = sampleSchedulePatterns[mIdx % sampleSchedulePatterns.length];
+      const pat = thisWeekPatterns[mIdx % thisWeekPatterns.length];
       for (let d = 0; d < 5; d++) {
-        const workDate = addDaysISO(weekMon, d);
-        const wt = pat[d];
+        // 지난 주 평일 기본 출근 기록 (1일 FT 포함)
+        const prevWt = d === (mIdx % 5) ? 'FT' : '출근';
+        const prevS = prevWt === 'FT' ? '08:00' : DEFAULT_WORK_START;
+        const prevE = prevWt === 'FT' ? '17:00' : DEFAULT_WORK_END;
         schedules.push({
           memberName: m.name,
-          workDate,
-          workType: wt,
-          note: wt === 'FT' ? '유연근무(FT)' : wt === '휴가' ? '연차 사용' : wt === '출장/교육' ? '사내 기술교육' : ''
+          workDate: pAt(d),
+          workType: prevWt,
+          startTime: prevS,
+          endTime: prevE,
+          workHours: calcWorkHours(prevWt, prevS, prevE),
+          note: prevWt === 'FT' ? '유연근무(FT)' : ''
+        });
+        // 이번 주 평일 상세 기록
+        const item = pat[d];
+        schedules.push({
+          memberName: m.name,
+          workDate: dAt(d),
+          workType: item.wt,
+          startTime: item.s,
+          endTime: item.e,
+          workHours: calcWorkHours(item.wt, item.s, item.e),
+          note: item.n
         });
       }
     });
@@ -1070,6 +1318,9 @@
     LINK_RELATIONS,
     WEEKDAYS,
     GRANULARITIES,
+    DEFAULT_WORK_START,
+    DEFAULT_WORK_END,
+    STANDARD_DAILY_HOURS,
     SCHEDULE_TYPES,
     SCHEDULE_META,
     MEMBER_COLORS,
@@ -1097,6 +1348,7 @@
     createDefaultProfile,
     memberColor,
     roundHours,
+    calcWorkHours,
     buildTimeBuckets,
     buildScheduleDays,
     computeScheduleMatrix,
