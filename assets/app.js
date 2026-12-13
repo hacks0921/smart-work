@@ -3453,6 +3453,56 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 500);
   }
 
+  function copyBookmarkUrl() {
+    const url = (typeof location !== 'undefined' && location.href) ? location.href.split('#')[0] : 'http://127.0.0.1:8787';
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(url).then(() => {
+        showToast('접속 주소를 클립보드에 복사했습니다.', 'ok');
+      }).catch(() => {
+        showToast('주소 복사 권한이 없어 직접 복사해 주세요.', 'warn');
+      });
+    } else {
+      const inp = $('bookmarkUrlInput');
+      if (inp && typeof inp.select === 'function') {
+        inp.select();
+        try { document.execCommand('copy'); showToast('접속 주소를 복사했습니다.', 'ok'); } catch (e) { /* 무시 */ }
+      }
+    }
+  }
+
+  /**
+   * 브라우저 즐겨찾기(북마크) 등록 안내 모달을 열고 현재 주소를 쉽게 복사할 수 있게 한다.
+   */
+  function openBookmarkGuide() {
+    const url = (typeof location !== 'undefined' && location.href) ? location.href.split('#')[0] : 'http://127.0.0.1:8787';
+    const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');
+    const keyCombo = isMac ? '⌘ + D' : 'Ctrl + D';
+    const barCombo = isMac ? '⌘ + Shift + B' : 'Ctrl + Shift + B';
+    const bodyHtml = `
+      <div style="display:flex;align-items:center;gap:14px;padding:12px 14px;background:#f7f9fd;border:1px solid var(--line);border-radius:12px;margin-bottom:14px">
+        <img src="./assets/favicon.svg" alt="검사운영 파트 로고" style="width:44px;height:44px;border-radius:10px;flex-shrink:0;box-shadow:0 4px 12px rgba(29,78,216,.2)" />
+        <div>
+          <div style="font-size:15px;font-weight:800;color:var(--ink)">검사운영 파트 업무관리</div>
+          <div class="small-note" style="margin-top:2px">전용 로고와 함께 브라우저 즐겨찾기에 바로 등록할 수 있습니다.</div>
+        </div>
+      </div>
+      <div class="notice" style="margin:0 0 12px;line-height:1.7">
+        <b>① 원클릭 즐겨찾기 등록:</b> 지금 키보드에서 <span class="kbd-chip">${keyCombo}</span> 를 누르고 <b>[완료]</b>를 클릭하세요.<br>
+        <b>② 즐겨찾기 바 항상 표시:</b> <span class="kbd-chip">${barCombo}</span> 를 누르면 상단에 고정됩니다.
+      </div>
+      <div class="form-item">
+        <label>현재 접속 주소 (동료 공유 · 수동 북마크용)</label>
+        <div style="display:flex;gap:8px">
+          <input id="bookmarkUrlInput" class="field" value="${esc(url)}" readonly onclick="this.select()" />
+          <button type="button" class="btn secondary" onclick="copyBookmarkUrl()">주소 복사</button>
+        </div>
+      </div>`;
+    openModal('★ 즐겨찾기 등록 안내', bodyHtml, null, { hideSave: true });
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(url).catch(() => {});
+    }
+  }
+
   function exportMine() { downloadFrom('/api/my-data', 'smartwork-my-data.json'); }
   function exportData() { downloadFrom('/api/backup', 'smart-work-backup.json'); }
   function downloadDailyBackup(file) { downloadFrom('/api/backups/' + encodeURIComponent(file), file); }
@@ -3856,6 +3906,8 @@
     seedSampleDataAction,
     triggerRestoreFile,
     handleRestoreFile,
+    openBookmarkGuide,
+    copyBookmarkUrl,
     exportMine,
     exportData,
     downloadDailyBackup,

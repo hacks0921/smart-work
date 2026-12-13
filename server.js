@@ -39,7 +39,8 @@ const STATIC_ASSETS = {
   'app.css': 'text/css; charset=utf-8',
   'core.js': 'application/javascript; charset=utf-8',
   'graph.js': 'application/javascript; charset=utf-8',
-  'app.js': 'application/javascript; charset=utf-8'
+  'app.js': 'application/javascript; charset=utf-8',
+  'favicon.svg': 'image/svg+xml; charset=utf-8'
 };
 
 const UPLOAD_MIME_EXT = {
@@ -346,6 +347,17 @@ function createAppServer(options) {
           'Referrer-Policy': 'no-referrer'
         });
         return res.end(fs.readFileSync(INDEX_FILE));
+      }
+
+      if (req.method === 'GET' && p === '/favicon.ico') {
+        const iconPath = path.join(ASSETS_DIR, 'favicon.svg');
+        if (!fs.existsSync(iconPath)) return sendJSON(res, 404, { error: '파일을 찾을 수 없습니다.' });
+        res.writeHead(200, {
+          'Content-Type': 'image/svg+xml; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600',
+          'X-Content-Type-Options': 'nosniff'
+        });
+        return res.end(fs.readFileSync(iconPath));
       }
 
       if (req.method === 'GET' && p.startsWith('/assets/')) {
