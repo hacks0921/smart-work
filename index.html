@@ -1,173 +1,190 @@
 <!DOCTYPE html>
 <html lang="ko">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>검사운영 파트 업무관리</title>
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
   <link rel="shortcut icon" href="./assets/favicon.svg" />
-  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" as="style" crossorigin
+    href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <link rel="stylesheet" href="./assets/app.css" />
 </head>
+
 <body>
-<div class="app">
-  <aside class="sidebar">
-    <button type="button" class="brand" onclick="setPage('dashboard')" title="대시보드(홈)로 이동"><img src="./assets/favicon.svg" alt="" class="brand-logo" /><span>검사운영 <span class="brand-accent">파트</span></span></button>
-    <div class="tagline">검사기술팀 · SMART WORK</div>
-    <div class="nav-label">파트 현황 · 목표</div>
-    <button class="nav-btn active" data-page="dashboard"><span class="nav-icon">▦</span><span class="nav-text">대시보드</span></button>
-    <button class="nav-btn" data-page="roadmap"><span class="nav-icon">▤</span><span class="nav-text">27년 목표</span></button>
-    <button class="nav-btn" data-page="competency"><span class="nav-icon">⬡</span><span class="nav-text">기술 역량</span></button>
-    <div class="nav-label nav-group">계획 · 실적</div>
-    <button class="nav-btn" data-page="schedule"><span class="nav-icon">◷</span><span class="nav-text">근무 계획/실적</span></button>
-    <button class="nav-btn" data-page="weekly"><span class="nav-icon">☑</span><span class="nav-text">업무 계획/실적</span></button>
-    <button class="nav-btn hidden" data-page="graph" aria-hidden="true"><span class="nav-icon">◎</span><span class="nav-text">과제 연결망</span></button>
-    <div class="nav-label nav-group">시스템</div>
-    <button class="nav-btn" data-page="settings"><span class="nav-icon">⚙</span><span class="nav-text">설정</span></button>
-    <div class="sidebar-bottom">검사기술팀 검사운영 파트<br>27년 목표 → 근무·업무 계획/실적</div>
-  </aside>
-  <main class="main">
-    <header class="topbar">
-      <div class="crumb" id="crumb">대시보드</div>
-      <div class="top-actions">
-        <span class="user-chip" id="userChip"></span>
-        <div class="notif-wrap" id="notifWrap">
-          <button type="button" class="notif-btn" id="notifBtn" onclick="toggleNotifPanel()" title="알림 메시지함" aria-label="알림 메시지함">
-            <span class="notif-bell">🔔</span>
-            <span class="notif-badge hidden" id="notifBadge">0</span>
-          </button>
-          <div class="notif-panel hidden" id="notifPanel"></div>
+  <div class="app">
+    <aside class="sidebar">
+      <button type="button" class="brand" onclick="setPage('dashboard')" title="대시보드(홈)로 이동"><img
+          src="./assets/favicon.svg" alt="" class="brand-logo" /><span>검사운영 <span
+            class="brand-accent">파트</span></span></button>
+      <div class="tagline">검사기술팀 · SMART WORK</div>
+      <div class="nav-label">파트 현황 · 목표</div>
+      <button class="nav-btn active" data-page="dashboard"><span class="nav-icon">▦</span><span
+          class="nav-text">대시보드</span></button>
+      <button class="nav-btn" data-page="roadmap"><span class="nav-icon">▤</span><span class="nav-text">27년
+          목표</span></button>
+      <button class="nav-btn" data-page="competency"><span class="nav-icon">⬡</span><span class="nav-text">기술
+          역량</span></button>
+      <div class="nav-label nav-group">계획 · 실적</div>
+      <button class="nav-btn" data-page="schedule"><span class="nav-icon">◷</span><span class="nav-text">근무
+          계획/실적</span></button>
+      <button class="nav-btn" data-page="weekly"><span class="nav-icon">☑</span><span class="nav-text">업무
+          계획/실적</span></button>
+      <button class="nav-btn" data-page="history"><span class="nav-icon">⇶</span><span class="nav-text">업무
+          히스토리</span></button>
+      <button class="nav-btn hidden" data-page="graph" aria-hidden="true"><span class="nav-icon">◎</span><span
+          class="nav-text">과제 연결망</span></button>
+      <div class="nav-label nav-group">시스템</div>
+      <button class="nav-btn" data-page="settings"><span class="nav-icon">⚙</span><span
+          class="nav-text">설정</span></button>
+      <div class="sidebar-bottom">검사기술팀 검사운영 파트<br>27년 목표 → 근무·업무 계획/실적</div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="crumb" id="crumb">대시보드</div>
+        <div class="top-actions">
+          <span class="user-chip" id="userChip"></span>
+          <div class="notif-wrap" id="notifWrap">
+            <button type="button" class="notif-btn" id="notifBtn" onclick="toggleNotifPanel()" title="알림 메시지함"
+              aria-label="알림 메시지함">
+              <span class="notif-bell">🔔</span>
+              <span class="notif-badge hidden" id="notifBadge">0</span>
+            </button>
+            <div class="notif-panel hidden" id="notifPanel"></div>
+          </div>
+          <button class="btn secondary small" onclick="openBookmarkGuide()" title="브라우저 즐겨찾기 등록 및 주소 복사">★ 즐겨찾기</button>
+          <button class="btn light small" onclick="exportMine()">내 데이터</button>
+          <button class="btn secondary small" onclick="logout()">로그아웃</button>
+          <div class="avatar" id="topAvatar">PL</div>
         </div>
-        <button class="btn secondary small" onclick="openBookmarkGuide()" title="브라우저 즐겨찾기 등록 및 주소 복사">★ 즐겨찾기</button>
-        <button class="btn light small" onclick="exportMine()">내 데이터</button>
-        <button class="btn secondary small" onclick="logout()">로그아웃</button>
-        <div class="avatar" id="topAvatar">PL</div>
-      </div>
-    </header>
-    <div class="content" id="appContent"></div>
-  </main>
-</div>
+      </header>
+      <div class="content" id="appContent"></div>
+    </main>
+  </div>
 
-<div class="login-back" id="loginBack">
-  <div class="login-shell">
-    <section class="login-hero" aria-label="검사운영 파트 업무관리 소개">
-      <div class="hero-top">
-        <div class="hero-badge"><span class="hero-dot"></span>INSPECTION OPERATION · SMART WORK</div>
-        <h2 class="hero-title">검사운영 <span>파트</span><br>통합 업무 허브</h2>
-        <p class="hero-desc">27년 A-Cost 저감 목표부터 분기별 기술 역량, 근무·업무 계획/실적까지<br>하나의 워크스페이스에서 투명하게 기록하고 추적합니다.</p>
-        <div class="hero-features">
-          <div class="hero-feat">
-            <div class="hero-feat-ic">01</div>
-            <div>
-              <strong>27년 목표 &amp; 실행 대시보드</strong>
-              <span>A-Cost 인원 효율화·월별 간트 일정과 개인별 연간 업무 완료 잔디</span>
+  <div class="login-back" id="loginBack">
+    <div class="login-shell">
+      <section class="login-hero" aria-label="검사운영 파트 업무관리 소개">
+        <div class="hero-top">
+          <div class="hero-badge"><span class="hero-dot"></span>INSPECTION OPERATION · SMART WORK</div>
+          <h2 class="hero-title">검사운영 <span>파트</span><br>통합 업무 허브</h2>
+          <p class="hero-desc">연간 핵심 목표부터 일간 과제, 근무일정, 역량 인증까지<br>하나의 SQLite 기반 워크스페이스에서 실시간으로 관리합니다.</p>
+          <div class="hero-features">
+            <div class="hero-feat">
+              <div class="hero-feat-ic">01</div>
+              <div>
+                <strong>3단 구조 실행 대시보드</strong>
+                <span>주간 KPI 요약과 개인별 8h 실근무 추이</span>
+              </div>
+            </div>
+            <div class="hero-feat">
+              <div class="hero-feat-ic">02</div>
+              <div>
+                <strong>근무계획 &amp; 유연근무 연동</strong>
+                <span>출근·FT·휴가 일정과 실투입 시간 자동 집계</span>
+              </div>
+            </div>
+            <div class="hero-feat">
+              <div class="hero-feat-ic">03</div>
+              <div>
+                <strong>세부과제 관계망 &amp; MD 추적</strong>
+                <span>옵시디언형 과제 연결과 자격·스킬 매트릭스</span>
+              </div>
             </div>
           </div>
-          <div class="hero-feat">
-            <div class="hero-feat-ic">02</div>
-            <div>
-              <strong>근무 · 업무 계획/실적 통합</strong>
-              <span>출근·FT·휴가·초과근무 추적과 표·캡처 기반 주간업무 계획·결과 및 알림</span>
-            </div>
+        </div>
+        <div class="hero-foot">
+          <span>검사기술팀 검사운영 파트 전용</span>
+          <span>SQLite DB 로컬 보안 저장</span>
+        </div>
+      </section>
+      <div class="login-card">
+        <div class="login-kicker">WORKSPACE ACCESS</div>
+        <h1>시작하기</h1>
+        <div class="sub" id="loginSub">검사기술팀 검사운영 파트 업무관리 · 로그인 또는 개인 회원가입</div>
+        <div id="serverOfflinePanel" class="offline-box hidden">
+          <div class="offline-title">업무관리 서버가 실행 중이 아닙니다</div>
+          <div id="offlineMsg" class="offline-msg"></div>
+          <button class="btn" id="retryServerBtn" onclick="retryServerConnection()">서버 다시 연결</button>
+        </div>
+        <div class="tabs login-tabs" id="authTabs">
+          <button class="tab active" id="tabLogin" style="flex:1" onclick="switchAuthTab('login')">로그인</button>
+          <button class="tab" id="tabRegister" style="flex:1" onclick="switchAuthTab('register')">개인 회원가입</button>
+        </div>
+        <div id="loginPanel">
+          <label for="loginName">이름</label>
+          <select id="loginName"></select>
+          <div id="loginPwWrap">
+            <label for="loginPw">비밀번호</label>
+            <input type="password" id="loginPw" autocomplete="current-password" placeholder="비밀번호 입력">
           </div>
-          <div class="hero-feat">
-            <div class="hero-feat-ic">03</div>
-            <div>
-              <strong>분기별 기술 역량 &amp; 자격인증</strong>
-              <span>6대 핵심 역량 분기 누적·전분기 성장 비교와 AX·MAS·6 Sigma 관리</span>
-            </div>
+          <div id="loginUnregHint" class="notice hidden" style="margin-top:12px">
+            아직 가입되지 않은 계정입니다. <a href="#" onclick="switchAuthTab('register');return false"><b>개인 회원가입 탭</b></a>에서 직접
+            비밀번호를 정해 가입할 수 있습니다.
           </div>
+          <div id="loginSetWrap" class="hidden">
+            <div class="notice" style="margin-top:14px">처음 실행입니다. PL 관리자 비밀번호를 정해 주세요.</div>
+            <label for="loginPwNew">새 비밀번호 (4자 이상)</label>
+            <input type="password" id="loginPwNew" autocomplete="new-password" placeholder="새 비밀번호 입력">
+            <label for="loginPwConfirm">새 비밀번호 확인</label>
+            <input type="password" id="loginPwConfirm" autocomplete="new-password" placeholder="비밀번호 다시 입력">
+          </div>
+          <button class="btn" id="loginBtn" onclick="doLogin()">로그인</button>
         </div>
-      </div>
-      <div class="hero-foot">
-        <span>검사기술팀 검사운영 파트 전용</span>
-        <span>SQLite DB 로컬 보안 저장</span>
-      </div>
-    </section>
-    <div class="login-card">
-      <div class="login-kicker">WORKSPACE ACCESS</div>
-      <h1>시작하기</h1>
-      <div class="sub" id="loginSub">검사기술팀 검사운영 파트 업무관리 · 로그인 또는 개인 회원가입</div>
-      <div id="serverOfflinePanel" class="offline-box hidden">
-        <div class="offline-title">업무관리 서버가 실행 중이 아닙니다</div>
-        <div id="offlineMsg" class="offline-msg"></div>
-        <button class="btn" id="retryServerBtn" onclick="retryServerConnection()">서버 다시 연결</button>
-      </div>
-      <div class="tabs login-tabs" id="authTabs">
-        <button class="tab active" id="tabLogin" style="flex:1" onclick="switchAuthTab('login')">로그인</button>
-        <button class="tab" id="tabRegister" style="flex:1" onclick="switchAuthTab('register')">개인 회원가입</button>
-      </div>
-      <div id="loginPanel">
-        <label for="loginName">이름</label>
-        <select id="loginName"></select>
-        <div id="loginPwWrap">
-          <label for="loginPw">비밀번호</label>
-          <input type="password" id="loginPw" autocomplete="current-password" placeholder="비밀번호 입력">
+        <div id="registerPanel" class="hidden">
+          <label for="regMode">가입 대상</label>
+          <select id="regMode" onchange="toggleRegMode()">
+            <option value="existing">기존 파트 명단에서 내 이름 선택</option>
+            <option value="new">새 이름으로 직접 가입</option>
+          </select>
+          <div id="regExistingWrap">
+            <label for="regExistingName">미가입 이름 선택</label>
+            <select id="regExistingName"></select>
+          </div>
+          <div id="regNewWrap" class="hidden">
+            <label for="regNewName">이름 (성+직급 권장)</label>
+            <input type="text" id="regNewName" placeholder="예: 김 선임" maxlength="40">
+            <label for="regNewRole">역할</label>
+            <input type="text" id="regNewRole" value="파트원" maxlength="30">
+          </div>
+          <label for="regPw">사용할 비밀번호 (4자 이상)</label>
+          <input type="password" id="regPw" autocomplete="new-password" placeholder="4자 이상 입력">
+          <label for="regPwConfirm">비밀번호 확인</label>
+          <input type="password" id="regPwConfirm" autocomplete="new-password" placeholder="비밀번호 다시 입력">
+          <div id="regCodeWrap" class="hidden">
+            <label for="regCode">파트 가입 코드</label>
+            <input type="password" id="regCode" placeholder="PL에게 안내받은 코드 입력">
+          </div>
+          <button class="btn" id="registerBtn" onclick="doRegister()">가입하고 시작하기</button>
         </div>
-        <div id="loginUnregHint" class="notice hidden" style="margin-top:12px">
-          아직 가입되지 않은 계정입니다. <a href="#" onclick="switchAuthTab('register');return false"><b>개인 회원가입 탭</b></a>에서 직접 비밀번호를 정해 가입할 수 있습니다.
+        <div class="login-err" id="loginErr"></div>
+        <div class="login-foot">
+          <div class="small-note" id="loginNote">데이터는 PL PC SQLite DB(smartwork.db)에 영구 저장됩니다.</div>
         </div>
-        <div id="loginSetWrap" class="hidden">
-          <div class="notice" style="margin-top:14px">처음 실행입니다. PL 관리자 비밀번호를 정해 주세요.</div>
-          <label for="loginPwNew">새 비밀번호 (4자 이상)</label>
-          <input type="password" id="loginPwNew" autocomplete="new-password" placeholder="새 비밀번호 입력">
-          <label for="loginPwConfirm">새 비밀번호 확인</label>
-          <input type="password" id="loginPwConfirm" autocomplete="new-password" placeholder="비밀번호 다시 입력">
-        </div>
-        <button class="btn" id="loginBtn" onclick="doLogin()">로그인</button>
-      </div>
-      <div id="registerPanel" class="hidden">
-        <label for="regMode">가입 대상</label>
-        <select id="regMode" onchange="toggleRegMode()">
-          <option value="existing">기존 파트 명단에서 내 이름 선택</option>
-          <option value="new">새 이름으로 직접 가입</option>
-        </select>
-        <div id="regExistingWrap">
-          <label for="regExistingName">미가입 이름 선택</label>
-          <select id="regExistingName"></select>
-        </div>
-        <div id="regNewWrap" class="hidden">
-          <label for="regNewName">이름 (성+직급 권장)</label>
-          <input type="text" id="regNewName" placeholder="예: 김 선임" maxlength="40">
-          <label for="regNewRole">역할</label>
-          <input type="text" id="regNewRole" value="파트원" maxlength="30">
-        </div>
-        <label for="regPw">사용할 비밀번호 (4자 이상)</label>
-        <input type="password" id="regPw" autocomplete="new-password" placeholder="4자 이상 입력">
-        <label for="regPwConfirm">비밀번호 확인</label>
-        <input type="password" id="regPwConfirm" autocomplete="new-password" placeholder="비밀번호 다시 입력">
-        <div id="regCodeWrap" class="hidden">
-          <label for="regCode">파트 가입 코드</label>
-          <input type="password" id="regCode" placeholder="PL에게 안내받은 코드 입력">
-        </div>
-        <button class="btn" id="registerBtn" onclick="doRegister()">가입하고 시작하기</button>
-      </div>
-      <div class="login-err" id="loginErr"></div>
-      <div class="login-foot">
-        <div class="small-note" id="loginNote">데이터는 PL PC SQLite DB(smartwork.db)에 영구 저장됩니다.</div>
       </div>
     </div>
   </div>
-</div>
 
-<div class="modal-back" id="modalBack">
-  <div class="modal" id="modalBox">
-    <div class="modal-head">
-      <h2 id="modalTitle">등록</h2>
-      <button class="close" id="modalClose">닫기</button>
-    </div>
-    <div id="modalBody"></div>
-    <div class="modal-actions">
-      <button class="btn secondary" id="modalCancel">취소</button>
-      <button class="btn" id="modalSave">저장하기</button>
+  <div class="modal-back" id="modalBack">
+    <div class="modal" id="modalBox">
+      <div class="modal-head">
+        <h2 id="modalTitle">등록</h2>
+        <button class="close" id="modalClose">닫기</button>
+      </div>
+      <div id="modalBody"></div>
+      <div class="modal-actions">
+        <button class="btn secondary" id="modalCancel">취소</button>
+        <button class="btn" id="modalSave">저장하기</button>
+      </div>
     </div>
   </div>
-</div>
 
-<div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+  <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
-<script src="./assets/core.js"></script>
-<script src="./assets/graph.js"></script>
-<script src="./assets/app.js"></script>
+  <script src="./assets/core.js"></script>
+  <script src="./assets/graph.js"></script>
+  <script src="./assets/app.js"></script>
 </body>
+
 </html>

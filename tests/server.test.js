@@ -1515,3 +1515,47 @@ test('test_기술역량분기별이력및마감잠금_누적저장과전분기�
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
   }
 });
+
+test('test_업무히스토리API_개인별과제별필터및시간순정렬_정상동작', async () => {
+  const ctx = await startTestServer(null, { seedSample: false });
+  try {
+    const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
+    assert.equal(setup.status, 200);
+    const adminToken = setup.json.token;
+
+    const g1 = await apiReq(ctx.baseUrl, '/api/goals', {
+      method: 'POST',
+      token: adminToken,
+      body: { year: 2027, title: '히스토리 목표 A', category: 'AI/DL 모델 개발', headcountSaving: 50 }
+    });
+    assert.equal(g1.status, 200);
+    const goalId = g1.json.goal.id;
+
+    await apiReq(ctx.baseUrl, '/api/weekly-plans', {
+      method: 'POST',
+      token: adminToken,
+      body: { memberName: '서종학', planDate: '2026-12-08', title: '2차 검증', goalId, isDone: false, planHtml: '<p>2차 계획</p>' }
+    });
+    await apiReq(ctx.baseUrl, '/api/weekly-plans', {
+      method: 'POST',
+      token: adminToken,
+      body: { memberName: '서종학', planDate: '2026-12-01', title: '1차 기준 수립', goalId, isDone: true, planHtml: '<p>1차 계획</p>', resultHtml: '<p>1차 완료</p>' }
+    });
+
+    const histAsc = await apiReq(ctx.baseUrl, `/api/weekly-plans/history?member=${encodeURIComponent('서종학')}&goalId=${encodeURIComponent(goalId)}&order=asc`, { token: adminToken });
+    assert.equal(histAsc.status, 200);
+    assert.equal(histAsc.json.totalCount, 2);
+    assert.equal(histAsc.json.doneCount, 1);
+    assert.equal(histAsc.json.items[0].planDate, '2026-12-01');
+    assert.equal(histAsc.json.items[1].planDate, '2026-12-08');
+    assert.equal(histAsc.json.items[0].goalTitle, '히스토리 목표 A');
+
+    const histDone = await apiReq(ctx.baseUrl, `/api/weekly-plans/history?member=${encodeURIComponent('서종학')}&status=done`, { token: adminToken });
+    assert.equal(histDone.status, 200);
+    assert.equal(histDone.json.items.length, 1);
+    assert.equal(histDone.json.items[0].title, '1차 기준 수립');
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(ctx.dataDir, { recursive: true, force: true });
+  }
+});

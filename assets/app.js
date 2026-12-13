@@ -54,6 +54,15 @@
   let wpMonth = core.todayISO().slice(0, 7);
   let wpCache = null;
 
+  // 업무 히스토리(세로 타임라인) 상태
+  let histMember = '';
+  let histMemberInitialized = false;
+  let histGoalId = '';
+  let histStatus = '';
+  let histOrder = 'asc'; // 'asc' (시간순 ↓) | 'desc' (최신순 ↑)
+  let histSearch = '';
+  let histCache = null;
+
   // 기술역량 상태
   let compTarget = '';
   let compEvalType = 'self';
@@ -144,6 +153,7 @@
     compCache = null;
     schCache = null;
     wpCache = null;
+    histCache = null;
   }
 
   function destroyGraphIfAny() {
@@ -3319,6 +3329,190 @@
     downloadCsv(`주간업무계획_${wpCache.mode === 'month' ? wpCache.monthStr : wpCache.anchorDate}.csv`, headers, rows);
   }
 
+  // ===== 8. 업무 히스토리 (개인·과제별 세로 타임라인) =====
+  function renderHistoryContent(d) {
+    const items = (d && Array.isArray(d.items)) ? d.items : [];
+    const goals = (d && Array.isArray(d.goals)) ? d.goals : [];
+    const people = (d && Array.isArray(d.people)) ? d.people : loginPeople;
+    const dowKo = ['일', '월', '화', '수', '목', '금', '토'];
+
+    const memberChips = `
+      <div class="person-filter-bar" style="margin-bottom:10px">
+        <button type="button" class="person-chip-btn${histMember === '' ? ' active' : ''}" onclick="setHistMember('')">전체 구성원</button>
+        ${people.map(n => `<button type="button" class="person-chip-btn${histMember === n ? ' active' : ''}" onclick="setHistMember('${esc(n)}')">${esc(n)}</button>`).join('')}
+      </div>`;
+
+    const filterToolbar = `
+      <div class="card" style="margin-bottom:12px;padding:10px 14px">
+        ${memberChips}
+        <div class="toolbar" style="margin-bottom:0">
+          <select id="histGoalSel" class="field" style="max-width:280px" onchange="setHistGoalId(this.value)" aria-label="27년 목표 필터">
+            <option value="">전체 27년 목표</option>
+            ${goals.map(g => `<option value="${esc(g.id)}" ${histGoalId === g.id ? 'selected' : ''}>[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}
+            <option value="__none__" ${histGoalId === '__none__' ? 'selected' : ''}>목표 미연결 (일반)</option>
+          </select>
+          <select id="histStatusSel" class="field" style="width:auto" onchange="setHistStatus(this.value)" aria-label="완료 상태 필터">
+            <option value="" ${histStatus === '' ? 'selected' : ''}>전체 상태</option>
+            <option value="done" ${histStatus === 'done' ? 'selected' : ''}>완료만</option>
+            <option value="pending" ${histStatus === 'pending' ? 'selected' : ''}>진행·미완료만</option>
+          </select>
+          <div class="seg" role="group" aria-label="정렬 순서">
+            <button class="${histOrder === 'asc' ? 'active' : ''}" onclick="setHistOrder('asc')">시간순 ↓</button>
+            <button class="${histOrder === 'desc' ? 'active' : ''}" onclick="setHistOrder('desc')">최신순 ↑</button>
+          </div>
+          <input class="field" id="histSearchInput" type="search" value="${esc(histSearch)}" placeholder="과제명·계획·결과 검색..." style="min-width:170px;max-width:240px" oninput="onHistSearchInput(this.value)" />
+          <span class="pill" style="margin-left:auto;background:#e8f7f1;color:#117a59">총 ${d.totalCount || 0}건 (완료 ${d.doneCount || 0}건)</span>
+        </div>
+      </div>`;
+
+    if (!items.length) {
+      return filterToolbar + '<div class="card"><div class="empty">선택한 조건에 해당하는 업무 히스토리가 없습니다.</div></div>';
+    }
+
+    // 27년 목표(과제)별로 그룹핑하여 세로 타임라인 표시
+    const groupMap = new Map();
+    items.forEach(it => {
+      const key = it.goalId || '__none__';
+      if (!groupMap.has(key)) {
+        groupMap.set(key, {
+          key,
+          title: it.goalTitle || '목표 미연결 (일반 업무)',
+          color: it.goalColor || '#64748b',
+          year: it.goalYear || '',
+          items: []
+        });
+      }
+      groupMap.get(key).items.push(it);
+    });
+
+    const groupsHtml = Array.from(groupMap.values()).map(grp => {
+      const gDone = grp.items.filter(x => !!x.isDone).length;
+      const gPct = grp.items.length ? Math.round(gDone / grp.items.length * 100) : 0;
+      const rowsHtml = grp.items.map(it => {
+        const dt = new Date(String(it.planDate || '') + 'T00:00:00');
+        const dow = isNaN(dt.getTime()) ? '' : dowKo[dt.getDay()];
+        const mmdd = String(it.planDate || '').slice(5).replace('-', '/');
+        const planBody = (it.planHtml && core.stripHtmlText(it.planHtml)) || /<img\b|<table\b/i.test(it.planHtml || '')
+          ? core.sanitizeRichHtml(it.planHtml)
+          : '<span class="muted">계획 내용 없음</span>';
+        const resultBody = (it.resultHtml && core.stripHtmlText(it.resultHtml)) || /<img\b|<table\b/i.test(it.resultHtml || '')
+          ? core.sanitizeRichHtml(it.resultHtml)
+          : (it.resultNote ? `<p>${esc(it.resultNote)}</p>` : '<span class="muted">결과 미입력</span>');
+
+        return `<div class="hist-row">
+          <div class="hist-axis">
+            <div class="hist-node ${it.isDone ? 'is-done' : 'is-pending'}" title="${esc(it.planDate)} (${esc(dow)})">
+              <span>${esc(mmdd)}</span>
+              <small>${esc(dow)}</small>
+            </div>
+          </div>
+          <div class="hist-card">
+            <div class="hist-card-head">
+              <div class="hist-card-title">
+                <span class="status ${it.isDone ? 's-good' : 's-warn'}">${it.isDone ? '완료' : '진행중'}</span>
+                ${!histMember ? `<span class="pill" style="background:#f1f5f9;color:#334155">${esc(it.memberName)}</span>` : ''}
+                ${it.assignedBy ? `<span class="pill" style="background:#dbeafe;color:#1d4ed8">PL 지정</span>` : ''}
+                <span>${esc(it.title)}</span>
+              </div>
+              <button type="button" class="btn light xs" onclick="openHistoryItemInWeekly('${esc(it.memberName)}','${esc(it.planDate)}','${esc(it.id)}')">상세 보기 ›</button>
+            </div>
+            <div class="hist-card-cols">
+              <div class="hist-box">
+                <div class="hist-box-lbl">계획</div>
+                ${planBody}
+              </div>
+              <div class="hist-box">
+                <div class="hist-box-lbl">결과</div>
+                ${resultBody}
+              </div>
+            </div>
+          </div>
+        </div>`;
+      }).join('');
+
+      return `<div class="hist-group">
+        <div class="goal-bar-line" style="background:${esc(grp.color)}"></div>
+        <div class="hist-group-head">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            ${grp.year ? `<span class="pill">${esc(grp.year)}년</span>` : ''}
+            <b style="font-size:15px">${esc(grp.title)}</b>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <span class="pill" style="background:#e8f7f1;color:#117a59">완료 ${gDone} / ${grp.items.length}건 (${gPct}%)</span>
+          </div>
+        </div>
+        <div class="hist-timeline">
+          ${rowsHtml}
+          <div class="hist-arrow-row">
+            <div class="hist-arrow" aria-hidden="true">↓</div>
+            <div class="small-note">${histOrder === 'asc' ? '시간 흐름순으로 최신 기록까지 누적됩니다.' : '최신 기록이 상단에 표시됩니다.'}</div>
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+
+    return filterToolbar + groupsHtml;
+  }
+
+  let histSearchTimer = null;
+  function onHistSearchInput(val) {
+    histSearch = val;
+    if (histSearchTimer) clearTimeout(histSearchTimer);
+    histSearchTimer = setTimeout(() => {
+      histCache = null;
+      loadHistory();
+    }, 180);
+  }
+
+  async function loadHistory() {
+    const box = $('histBody');
+    if (!box) return;
+    if (!histMemberInitialized) {
+      histMemberInitialized = true;
+      histMember = myDisplayName();
+    }
+    try {
+      const qs = new URLSearchParams({
+        member: histMember || '',
+        goalId: histGoalId || '',
+        status: histStatus || '',
+        order: histOrder || 'asc',
+        q: histSearch || ''
+      });
+      const r = await api('/api/weekly-plans/history?' + qs.toString());
+      if (!r.ok) throw new Error('load');
+      histCache = await r.json();
+      if (page === 'history' && $('histBody')) {
+        $('histBody').innerHTML = renderHistoryContent(histCache);
+      }
+    } catch (e) {
+      if ($('histBody')) $('histBody').innerHTML = '<div class="card"><div class="empty">업무 히스토리를 불러오지 못했습니다.</div></div>';
+    }
+  }
+
+  function history() {
+    setTimeout(loadHistory, 0);
+    return pageHead('HISTORY', '업무 히스토리', '개인별·27년 목표별 업무 계획과 결과 흐름을 날짜 타임라인으로 한눈에 추적합니다.',
+      `<div class="row-actions">
+        <button class="btn secondary small" onclick="printCurrentPage()">인쇄 / PDF</button>
+        <button class="btn light small" onclick="setPage('weekly')">업무 계획/실적 ›</button>
+      </div>`) +
+      `<div id="histBody">${histCache ? renderHistoryContent(histCache) : '<div class="card"><div class="empty">불러오는 중…</div></div>'}</div>`;
+  }
+
+  function openHistoryItemInWeekly(memberName, planDate, itemId) {
+    wpMode = 'week';
+    wpAnchor = planDate;
+    wpMonth = String(planDate || '').slice(0, 7);
+    wpCache = null;
+    page = 'weekly';
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.page === 'weekly'));
+    render();
+    setTimeout(() => {
+      loadWeeklyPlans({ memberName, planDate, activeItemId: itemId, forceOpen: true });
+    }, 30);
+  }
+
   // ===== 모달 & CRUD 액션 =====
   function openModal(title, body, saveFn, opts) {
     const hideSave = !!(opts && opts.hideSave);
@@ -3923,10 +4117,11 @@
       competency: '기술 역량',
       schedule: '근무 계획/실적',
       weekly: '업무 계획/실적',
+      history: '업무 히스토리',
       graph: '과제 연결망',
       settings: '설정'
     };
-    const pages = { dashboard, schedule, weekly, roadmap, graph, competency, settings };
+    const pages = { dashboard, schedule, weekly, history, roadmap, graph, competency, settings };
     $('crumb').textContent = crumbs[page] || '대시보드';
     $('appContent').innerHTML = (pages[page] || dashboard)();
   }
@@ -4237,6 +4432,12 @@
     toggleWeeklyPlanDone,
     deleteWeeklyPlanItem,
     exportWeeklyCsv,
+    setHistMember: val => { histMember = val; histMemberInitialized = true; histCache = null; loadHistory(); },
+    setHistGoalId: val => { histGoalId = val; histCache = null; loadHistory(); },
+    setHistStatus: val => { histStatus = val; histCache = null; loadHistory(); },
+    setHistOrder: val => { histOrder = val === 'desc' ? 'desc' : 'asc'; histCache = null; loadHistory(); },
+    onHistSearchInput,
+    openHistoryItemInWeekly,
 
     setRoadYear: val => { roadYear = val; refreshRoadmapBodyOnly(); },
     setRoadGoalFilter: val => { roadGoalFilter = val; refreshRoadmapBodyOnly(); },

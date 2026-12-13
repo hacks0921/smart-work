@@ -34,6 +34,35 @@ button{cursor:pointer;border:0}
 .gh-member-card{border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:#fcfdff}
 .gh-member-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
 @media (max-width:1024px){.gh-member-grid{grid-template-columns:1fr}}
+/* 업무 히스토리 세로 타임라인 */
+.hist-group{background:#fff;border:1px solid var(--line);border-radius:13px;box-shadow:var(--shadow);margin-bottom:14px;overflow:hidden}
+.hist-group-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;background:#fbfcfe;border-bottom:1px solid var(--line)}
+.hist-timeline{position:relative;padding:16px 18px 24px 18px;display:grid;gap:0}
+.hist-row{position:relative;display:grid;grid-template-columns:64px minmax(0,1fr);gap:14px;align-items:start;padding-bottom:16px}
+.hist-row:last-of-type{padding-bottom:8px}
+.hist-axis{position:relative;display:flex;flex-direction:column;align-items:center;align-self:stretch}
+.hist-axis::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:2.5px;transform:translateX(-50%);background:#cbd5e1;z-index:0}
+.hist-row:first-of-type .hist-axis::before{top:24px}
+.hist-node{position:relative;z-index:1;width:54px;height:54px;border-radius:50%;background:#fff;border:2.5px solid #94a3b8;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:12.5px;line-height:1.1;color:var(--ink);box-shadow:0 3px 10px rgba(15,23,42,.08);font-variant-numeric:tabular-nums;flex-shrink:0}
+.hist-node small{font-size:9.5px;font-weight:700;color:var(--muted);margin-top:1px}
+.hist-node.is-done{border-color:#169b72;background:#eefaf5;color:#0f6c4e}
+.hist-node.is-pending{border-color:#d88a18;background:#fffaf0;color:#945706}
+.hist-arrow-row{display:grid;grid-template-columns:64px minmax(0,1fr);gap:14px;align-items:center}
+.hist-arrow{display:flex;flex-direction:column;align-items:center;color:#94a3b8;font-size:16px;font-weight:800;line-height:1}
+.hist-arrow::before{content:"";width:2.5px;height:14px;background:#cbd5e1;display:block;margin-bottom:-4px}
+.hist-card{border:1px solid var(--line);border-radius:11px;background:#fff;padding:11px 14px;transition:border-color .14s,box-shadow .14s}
+.hist-card:hover{border-color:#b8cbf6;box-shadow:0 4px 14px rgba(34,54,94,.07)}
+.hist-card-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:7px}
+.hist-card-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13.5px;font-weight:800;color:var(--ink)}
+.hist-card-cols{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.hist-box{background:#f8fafd;border:1px solid #e9eef6;border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.55;color:var(--ink2);min-width:0;overflow-x:auto}
+.hist-box-lbl{font-size:10.5px;font-weight:800;color:var(--muted);margin-bottom:4px;letter-spacing:.02em}
+.hist-box p{margin:0 0 4px}
+.hist-box p:last-child{margin-bottom:0}
+.hist-box table{width:100%;border-collapse:collapse;margin:4px 0;border:1px solid #cbd5e1;background:#fff}
+.hist-box table th,.hist-box table td,.hist-box table tr:last-child td{border:1px solid #cbd5e1;padding:4px 7px;font-size:11.5px}
+.hist-box img{max-width:100%;max-height:180px;height:auto;border-radius:6px;border:1px solid var(--line);margin-top:4px;display:block}
+@media (max-width:900px){.hist-card-cols{grid-template-columns:1fr}}
 .tagline{color:#9cabc5;font-size:10.5px;letter-spacing:.04em;line-height:1.35;padding:0 10px 14px}
 .nav-label{font-size:10.5px;font-weight:700;color:#8797b5;padding:6px 10px 5px;letter-spacing:.03em;line-height:1.3}
 .nav-label.nav-group{margin-top:10px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08)}

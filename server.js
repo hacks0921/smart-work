@@ -796,6 +796,62 @@ function createAppServer(options) {
         return sendJSON(res, 200, { ok: true, prevStart, prevEnd, items, olderPending });
       }
 
+      if (p === '/api/weekly-plans/history' && req.method === 'GET') {
+        const snap = dbRepo.getSnapshot();
+        const memberFilter = (url.searchParams.get('member') || '').trim();
+        const goalFilter = (url.searchParams.get('goalId') || '').trim();
+        const statusFilter = (url.searchParams.get('status') || '').trim();
+        const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+        const order = url.searchParams.get('order') === 'desc' ? 'desc' : 'asc';
+        const goalById = new Map((snap.goals || []).map(g => [g.id, g]));
+
+        let list = (snap.weeklyPlans || []).filter(wp => {
+          if (memberFilter && wp.memberName !== memberFilter) return false;
+          if (goalFilter === '__none__' && wp.goalId) return false;
+          if (goalFilter && goalFilter !== '__none__' && wp.goalId !== goalFilter) return false;
+          if (statusFilter === 'done' && !wp.isDone) return false;
+          if (statusFilter === 'pending' && wp.isDone) return false;
+          if (q) {
+            const gObj = wp.goalId ? goalById.get(wp.goalId) : null;
+            const hay = [
+              wp.title || '',
+              wp.memberName || '',
+              gObj ? gObj.title : '',
+              core.stripHtmlText(wp.planHtml || ''),
+              core.stripHtmlText(wp.resultHtml || ''),
+              wp.resultNote || ''
+            ].join(' ').toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+        list = list.slice().sort((a, b) => {
+          const cmp = String(a.planDate || '').localeCompare(String(b.planDate || ''));
+          if (cmp !== 0) return order === 'desc' ? -cmp : cmp;
+          const tCmp = String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+          return order === 'desc' ? -tCmp : tCmp;
+        }).map(wp => {
+          const gObj = wp.goalId ? goalById.get(wp.goalId) : null;
+          return {
+            ...wp,
+            goalTitle: gObj ? gObj.title : '',
+            goalColor: gObj ? (gObj.color || '#3867e8') : '#94a3b8',
+            goalYear: gObj ? gObj.year : ''
+          };
+        });
+
+        return sendJSON(res, 200, {
+          ok: true,
+          me,
+          people,
+          goals: snap.goals || [],
+          items: list,
+          totalCount: list.length,
+          doneCount: list.filter(x => !!x.isDone).length
+        });
+      }
+
       if (p === '/api/weekly-plans/assign' && req.method === 'POST') {
         if (!isAdmin) {
           return sendJSON(res, 403, { error: '과제 지정 및 작성 요청은 PL만 할 수 있습니다.' });
