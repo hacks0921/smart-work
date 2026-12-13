@@ -1414,10 +1414,8 @@
         const ds = (d.dailySummary && d.dailySummary[day.date]) || {};
         const vac = (ds['휴가'] || 0) + (ds['반차'] || 0);
         const fCls = day.isToday ? 'is-today' : (day.isWeekend ? 'is-weekend' : '');
-        return `<td class="${fCls}" style="text-align:center;font-size:11.5px;color:var(--muted)">
-          <b style="color:var(--green)">${ds['출근'] || 0}</b> /
-          <b style="color:var(--blue)">${ds['FT'] || 0}</b> /
-          <b style="color:var(--red)">${vac}</b>
+        return `<td class="${fCls} nowrap" style="text-align:center;font-size:${isMonth ? '10.5px' : '11.5px'};color:var(--muted);white-space:nowrap">
+          <b style="color:var(--green)">${ds['출근'] || 0}</b>${isMonth ? '/' : ' / '}<b style="color:var(--blue)">${ds['FT'] || 0}</b>${isMonth ? '/' : ' / '}<b style="color:var(--red)">${vac}</b>
         </td>`;
       }).join('')}
       <td colspan="5" class="small-note right">기본 출근 08:30~17:30 (점심 12:00~13:00 제외 8h)</td>
@@ -1898,8 +1896,8 @@
       ${days.map(day => {
         const ds = (d.dailySummary && d.dailySummary[day.date]) || { done: 0, total: 0 };
         const fCls = day.isToday ? 'is-today' : (day.isHoliday ? 'is-holiday' : (day.isWeekend ? 'is-weekend' : ''));
-        return `<td class="${fCls}" style="text-align:center;font-size:11.5px;color:var(--muted)">
-          <b style="color:var(--green)">${ds.done || 0}</b> / <b>${ds.total || 0}</b>
+        return `<td class="${fCls} nowrap" style="text-align:center;font-size:${isMonth ? '10.5px' : '11.5px'};color:var(--muted);white-space:nowrap">
+          <b style="color:var(--green)">${ds.done || 0}</b>${isMonth ? '/' : ' / '}<b>${ds.total || 0}</b>
         </td>`;
       }).join('')}
       <td colspan="3" class="small-note right">파트 합계 ${d.summary ? `${d.summary.doneCount}/${d.summary.totalCount}건 (${d.summary.completionPct}%)` : ''}</td>
