@@ -121,3 +121,37 @@ test('test_이름마이그레이션및백업검증_정상치환및잘못된백�
   const okBackup = core.validateV3BackupPayload({ data: { members: [], tasks: [], logs: [] } });
   assert.equal(okBackup.error, undefined);
 });
+
+test('test_근무계획집계_주간월간매트릭스및유형별합계_정확한계산반환', () => {
+  const now = new Date('2026-04-15T09:00:00+09:00');
+  const snap = core.buildSeedSnapshot(now);
+  assert.ok(Array.isArray(snap.schedules) && snap.schedules.length >= 10);
+
+  snap.schedules = [
+    { memberName: core.DEFAULT_ADMIN, workDate: '2026-04-13', workType: '출근', note: '' },
+    { memberName: core.DEFAULT_ADMIN, workDate: '2026-04-14', workType: 'FT', note: '유연근무' },
+    { memberName: core.DEFAULT_ADMIN, workDate: '2026-04-15', workType: '휴가', note: '연차' },
+    { memberName: '박 책임', workDate: '2026-04-15', workType: 'FT', note: '오전 FT' },
+    { memberName: '이 책임', workDate: '2026-04-15', workType: '출근', note: '' }
+  ];
+
+  const week = core.computeScheduleMatrix(snap, { mode: 'week', anchorDate: '2026-04-15', now });
+  assert.equal(week.days.length, 7);
+  assert.equal(week.days[0].date, '2026-04-13');
+  assert.equal(week.today, '2026-04-15');
+
+  const adminRow = week.rows.find(r => r.name === core.DEFAULT_ADMIN);
+  assert.equal(adminRow.summary['출근'], 1);
+  assert.equal(adminRow.summary['FT'], 1);
+  assert.equal(adminRow.summary['휴가'], 1);
+  assert.equal(week.todayScheduleSummary['휴가'], 1);
+  assert.equal(week.todayScheduleSummary['FT'], 1);
+  assert.equal(week.todayScheduleSummary['출근'], 1);
+
+  const month = core.computeScheduleMatrix(snap, { mode: 'month', monthStr: '2026-04', now });
+  assert.equal(month.days.length, 30);
+
+  const dash = core.computeDashboardAnalytics(snap, { granularity: 'week', now });
+  assert.ok(Array.isArray(dash.todaySchedules));
+  assert.equal(dash.todayScheduleSummary['FT'], 1);
+});

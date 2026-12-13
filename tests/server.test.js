@@ -367,3 +367,82 @@ test('test_DB기록이력및DB상태조회_모든변경사항DB영구저장및�
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
   }
 });
+
+test('test_근무계획API_개인입력일괄입력권한제어및DB영구저장_정상동작', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smartwork-sch-'));
+  let ctx = await startTestServer(dataDir);
+  try {
+    const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
+    const adminToken = setup.json.token;
+
+    const regPark = await apiReq(ctx.baseUrl, '/api/register', {
+      method: 'POST',
+      body: { name: '박 책임', password: 'park1234' }
+    });
+    const parkToken = regPark.json.token;
+
+    const today = core.todayISO();
+    const mon = core.mondayOf(today);
+    const tue = core.addDaysISO(mon, 1);
+
+    // 1. 일반 파트원이 본인의 근무계획(FT, 휴가) 일괄 입력 -> 200
+    const saveSelf = await apiReq(ctx.baseUrl, '/api/schedules', {
+      method: 'POST',
+      token: parkToken,
+      body: {
+        entries: [
+          { memberName: '박 책임', workDate: mon, workType: 'FT', note: '유연근무 테스트' },
+          { memberName: '박 책임', workDate: tue, workType: '휴가', note: '연차 테스트' }
+        ]
+      }
+    });
+    assert.equal(saveSelf.status, 200);
+    assert.equal(saveSelf.json.updated, 2);
+
+    // 2. 일반 파트원이 타인 근무계획 수정 시도 시 403 차단
+    const forbid = await apiReq(ctx.baseUrl, '/api/schedules', {
+      method: 'POST',
+      token: parkToken,
+      body: { memberName: '이 책임', workDate: mon, workType: '휴가' }
+    });
+    assert.equal(forbid.status, 403);
+
+    // 3. PL은 타인 근무계획도 입력 가능
+    const plEdit = await apiReq(ctx.baseUrl, '/api/schedules', {
+      method: 'POST',
+      token: adminToken,
+      body: { memberName: '이 책임', workDate: mon, workType: '재택', note: 'PL 입력' }
+    });
+    assert.equal(plEdit.status, 200);
+
+    // 4. 활동 로그 및 DB 건수 반영 확인
+    const dbInfo = await apiReq(ctx.baseUrl, '/api/db-info', { token: parkToken });
+    assert.ok(dbInfo.json.counts.schedules >= 2);
+    assert.ok(dbInfo.json.recentActivity.some(a => a.targetType === 'work_schedule'));
+  } finally {
+    await ctx.appServer.close();
+  }
+
+  // 5. 서버 재시작 후에도 근무계획이 SQLite DB에 유지되는지 검증
+  ctx = await startTestServer(dataDir);
+  try {
+    const login = await apiReq(ctx.baseUrl, '/api/login', {
+      method: 'POST',
+      body: { name: '박 책임', password: 'park1234' }
+    });
+    const today = core.todayISO();
+    const mon = core.mondayOf(today);
+    const tue = core.addDaysISO(mon, 1);
+
+    const schRes = await apiReq(ctx.baseUrl, `/api/schedules?mode=week&anchor=${mon}`, { token: login.json.token });
+    assert.equal(schRes.status, 200);
+    const parkRow = schRes.json.rows.find(r => r.name === '박 책임');
+    const leeRow = schRes.json.rows.find(r => r.name === '이 책임');
+    assert.equal(parkRow.cells.find(c => c.date === mon).workType, 'FT');
+    assert.equal(parkRow.cells.find(c => c.date === tue).workType, '휴가');
+    assert.equal(leeRow.cells.find(c => c.date === mon).workType, '재택');
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
