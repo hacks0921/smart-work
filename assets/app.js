@@ -458,10 +458,8 @@
       <td class="nowrap">${hc > 0 ? `<span class="hc-pill">${hc}명</span>` : '<span class="muted">-</span>'}</td>
       <td class="nowrap">${statusCell}</td>
       <td class="gantt-cell">${renderTaskMonthlyGantt(t, chartYear)}</td>
-      <td class="nowrap"><button class="link-pill" onclick="jumpToGraph('${esc(t.id)}')" title="과제 연결망에서 보기">🔗 ${linkCnt}</button></td>
       <td class="nowrap">
         <div class="task-actions-inline">
-          <button class="btn secondary xs" onclick="openLinkModal('${esc(t.id)}')">연결</button>
           ${editable ? `<button class="btn secondary xs" onclick="openTaskModal('${esc(t.id)}')">수정</button>` : ''}
           ${editable ? `<button class="btn danger xs" onclick="deleteTaskAction('${esc(t.id)}')">삭제</button>` : ''}
         </div>
@@ -557,8 +555,8 @@
         </div>
         <div class="goal-body">
           <div class="table-wrap"><table class="road-table">
-            <thead><tr><th>과제</th><th>담당자</th><th class="nowrap">인원 효율화</th><th>상태</th><th class="gantt-th">${ganttHeadTitle(g.year)}</th><th>연결</th><th>관리</th></tr></thead>
-            <tbody>${gTasks.length ? gTasks.map(t => renderTaskRow(t, dataObj, g.year)).join('') : '<tr><td colspan="7" class="empty">조건에 맞는 세부 과제가 없습니다.</td></tr>'}</tbody>
+            <thead><tr><th>과제</th><th>담당자</th><th class="nowrap">인원 효율화</th><th>상태</th><th class="gantt-th">${ganttHeadTitle(g.year)}</th><th>관리</th></tr></thead>
+            <tbody>${gTasks.length ? gTasks.map(t => renderTaskRow(t, dataObj, g.year)).join('') : '<tr><td colspan="6" class="empty">조건에 맞는 세부 과제가 없습니다.</td></tr>'}</tbody>
           </table></div>
         </div>
       </div>`;
@@ -574,7 +572,7 @@
             <button class="btn light small" onclick="openTaskModal(null,'')">＋ 세부과제</button>
           </div>
           <div class="goal-body"><div class="table-wrap"><table class="road-table">
-            <thead><tr><th>과제</th><th>담당자</th><th class="nowrap">인원 효율화</th><th>상태</th><th class="gantt-th">${ganttHeadTitle(orphanYr)}</th><th>연결</th><th>관리</th></tr></thead>
+            <thead><tr><th>과제</th><th>담당자</th><th class="nowrap">인원 효율화</th><th>상태</th><th class="gantt-th">${ganttHeadTitle(orphanYr)}</th><th>관리</th></tr></thead>
             <tbody>${orphans.map(t => renderTaskRow(t, dataObj, orphanYr)).join('')}</tbody>
           </table></div></div>
         </div>`;
