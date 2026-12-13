@@ -1487,10 +1487,11 @@
     </div>`;
 
     const isMonth = d.mode === 'month';
+    const visibleDays = days.map((day, idx) => ({ day, idx })).filter(x => !x.day.isWeekend);
     const thead = `<tr>
       <th class="sch-name-col nowrap">구성원</th>
-      ${days.map(day => {
-        const thCls = [day.isToday ? 'is-today' : '', day.isHoliday ? 'is-holiday' : (!day.isHoliday && day.isWeekend ? 'is-weekend' : '')].filter(Boolean).join(' ');
+      ${visibleDays.map(({ day }) => {
+        const thCls = [day.isToday ? 'is-today' : '', day.isHoliday ? 'is-holiday' : ''].filter(Boolean).join(' ');
         return `<th class="${thCls}" style="text-align:center" title="${esc(day.holidayName || '')}">
           <div style="font-size:${isMonth ? '12px' : '14px'};font-weight:800">${esc(day.weekday)}</div>
           <div class="${day.isToday || day.isHoliday ? '' : 'muted'}" style="font-size:11.5px;font-weight:${day.isToday || day.isHoliday ? '800' : '600'}">${esc(isMonth ? String(day.dayNum) : day.date.slice(5))}</div>
@@ -1511,19 +1512,18 @@
       const extSum = (r.summary['재택'] || 0) + (r.summary['출장/교육'] || 0);
       return `<tr>
         <td class="sch-name-col nowrap"><div class="person">${memberAnimalBadge(r.name)}<span class="sch-name-txt">${esc(r.name)}</span></div></td>
-        ${r.cells.map((c, idx) => {
-          const day = days[idx];
-          const isWknd = !!(day && day.isWeekend);
+        ${visibleDays.map(({ day, idx }) => {
+          const c = r.cells[idx];
           const isHol = !!(day && day.isHoliday);
           const cls = [
             'sch-cell',
             editable ? 'editable' : '',
-            day && day.isToday ? 'is-today' : (isHol ? 'is-holiday' : (isWknd ? 'is-weekend' : ''))
+            day && day.isToday ? 'is-today' : (isHol ? 'is-holiday' : '')
           ].filter(Boolean).join(' ');
           const clickAttr = editable ? ` onclick="openScheduleCellModal('${esc(r.name)}','${esc(c.date)}')"` : '';
           const meta = core.SCHEDULE_META[c.workType];
-          const tileCls = meta ? meta.cls : (isHol ? 'sch-holiday-empty' : (isWknd ? 'sch-weekend-empty' : 'sch-none'));
-          const tileText = meta ? (isMonth ? meta.short : c.workType) : (isHol ? (isMonth ? '휴' : '공휴일') : (isWknd ? '-' : '미입력'));
+          const tileCls = meta ? meta.cls : (isHol ? 'sch-holiday-empty' : 'sch-none');
+          const tileText = meta ? (isMonth ? meta.short : c.workType) : (isHol ? (isMonth ? '휴' : '공휴일') : '미입력');
           const hasCustomTime = !!(meta && c.workType !== '휴가' && c.startTime && c.endTime &&
             (c.startTime !== meta.defaultStart || c.endTime !== meta.defaultEnd));
           const hasDetail = !!(c.note || hasCustomTime);
@@ -1551,10 +1551,10 @@
 
     const tfoot = `<tr>
       <th class="sch-name-col nowrap">일별 요약 (출근/FT/휴가)</th>
-      ${days.map(day => {
+      ${visibleDays.map(({ day }) => {
         const ds = (d.dailySummary && d.dailySummary[day.date]) || {};
         const vac = (ds['휴가'] || 0) + (ds['반차'] || 0);
-        const fCls = day.isToday ? 'is-today' : (day.isWeekend ? 'is-weekend' : '');
+        const fCls = day.isToday ? 'is-today' : (day.isHoliday ? 'is-holiday' : '');
         return `<td class="${fCls} nowrap" style="text-align:center;font-size:${isMonth ? '10.5px' : '11.5px'};color:var(--muted);white-space:nowrap">
           <b style="color:var(--green)">${ds['출근'] || 0}</b>${isMonth ? '/' : ' / '}<b style="color:var(--blue)">${ds['FT'] || 0}</b>${isMonth ? '/' : ' / '}<b style="color:var(--red)">${vac}</b>
         </td>`;
@@ -1969,11 +1969,12 @@
       <span class="small-note" style="margin-left:auto">${isMonth ? '날짜 칸 클릭 시 해당 날짜·주의 업무 워크스페이스를 엽니다.' : '월요일에 [이번 주 계획]에 3~5건만 작성하고, 화~금에는 완료 체크·결과만 기록하면 완료 날짜에 자동 반영됩니다.'}</span>
     </div>`;
 
+    const visibleWpDays = days.map((day, idx) => ({ day, idx })).filter(x => !x.day.isWeekend);
     const thead = `<tr>
       <th class="sch-name-col nowrap">구성원</th>
       ${!isMonth ? '<th class="nowrap" style="text-align:center;min-width:142px;background:#f8faff;border-right:1.5px solid var(--line)">이번 주 계획<div class="muted" style="font-size:10px;font-weight:600">클릭해 작성 · 완료 체크</div></th>' : ''}
-      ${days.map(day => {
-        const thCls = [day.isToday ? 'is-today' : '', day.isHoliday ? 'is-holiday' : (!day.isHoliday && day.isWeekend ? 'is-weekend' : '')].filter(Boolean).join(' ');
+      ${visibleWpDays.map(({ day }) => {
+        const thCls = [day.isToday ? 'is-today' : '', day.isHoliday ? 'is-holiday' : ''].filter(Boolean).join(' ');
         return `<th class="${thCls}" style="text-align:center" title="${esc(day.holidayName || '')}">
           <div style="font-size:${isMonth ? '12px' : '14px'};font-weight:800">${esc(day.weekday)}</div>
           <div class="${day.isToday || day.isHoliday ? '' : 'muted'}" style="font-size:11.5px;font-weight:${day.isToday || day.isHoliday ? '800' : '600'}">${esc(isMonth ? String(day.dayNum) : day.date.slice(5))}</div>
@@ -2008,15 +2009,14 @@
       return `<tr>
         <td class="sch-name-col nowrap"><div class="person">${memberAnimalBadge(r.name)}<span class="sch-name-txt">${esc(r.name)}</span></div></td>
         ${weekPlanCell}
-        ${r.cells.map((c, idx) => {
-          const day = days[idx];
-          const isWknd = !!(day && day.isWeekend);
+        ${visibleWpDays.map(({ day, idx }) => {
+          const c = r.cells[idx];
           const isHol = !!(day && day.isHoliday);
           const cls = [
             'sch-cell',
             'clickable',
             editable ? 'editable' : '',
-            day && day.isToday ? 'is-today' : (isHol ? 'is-holiday' : (isWknd ? 'is-weekend' : ''))
+            day && day.isToday ? 'is-today' : (isHol ? 'is-holiday' : '')
           ].filter(Boolean).join(' ');
 
           const compCnt = Number(c.completedOnDay) || 0;
@@ -2033,9 +2033,6 @@
           } else if (isHol) {
             tileCls = 'sch-holiday-empty';
             tileText = isMonth ? '휴' : '공휴일';
-          } else if (isWknd) {
-            tileCls = 'sch-weekend-empty';
-            tileText = '-';
           } else if (isMonth && c.total > 0) {
             tileCls = 'wp-todo';
             tileText = `0/${c.total}`;
@@ -2062,10 +2059,10 @@
     const tfoot = `<tr>
       <th class="sch-name-col nowrap">${isMonth ? '일별 완료' : '일별 완료 실적'}</th>
       ${!isMonth ? `<td style="text-align:center;font-size:11.5px;font-weight:700;color:var(--ink);background:#f8faff;border-right:1.5px solid var(--line)">${d.summary ? `완료 ${d.summary.doneCount} / ${d.summary.totalCount}건` : ''}</td>` : ''}
-      ${days.map(day => {
+      ${visibleWpDays.map(({ day }) => {
         const ds = (d.dailySummary && d.dailySummary[day.date]) || { done: 0, total: 0, completedOnDay: 0 };
         const compDay = Number(ds.completedOnDay) || 0;
-        const fCls = day.isToday ? 'is-today' : (day.isHoliday ? 'is-holiday' : (day.isWeekend ? 'is-weekend' : ''));
+        const fCls = day.isToday ? 'is-today' : (day.isHoliday ? 'is-holiday' : '');
         return `<td class="${fCls} nowrap" style="text-align:center;font-size:${isMonth ? '10.5px' : '11.5px'};color:var(--muted);white-space:nowrap">
           ${compDay > 0 ? `<b style="color:var(--green)">+${compDay}${isMonth ? '' : '건'}</b>` : '<span class="muted">·</span>'}
         </td>`;
