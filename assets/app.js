@@ -431,18 +431,16 @@
          </select>`
       : `<span class="status ${statusClass(t.status)}">${esc(t.status)}</span>`;
 
+    const taskTip = [t.category, `중요도 ${t.priority}`, t.memo].filter(Boolean).join(' · ');
     return `<tr data-task-id="${esc(t.id)}"${lastCreatedTaskId === t.id ? ' class="row-flash"' : ''}>
-      <td>
-        <div style="font-weight:700">${esc(t.title)}</div>
-        <div class="small-note">${esc(t.category)} · 중요도 ${esc(t.priority)}${t.memo ? ' · ' + esc(t.memo) : ''}</div>
-      </td>
+      <td class="road-task-title" title="${esc(taskTip)}">${esc(t.title)}</td>
       <td class="nowrap"><div class="person">${memberAnimalBadge(t.owner, true)}${esc(t.owner)}</div></td>
       <td class="nowrap">${hc > 0 ? `<span class="hc-pill">${hc}명</span>` : '<span class="muted">-</span>'}</td>
-      <td>${statusCell}</td>
+      <td class="nowrap">${statusCell}</td>
       <td class="gantt-cell">${renderTaskMonthlyGantt(t, chartYear)}</td>
-      <td><button class="link-pill" onclick="jumpToGraph('${esc(t.id)}')" title="과제 연결망에서 보기">🔗 ${linkCnt}</button></td>
-      <td>
-        <div class="row-actions">
+      <td class="nowrap"><button class="link-pill" onclick="jumpToGraph('${esc(t.id)}')" title="과제 연결망에서 보기">🔗 ${linkCnt}</button></td>
+      <td class="nowrap">
+        <div class="task-actions-inline">
           <button class="btn secondary xs" onclick="openLinkModal('${esc(t.id)}')">연결</button>
           ${editable ? `<button class="btn secondary xs" onclick="openTaskModal('${esc(t.id)}')">수정</button>` : ''}
           ${editable ? `<button class="btn danger xs" onclick="deleteTaskAction('${esc(t.id)}')">삭제</button>` : ''}
@@ -478,6 +476,14 @@
       <div class="road-summary-pill"><span>목표 건수</span><b>${goals.length}건</b></div>
       <div class="road-summary-pill"><span>세부 과제</span><b>${sumDoneTasks} / ${viewGoalTasks.length}건 진행중</b></div>
       <div class="road-summary-pill accent"><span>인원 효율화 목표</span><b>${sumHeadcount}명</b></div>
+      <div class="gantt-legend">
+        <span>간트 색상:</span>
+        <span><i class="gantt-dot is-done"></i>완료</span>
+        <span><i class="gantt-dot is-prog"></i>진행</span>
+        <span><i class="gantt-dot is-plan"></i>계획</span>
+        <span><i class="gantt-dot is-delay"></i>지연</span>
+        <span><i class="gantt-dot-line"></i>현재월</span>
+      </div>
     </div>`;
     if (hasTaskFilter && filteredTasks.length < allTasksCount) {
       html += `<div class="notice" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
@@ -514,8 +520,8 @@
           </div>
         </div>
         <div class="goal-body">
-          <div class="table-wrap"><table>
-            <thead><tr><th>세부 과제</th><th>담당자</th><th class="nowrap">인원 효율화</th><th>상태</th><th class="gantt-th">월별 일정 (1~12월)${ganttHeadMonths}</th><th>연결</th><th>관리</th></tr></thead>
+          <div class="table-wrap"><table class="road-table">
+            <thead><tr><th>과제</th><th>담당자</th><th class="nowrap">인원 효율화</th><th>상태</th><th class="gantt-th">월별 일정 (1~12월)${ganttHeadMonths}</th><th>연결</th><th>관리</th></tr></thead>
             <tbody>${gTasks.length ? gTasks.map(t => renderTaskRow(t, dataObj, g.year)).join('') : '<tr><td colspan="7" class="empty">조건에 맞는 세부 과제가 없습니다.</td></tr>'}</tbody>
           </table></div>
         </div>
@@ -530,8 +536,8 @@
           <div class="goal-head"><div><b>27년 목표 미연결 세부 과제</b> <span class="small-note">${orphans.length}건</span></div>
             <button class="btn light small" onclick="openTaskModal(null,'')">＋ 세부과제</button>
           </div>
-          <div class="goal-body"><div class="table-wrap"><table>
-            <thead><tr><th>세부 과제</th><th>담당자</th><th class="nowrap">인원 효율화</th><th>상태</th><th class="gantt-th">월별 일정 (1~12월)${ganttHeadMonths}</th><th>연결</th><th>관리</th></tr></thead>
+          <div class="goal-body"><div class="table-wrap"><table class="road-table">
+            <thead><tr><th>과제</th><th>담당자</th><th class="nowrap">인원 효율화</th><th>상태</th><th class="gantt-th">월별 일정 (1~12월)${ganttHeadMonths}</th><th>연결</th><th>관리</th></tr></thead>
             <tbody>${orphans.map(t => renderTaskRow(t, dataObj, roadYear || Number(core.todayISO().slice(0, 4)))).join('')}</tbody>
           </table></div></div>
         </div>`;
