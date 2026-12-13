@@ -380,7 +380,7 @@ textarea{min-height:72px;resize:vertical}
 .wp-meta-actions{display:flex;align-items:center;gap:5px;flex:none}
 .wp-done-chk{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border:1px solid var(--line);border-radius:7px;background:#fff;font-size:12px;font-weight:700;cursor:pointer;user-select:none}
 .wp-done-chk input{width:15px;height:15px;accent-color:var(--green)}
-.wp-split-editors{flex:1;min-height:380px;display:grid;grid-template-columns:1.55fr 1fr;gap:10px}
+.wp-split-editors{flex:1;min-height:380px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .wp-split-editors.mode-plan{grid-template-columns:1fr}
 .wp-split-editors.mode-plan .wp-pane[data-pane="result"]{display:none}
 .wp-split-editors.mode-result{grid-template-columns:1fr}
