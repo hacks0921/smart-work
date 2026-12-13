@@ -272,3 +272,98 @@ test('test_데모어댑터v3_로컬스토리지기반대시보드과제연결망
   const gRes = await (await demo.api('/api/graph')).json();
   assert.equal(gRes.metrics.totalLinks, 6);
 });
+
+test('test_개인회원가입및세션영속화_미가입자자체가입및중복차단과서버재시작세션유지_정상동작', async () => {
+  const dataDir = makeTempDir();
+  let ctx = await startTestServer(dataDir);
+  let parkToken = '';
+  try {
+    // 1. 미가입 상태의 기존 명단 인원(박 책임)이 직접 개인 회원가입
+    const regPark = await apiReq(ctx.baseUrl, '/api/register', {
+      method: 'POST',
+      body: { name: '박 책임', password: 'mysecret1' }
+    });
+    assert.equal(regPark.status, 200);
+    assert.ok(regPark.json.token);
+    assert.equal(regPark.json.role, 'member');
+    parkToken = regPark.json.token;
+
+    // 2. 동일 이름으로 중복 회원가입 시 409 차단
+    const dupReg = await apiReq(ctx.baseUrl, '/api/register', {
+      method: 'POST',
+      body: { name: '박 책임', password: 'otherpass' }
+    });
+    assert.equal(dupReg.status, 409);
+
+    // 3. 명단에 없던 신규 파트원(한 선임) 직접 가입 -> members 및 status 반영 확인
+    const regNew = await apiReq(ctx.baseUrl, '/api/register', {
+      method: 'POST',
+      body: { name: '한 선임', role: '파트원', password: 'hanpass1' }
+    });
+    assert.equal(regNew.status, 200);
+    const st = await apiReq(ctx.baseUrl, '/api/status');
+    assert.ok(st.json.people.includes('한 선임'));
+    assert.ok(st.json.registeredNames.includes('박 책임'));
+    assert.ok(st.json.registeredNames.includes('한 선임'));
+  } finally {
+    await ctx.appServer.close();
+  }
+
+  // 4. 서버 재시작 후에도 SQLite sessions 테이블 덕분에 기존 세션 토큰이 유지되는지 검증
+  ctx = await startTestServer(dataDir);
+  try {
+    const dashAfterRestart = await apiReq(ctx.baseUrl, '/api/dashboard', { token: parkToken });
+    assert.equal(dashAfterRestart.status, 200);
+    assert.equal(dashAfterRestart.json.me, '박 책임');
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('test_DB기록이력및DB상태조회_모든변경사항DB영구저장및다운로드_정상동작', async () => {
+  const ctx = await startTestServer();
+  try {
+    const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
+    const adminToken = setup.json.token;
+
+    const regPark = await apiReq(ctx.baseUrl, '/api/register', {
+      method: 'POST',
+      body: { name: '박 책임', password: 'park1234' }
+    });
+    const parkToken = regPark.json.token;
+
+    // 과제 등록 및 업무 기록 남기기
+    const tRes = await apiReq(ctx.baseUrl, '/api/tasks', {
+      method: 'POST',
+      token: parkToken,
+      body: { title: 'DB 기록 테스트 과제' }
+    });
+    await apiReq(ctx.baseUrl, '/api/logs', {
+      method: 'POST',
+      token: parkToken,
+      body: { taskId: tRes.json.task.id, logDate: core.todayISO(), hours: 2.5, note: 'DB 영구 기록 확인' }
+    });
+
+    // /api/db-info 로 테이블 카운트 및 activityLogs 이력 검증
+    const infoRes = await apiReq(ctx.baseUrl, '/api/db-info', { token: parkToken });
+    assert.equal(infoRes.status, 200);
+    assert.equal(infoRes.json.engine, 'sqlite');
+    assert.ok(infoRes.json.counts.tasks >= 10);
+    assert.ok(infoRes.json.counts.logs >= 13);
+    assert.ok(infoRes.json.counts.activityLogs >= 4);
+    assert.ok(infoRes.json.recentActivity.some(a => a.summary.includes('DB 기록 테스트 과제')));
+
+    // PL은 라이브 .db 파일 다운로드 200 (SQLite 포맷 헤더 확인), 일반 파트원은 403 차단
+    const parkDl = await fetch(ctx.baseUrl + '/api/db-download', { headers: { Authorization: 'Bearer ' + parkToken } });
+    assert.equal(parkDl.status, 403);
+
+    const adminDl = await fetch(ctx.baseUrl + '/api/db-download', { headers: { Authorization: 'Bearer ' + adminToken } });
+    assert.equal(adminDl.status, 200);
+    const buf = Buffer.from(await adminDl.arrayBuffer());
+    assert.ok(buf.subarray(0, 15).toString('utf8').startsWith('SQLite format 3'));
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(ctx.dataDir, { recursive: true, force: true });
+  }
+});
