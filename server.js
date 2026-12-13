@@ -878,7 +878,7 @@ function createAppServer(options) {
               targetPlanId: curPlan.id
             });
           });
-          return sendJSON(res, 200, { ok: true, comment });
+          return sendJSON(res, 200, { ok: true, comment, notifiedCount: recipients.size });
         } catch (err) {
           return sendJSON(res, 400, { error: err.message });
         }

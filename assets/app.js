@@ -2473,7 +2473,13 @@
     if (!r.ok) { showToast(j.error || '댓글 등록 실패', 'err'); return; }
     if (inp) inp.value = '';
     await loadWpComments(planId);
-    showToast('댓글을 등록하고 대상자에게 알림을 보냈습니다.', 'ok');
+    const notified = Number(j.notifiedCount) || 0;
+    showToast(
+      notified > 0
+        ? `댓글을 등록하고 ${notified}명에게 종(🔔) 알림을 보냈습니다.`
+        : '댓글을 등록했습니다. (본인 항목에 직접 작성한 글이라 본인 알림은 울리지 않습니다)',
+      'ok'
+    );
   }
 
   async function deleteWpComment(commentId, planId) {
@@ -2631,7 +2637,12 @@
           <button type="button" class="btn small" onclick="submitWpComment('${esc(curId)}')">등록</button>
         </div>
         <div id="wpCommentList" class="wp-comment-list"><div class="small-note">댓글을 불러오는 중…</div></div>
-      </div>` : ''}`;
+      </div>` : `<div class="wp-comments-bar">
+        <div class="wp-comments-head">
+          <b>💬 피드백 · 댓글</b>
+          <span class="small-note">새 업무는 먼저 상단 <b>[저장]</b>을 눌러 등록한 뒤 댓글·피드백을 남길 수 있습니다.</span>
+        </div>
+      </div>`}`;
 
     openModal('주간업무 계획 · 결과 워크스페이스', bodyHtml, null, { hideSave: true, wide: true, hideFoot: true });
     if (selectedItem) {
