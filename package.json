@@ -1,7 +1,7 @@
 {
   "name": "smart-work",
-  "version": "2.0.0",
-  "description": "검사기술팀 검사운영 파트 업무관리 (PC 서버 · 무의존성)",
+  "version": "3.0.0",
+  "description": "검사기술팀 검사운영 파트 업무관리 (내장 SQLite DB · 무의존성)",
   "private": true,
   "main": "server.js",
   "scripts": {
@@ -9,7 +9,7 @@
     "test": "node --test tests/*.test.js"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.5.0"
   },
   "dependencies": {}
 }

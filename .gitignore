@@ -2,7 +2,14 @@
 data.json
 data.json.bak*
 data.json.tmp*
+data.json.migrated*
 data.json.pre-restore*
+smartwork.db
+smartwork.db-wal
+smartwork.db-shm
+*.db
+*.db-wal
+*.db-shm
 smartwork_*.json
 smart-work-backup-*.json
 rename-map.json
