@@ -1122,6 +1122,232 @@ function createAppServer(options) {
         return sendJSON(res, 200, { ok: true });
       }
 
+      // 성과 평가 (분기 · 연말 종합, PL 전용)
+      if (p === '/api/performance' && req.method === 'GET') {
+        if (!isAdmin) return sendJSON(res, 403, { error: '성과 평가는 PL만 조회할 수 있습니다.' });
+        const rawQ = String(url.searchParams.get('quarter') || core.getQuarterStr()).trim();
+        const isAnnual = /^(\d{4})-ALL$/.test(rawQ);
+        const targetQuarter = isAnnual || core.isValidQuarterStr(rawQ) ? rawQ : core.getQuarterStr();
+        const weights = dbRepo.getPerformanceWeights();
+        const snap = dbRepo.getSnapshot();
+        const today = core.todayISO();
+        const round1 = n => Math.round((Number(n) || 0) * 10) / 10;
+        const avgNum = arr => {
+          const vals = (arr || []).map(Number).filter(v => !Number.isNaN(v));
+          return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+        };
+        const gradeOf = score => (score >= 90 ? 'S' : score >= 80 ? 'A' : score >= 70 ? 'B' : 'C');
+
+        const quarterRange = qStr => {
+          const m = /^(\d{4})-Q([1-4])$/.exec(qStr);
+          const yr = Number(m[1]);
+          const qn = Number(m[2]);
+          const sm = String((qn - 1) * 3 + 1).padStart(2, '0');
+          const em = String(qn * 3).padStart(2, '0');
+          const endDay = qn === 1 ? '31' : (qn === 2 ? '30' : (qn === 3 ? '30' : '31'));
+          return { start: `${yr}-${sm}-01`, end: `${yr}-${em}-${endDay}`, year: yr };
+        };
+
+        const countExpectedWeekdays = (startIso, endIso) => {
+          const capEnd = endIso < today ? endIso : today;
+          if (capEnd < startIso) return 0;
+          let cnt = 0;
+          let cur = startIso;
+          let guard = 0;
+          while (cur <= capEnd && guard < 120) {
+            const parts = cur.split('-').map(Number);
+            const dow = new Date(parts[0], parts[1] - 1, parts[2]).getDay();
+            if (dow >= 1 && dow <= 5 && !core.getHolidayName(cur)) cnt += 1;
+            cur = core.addDaysISO(cur, 1);
+            guard += 1;
+          }
+          return cnt;
+        };
+
+        const computeSingleQuarter = qStr => {
+          const range = quarterRange(qStr);
+          const qComp = dbRepo.getCompetencyQuarterData(qStr);
+          const reviews = dbRepo.listPerformanceReviews(qStr);
+          const revMap = new Map(reviews.map(r => [r.memberName, r]));
+          const expWeekdays = countExpectedWeekdays(range.start, range.end);
+          const elapsedWeeks = expWeekdays > 0 ? Math.max(1, Math.min(13, Math.ceil(expWeekdays / 5))) : 13;
+          const wSum = Math.max(1, weights.goal + weights.exec + weights.comp + weights.work);
+
+          const rows = people.map(name => {
+            // 1) 27년 목표 · A-Cost 기여
+            const owned = (snap.tasks || []).filter(t => t.owner === name);
+            const doneOwned = owned.filter(t => t.status === '완료');
+            const targetHc = owned.reduce((s, t) => s + (Number(t.headcountTarget) || 0), 0);
+            const doneHc = doneOwned.reduce((s, t) => s + (Number(t.headcountTarget) || 0), 0);
+            let goalScore = 0;
+            if (owned.length > 0) {
+              const taskPct = (doneOwned.length / owned.length) * 100;
+              if (targetHc > 0) {
+                const hcPct = (doneHc / targetHc) * 100;
+                goalScore = round1(taskPct * 0.6 + hcPct * 0.4);
+              } else {
+                goalScore = round1(taskPct);
+              }
+            }
+            const goalDetail = owned.length
+              ? `완료 ${doneOwned.length}/${owned.length}건 · 저감 ${round1(doneHc)}/${round1(targetHc)}명`
+              : '담당 과제 없음';
+
+            // 2) 주간 실행력
+            const qPlans = (snap.weeklyPlans || []).filter(
+              wp => wp.memberName === name && wp.planDate >= range.start && wp.planDate <= range.end
+            );
+            const donePlans = qPlans.filter(wp => wp.isDone).length;
+            const writtenWeeks = new Set(qPlans.map(wp => core.mondayOf(wp.planDate))).size;
+            let execScore = 0;
+            if (qPlans.length > 0) {
+              const doneRate = (donePlans / qPlans.length) * 100;
+              const writeRate = Math.min(100, (writtenWeeks / elapsedWeeks) * 100);
+              execScore = round1(doneRate * 0.7 + writeRate * 0.3);
+            }
+            const execDetail = qPlans.length
+              ? `완료 ${donePlans}/${qPlans.length}건 (${Math.round(donePlans / qPlans.length * 100)}%) · ${writtenWeeks}주`
+              : '주간 기록 없음';
+
+            // 3) 분기 기술역량 · 자격
+            const sArr = (qComp.self && qComp.self[name]) || [];
+            const selfAvg = sArr.length ? avgNum(sArr) : 0;
+            const peerVotes = (qComp.peer || []).filter(x => x.target === name);
+            const peerAvg = peerVotes.length
+              ? avgNum(core.SKILL_NAMES.map((_, i) => avgNum(peerVotes.map(v => v.scores[i]))))
+              : 0;
+            const combined = selfAvg && peerAvg ? (selfAvg + peerAvg) / 2 : (selfAvg || peerAvg || 0);
+            const prof = (snap.profiles && snap.profiles[name]) || {};
+            const off = (prof && prof.official) || {};
+            const certCount = [off.ax, off.mas, off.sixSigma].filter(v => v && v !== '없음').length;
+            const certBonus = Math.min(10, certCount * 3.5);
+            const compScore = (combined > 0 || certCount > 0)
+              ? round1(Math.min(100, (combined / 5) * 90 + certBonus))
+              : 0;
+            const compDetail = `역량 ${combined ? combined.toFixed(2) : '-'}/5 · 자격 ${certCount}건`;
+
+            // 4) 근무 성실도
+            const qSch = (snap.workSchedules || []).filter(
+              sc => sc.memberName === name && sc.workDate >= range.start && sc.workDate <= range.end
+            );
+            const totalHours = qSch.reduce((s, sc) => s + (Number(sc.workHours) || 0), 0);
+            const baseDays = expWeekdays > 0 ? expWeekdays : qSch.length;
+            const workScore = qSch.length > 0
+              ? round1(Math.min(100, (totalHours / Math.max(8, baseDays * 8)) * 100))
+              : 0;
+            const workDetail = qSch.length ? `${round1(totalHours)}h / ${qSch.length}일` : '근무 기록 없음';
+
+            const autoScore = round1(
+              (goalScore * weights.goal + execScore * weights.exec + compScore * weights.comp + workScore * weights.work) / wSum
+            );
+            const saved = revMap.get(name);
+            const plAdjust = saved ? saved.plAdjust : 0;
+            const plComment = saved ? saved.plComment : '';
+            const isFinalized = saved ? saved.isFinalized : false;
+            const finalScore = round1(Math.max(0, Math.min(100, autoScore + plAdjust)));
+
+            return {
+              memberName: name,
+              goalScore,
+              goalDetail,
+              execScore,
+              execDetail,
+              compScore,
+              compDetail,
+              workScore,
+              workDetail,
+              autoScore,
+              plAdjust,
+              plComment,
+              finalScore,
+              grade: gradeOf(finalScore),
+              isFinalized,
+              hasData: qPlans.length > 0 || qSch.length > 0 || combined > 0 || isFinalized || plAdjust !== 0
+            };
+          });
+
+          const isFinalized = rows.length > 0 && rows.every(r => r.isFinalized);
+          return { rows, isFinalized };
+        };
+
+        const qSet = new Set(['2026-Q4', '2027-Q1', '2027-Q2', '2027-Q3', '2027-Q4', core.getQuarterStr()]);
+        dbRepo.listPerformanceReviews().forEach(r => { if (core.isValidQuarterStr(r.quarter)) qSet.add(r.quarter); });
+        const quarters = Array.from(qSet).filter(core.isValidQuarterStr).sort();
+        const years = Array.from(new Set(quarters.map(q => q.slice(0, 4)))).sort();
+
+        if (isAnnual) {
+          const yr = targetQuarter.slice(0, 4);
+          const qKeys = ['Q1', 'Q2', 'Q3', 'Q4'];
+          const qResults = qKeys.map(qk => ({ key: qk, ...computeSingleQuarter(`${yr}-${qk}`) }));
+          const rows = people.map(name => {
+            const perQ = {};
+            const activeScores = [];
+            const activeAuto = [];
+            qResults.forEach(qr => {
+              const row = qr.rows.find(r => r.memberName === name);
+              perQ[qr.key] = row && row.hasData ? row.finalScore : null;
+              if (row && row.hasData) {
+                activeScores.push(row.finalScore);
+                activeAuto.push(row.autoScore);
+              }
+            });
+            const finalScore = activeScores.length ? round1(avgNum(activeScores)) : 0;
+            const autoScore = activeAuto.length ? round1(avgNum(activeAuto)) : 0;
+            return {
+              memberName: name,
+              quarterScores: perQ,
+              countedQuarters: activeScores.length,
+              autoScore,
+              finalScore,
+              grade: activeScores.length ? gradeOf(finalScore) : '-'
+            };
+          });
+          return sendJSON(res, 200, {
+            quarter: targetQuarter,
+            isAnnual: true,
+            year: yr,
+            quarters,
+            years,
+            weights,
+            rows,
+            isFinalized: false
+          });
+        }
+
+        const single = computeSingleQuarter(targetQuarter);
+        return sendJSON(res, 200, {
+          quarter: targetQuarter,
+          isAnnual: false,
+          year: targetQuarter.slice(0, 4),
+          quarters,
+          years,
+          weights,
+          rows: single.rows,
+          isFinalized: single.isFinalized
+        });
+      }
+
+      if (p === '/api/performance/save' && req.method === 'POST') {
+        if (!isAdmin) return sendJSON(res, 403, { error: '성과 평가 저장은 PL만 실행할 수 있습니다.' });
+        const b = await readBody(req);
+        try {
+          let nextWeights = dbRepo.getPerformanceWeights();
+          if (b.weights && typeof b.weights === 'object') {
+            nextWeights = dbRepo.savePerformanceWeights(b.weights);
+          }
+          if (b.quarter && core.isValidQuarterStr(b.quarter) && Array.isArray(b.entries)) {
+            dbRepo.savePerformanceReviews(b.quarter, b.entries, b.finalize, me);
+            const actionLabel = b.finalize === true ? '확정(마감)' : (b.finalize === false ? '확정 해제' : '임시 저장');
+            dbRepo.recordActivity(me, 'UPDATE', 'performance', b.quarter, `${b.quarter} 성과 평가 ${actionLabel}`);
+          } else if (b.weights) {
+            dbRepo.recordActivity(me, 'UPDATE', 'performance_weights', 'weights', `성과 평가 가중치 변경 (${nextWeights.goal}/${nextWeights.exec}/${nextWeights.comp}/${nextWeights.work})`);
+          }
+          return sendJSON(res, 200, { ok: true, weights: nextWeights });
+        } catch (err) {
+          return sendJSON(res, 400, { error: err.message });
+        }
+      }
+
       // DB 저장 현황 및 최근 기록 이력 / 라이브 DB 내려받기 / 업무 데이터 초기화
       if (p === '/api/db-info' && req.method === 'GET') {
         const addr = server.address();

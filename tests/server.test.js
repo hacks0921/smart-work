@@ -1559,3 +1559,74 @@ test('test_업무히스토리API_개인별과제별필터및시간순정렬_정�
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
   }
 });
+
+test('test_성과평가API_PL전용권한및가중치저장분기확정연간종합_정상동작', async () => {
+  const ctx = await startTestServer(null, { seedSample: true });
+  try {
+    const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
+    assert.equal(setup.status, 200);
+    const adminToken = setup.json.token;
+
+    const regPark = await apiReq(ctx.baseUrl, '/api/register', {
+      method: 'POST',
+      body: { name: '박정수', password: 'pw-park' }
+    });
+    assert.equal(regPark.status, 200);
+    const parkToken = regPark.json.token;
+
+    // 1. 일반 파트원은 성과 평가 조회/저장 모두 403 차단
+    const denyGet = await apiReq(ctx.baseUrl, '/api/performance?quarter=2026-Q4', { token: parkToken });
+    assert.equal(denyGet.status, 403);
+    const denyPost = await apiReq(ctx.baseUrl, '/api/performance/save', {
+      method: 'POST',
+      token: parkToken,
+      body: { weights: { goal: 50, exec: 20, comp: 20, work: 10 } }
+    });
+    assert.equal(denyPost.status, 403);
+
+    // 2. PL 분기 성과 조회
+    const qRes = await apiReq(ctx.baseUrl, '/api/performance?quarter=2026-Q4', { token: adminToken });
+    assert.equal(qRes.status, 200);
+    assert.equal(qRes.json.isAnnual, false);
+    assert.ok(Array.isArray(qRes.json.rows) && qRes.json.rows.length >= 6);
+    assert.deepEqual(qRes.json.weights, { goal: 40, exec: 25, comp: 25, work: 10 });
+
+    // 3. PL 가중치 변경 + 정성 조정 + 코멘트 + 분기 확정
+    const entries = qRes.json.rows.map(r => ({
+      memberName: r.memberName,
+      plAdjust: r.memberName === '박정수' ? 5 : 0,
+      plComment: r.memberName === '박정수' ? '핵심 과제 기여 우수' : ''
+    }));
+    const saveRes = await apiReq(ctx.baseUrl, '/api/performance/save', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        quarter: '2026-Q4',
+        weights: { goal: 45, exec: 25, comp: 20, work: 10 },
+        entries,
+        finalize: true
+      }
+    });
+    assert.equal(saveRes.status, 200);
+    assert.deepEqual(saveRes.json.weights, { goal: 45, exec: 25, comp: 20, work: 10 });
+
+    const qAfter = await apiReq(ctx.baseUrl, '/api/performance?quarter=2026-Q4', { token: adminToken });
+    assert.equal(qAfter.status, 200);
+    assert.equal(qAfter.json.isFinalized, true);
+    const parkRow = qAfter.json.rows.find(r => r.memberName === '박정수');
+    assert.equal(parkRow.plAdjust, 5);
+    assert.equal(parkRow.plComment, '핵심 과제 기여 우수');
+    assert.ok(['S', 'A', 'B', 'C'].includes(parkRow.grade));
+
+    // 4. 연말 종합(YYYY-ALL) 롤업 조회 확인
+    const annRes = await apiReq(ctx.baseUrl, '/api/performance?quarter=2026-ALL', { token: adminToken });
+    assert.equal(annRes.status, 200);
+    assert.equal(annRes.json.isAnnual, true);
+    const parkAnn = annRes.json.rows.find(r => r.memberName === '박정수');
+    assert.ok(parkAnn.countedQuarters >= 1);
+    assert.equal(parkAnn.quarterScores.Q4, parkRow.finalScore);
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(ctx.dataDir, { recursive: true, force: true });
+  }
+});

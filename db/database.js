@@ -189,6 +189,27 @@ function openDatabase(options) {
     }
   }());
 
+  // PL 전용 분기/연말 성과 평가 저장 테이블 자동 생성
+  (function ensurePerformanceTables() {
+    try {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS performance_reviews (
+          quarter TEXT NOT NULL,
+          member_name TEXT NOT NULL,
+          pl_adjust REAL NOT NULL DEFAULT 0,
+          pl_comment TEXT NOT NULL DEFAULT '',
+          is_finalized INTEGER NOT NULL DEFAULT 0,
+          finalized_by TEXT NOT NULL DEFAULT '',
+          finalized_at TEXT NOT NULL DEFAULT '',
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (quarter, member_name)
+        );
+      `);
+    } catch (e) {
+      logger.warning('성과 평가 테이블 초기화 실패', e);
+    }
+  }());
+
   // 기존 DB의 yearly_goals 및 tasks 테이블에 인원 효율화 목표(headcount_saving) 컬럼이 없으면 자동 추가
   (function ensureGoalColumns() {
     try {
@@ -958,6 +979,7 @@ function openDatabase(options) {
       db.prepare('UPDATE competency_quarter_self SET person = ? WHERE person = ?').run(newName, oldName);
       db.prepare('UPDATE competency_quarter_peer SET target = ? WHERE target = ?').run(newName, oldName);
       db.prepare('UPDATE competency_quarter_peer SET evaluator = ? WHERE evaluator = ?').run(newName, oldName);
+      db.prepare('UPDATE performance_reviews SET member_name = ? WHERE member_name = ?').run(newName, oldName);
     });
     ensureDailyBackup();
   }
@@ -1316,6 +1338,74 @@ function openDatabase(options) {
     db.prepare('SELECT DISTINCT quarter FROM competency_quarter_peer').all().forEach(r => set.add(r.quarter));
     db.prepare('SELECT quarter FROM competency_quarters').all().forEach(r => set.add(r.quarter));
     return Array.from(set).filter(core.isValidQuarterStr).sort();
+  }
+
+  function getPerformanceWeights() {
+    const raw = getMeta('perf_weights', '');
+    try {
+      const p = JSON.parse(raw || '{}');
+      const g = Number(p.goal), e = Number(p.exec), c = Number(p.comp), w = Number(p.work);
+      if (g >= 0 && e >= 0 && c >= 0 && w >= 0 && (g + e + c + w) > 0) {
+        return { goal: g, exec: e, comp: c, work: w };
+      }
+    } catch (ignore) { /* 기본값 */ }
+    return { goal: 40, exec: 25, comp: 25, work: 10 };
+  }
+
+  function savePerformanceWeights(weights) {
+    const g = Math.max(0, Math.min(100, Math.round(Number(weights && weights.goal) || 0)));
+    const e = Math.max(0, Math.min(100, Math.round(Number(weights && weights.exec) || 0)));
+    const c = Math.max(0, Math.min(100, Math.round(Number(weights && weights.comp) || 0)));
+    const w = Math.max(0, Math.min(100, Math.round(Number(weights && weights.work) || 0)));
+    if (g + e + c + w <= 0) throw new Error('가중치 합계는 0보다 커야 합니다.');
+    const obj = { goal: g, exec: e, comp: c, work: w };
+    setMeta('perf_weights', JSON.stringify(obj));
+    ensureDailyBackup();
+    return obj;
+  }
+
+  function listPerformanceReviews(quarter) {
+    const rows = quarter
+      ? db.prepare('SELECT * FROM performance_reviews WHERE quarter = ?').all(quarter)
+      : db.prepare('SELECT * FROM performance_reviews ORDER BY quarter ASC, member_name ASC').all();
+    return rows.map(r => ({
+      quarter: r.quarter,
+      memberName: r.member_name,
+      plAdjust: Number(r.pl_adjust) || 0,
+      plComment: r.pl_comment || '',
+      isFinalized: r.is_finalized === 1,
+      finalizedBy: r.finalized_by || '',
+      finalizedAt: r.finalized_at || '',
+      updatedAt: r.updated_at || ''
+    }));
+  }
+
+  function savePerformanceReviews(quarter, entries, finalizeFlag, actor) {
+    if (!core.isValidQuarterStr(quarter)) throw new Error('유효하지 않은 분기 형식입니다. (예: 2027-Q1)');
+    const nowIso = new Date().toISOString();
+    const stmt = db.prepare(
+      `INSERT INTO performance_reviews (quarter, member_name, pl_adjust, pl_comment, is_finalized, finalized_by, finalized_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(quarter, member_name) DO UPDATE SET
+         pl_adjust=excluded.pl_adjust,
+         pl_comment=excluded.pl_comment,
+         is_finalized=excluded.is_finalized,
+         finalized_by=excluded.finalized_by,
+         finalized_at=excluded.finalized_at,
+         updated_at=excluded.updated_at`
+    );
+    runInTransaction(() => {
+      for (const item of (entries || [])) {
+        const name = String((item && item.memberName) || '').trim();
+        if (!name) continue;
+        const adj = Math.max(-10, Math.min(10, Math.round((Number(item.plAdjust) || 0) * 10) / 10));
+        const comment = String(item.plComment || '').trim().slice(0, 500);
+        const fin = finalizeFlag === true ? 1 : (finalizeFlag === false ? 0 : (item.isFinalized ? 1 : 0));
+        stmt.run(quarter, name, adj, comment, fin, fin ? (actor || '') : '', fin ? nowIso : '', nowIso);
+      }
+    });
+    ensureDailyBackup();
+    return listPerformanceReviews(quarter);
   }
 
   function saveSelfEval(person, scores, quarter) {
@@ -1863,6 +1953,10 @@ function openDatabase(options) {
     getCompetencyQuarterLock,
     setCompetencyQuarterLock,
     listStoredCompetencyQuarters,
+    getPerformanceWeights,
+    savePerformanceWeights,
+    listPerformanceReviews,
+    savePerformanceReviews,
     saveProfile,
     upsertSchedules,
     getWeeklyPlanById,

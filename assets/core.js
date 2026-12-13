@@ -927,6 +927,15 @@
       yearlyTotal
     };
 
+    // 이번 주(월~금) 기준 미입력 자동 점검 (PL 관리 편의)
+    const thisWeekFri = addDaysISO(todayMon, 4);
+    const noPlanMembers = allPeopleNames.filter(name =>
+      !weeklyPlans.some(p => p && p.memberName === name && inRange(p.planDate, todayMon, todaySun))
+    );
+    const noScheduleMembers = allPeopleNames.filter(name =>
+      !allNormalizedSchedules.some(s => s && s.memberName === name && inRange(s.workDate, todayMon, thisWeekFri) && s.workType)
+    );
+
     return {
       granularity,
       anchorDate,
@@ -939,6 +948,12 @@
       buckets,
       planTrend,
       completionSummary,
+      missingCheck: {
+        weekStart: todayMon,
+        weekEnd: thisWeekFri,
+        noPlanMembers,
+        noScheduleMembers
+      },
       contributionHeatmap: {
         startDate: heatStart,
         endDate: today,

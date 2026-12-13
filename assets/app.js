@@ -64,6 +64,11 @@
   let histSearch = '';
   let histCache = null;
 
+  // PL 전용 성과 평가 상태
+  let perfQuarter = core.getQuarterStr();
+  let perfCache = null;
+  let lastWeeklyReportText = '';
+
   // 기술역량 상태
   let compTarget = '';
   let compEvalType = 'self';
@@ -155,6 +160,7 @@
     schCache = null;
     wpCache = null;
     histCache = null;
+    perfCache = null;
   }
 
   function destroyGraphIfAny() {
@@ -167,6 +173,7 @@
   function initUser() {
     $('userChip').textContent = myDisplayName() + (isPL() ? ' · 관리자' : '');
     $('topAvatar').textContent = avatarName(currentUser);
+    if ($('navPerfBtn')) $('navPerfBtn').classList.toggle('hidden', !isPL());
   }
 
   function setPage(p) {
@@ -421,7 +428,30 @@
     const aCostPct = totalHc > 0 ? Math.round(achievedHc / totalHc * 100) : 0;
     const granLabel = d.granularity === 'month' ? '월간' : (d.granularity === 'week' ? '주간' : '일간');
 
+    const mc = d.missingCheck || {};
+    const noPlanList = mc.noPlanMembers || [];
+    const noSchList = mc.noScheduleMembers || [];
+    const plCheckHtml = (isPL() && (noPlanList.length || noSchList.length))
+      ? `<div class="card" style="margin-bottom:10px;padding:10px 14px;background:#fffbf0;border:1px solid #f5d69b;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px">
+            <span class="status s-warn" style="font-weight:800">PL 점검</span>
+            <span class="muted" style="font-size:12px">이번 주 (${esc(String(mc.weekStart || '').slice(5))}~${esc(String(mc.weekEnd || '').slice(5))})</span>
+            ${noPlanList.length
+              ? `<span>주간업무 미작성 <b style="color:var(--red)">${noPlanList.length}명</b>: ${noPlanList.map(n => `<button type="button" class="pill" style="background:#fff;border:1px solid #f2c5c5;color:#b4232d;cursor:pointer;margin-right:3px" onclick="setPage('weekly')">${esc(n)}</button>`).join('')}</span>`
+              : ''}
+            ${noSchList.length
+              ? `<span>근무계획 미입력 <b style="color:#b45309">${noSchList.length}명</b>: ${noSchList.map(n => `<button type="button" class="pill" style="background:#fff;border:1px solid #f5d69b;color:#9a6700;cursor:pointer;margin-right:3px" onclick="setPage('schedule')">${esc(n)}</button>`).join('')}</span>`
+              : ''}
+          </div>
+          <div style="display:flex;gap:6px">
+            ${noPlanList.length ? `<button class="btn light xs" onclick="setPage('weekly')">업무 계획/실적 ›</button>` : ''}
+            ${noSchList.length ? `<button class="btn light xs" onclick="setPage('schedule')">근무 계획/실적 ›</button>` : ''}
+          </div>
+        </div>`
+      : '';
+
     return `
+      ${plCheckHtml}
       <div class="dash-top">
         <div class="card kpi-hero" onclick="setPage('roadmap')" style="cursor:pointer" title="27년 목표 및 과제별 저감 인원 관리로 이동">
           <div class="kpi-label" style="display:flex;justify-content:space-between;align-items:center">
@@ -2200,6 +2230,7 @@
                <button class="btn light small" onclick="resetWpToday()">이번 달</button>`}
           <span class="pill">${esc(rangeLabel)}</span>
           <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn small" onclick="openWeeklyReportModal()">📋 주간보고</button>
             <button class="btn light small" onclick="exportWeeklyCsv()">CSV</button>
             <button class="btn light small" onclick="printCurrentPage()">인쇄</button>
           </div>
@@ -2262,6 +2293,128 @@
     return pageHead('WEEKLY PLAN', '주간업무 계획', '구성원별 일자별 할 일 건수와 완료 여부를 근무계획표 형식으로 관리합니다.',
       `<div class="row-actions">${assignBtn}<button class="btn" onclick="openWeeklyModal()">＋ 업무계획 등록</button></div>`) +
       `<div id="wpBody"><div class="card"><div class="empty">주간업무 계획을 불러오는 중…</div></div></div>`;
+  }
+
+  function openWeeklyReportModal() {
+    if (!wpCache) { showToast('업무 데이터를 먼저 불러와 주세요.', 'warn'); return; }
+    const d = wpCache;
+    const rangeTxt = d.mode === 'month' ? `${d.monthStr} (월간)` : `${d.startDate} ~ ${d.endDate}`;
+    const goalMap = new Map((d.goals || []).map(g => [g.id, g]));
+    const allItems = [];
+    (d.rows || []).forEach(r => {
+      const seen = new Set();
+      (r.cells || []).forEach(c => {
+        (c.items || []).forEach(it => {
+          if (seen.has(it.id)) return;
+          seen.add(it.id);
+          allItems.push({ ...it, memberName: r.name });
+        });
+      });
+    });
+
+    const totalCnt = allItems.length;
+    const doneCnt = allItems.filter(i => i.isDone).length;
+    const pct = totalCnt ? Math.round(doneCnt / totalCnt * 100) : 0;
+
+    // 27년 목표(대과제)별 그룹핑
+    const groups = new Map();
+    allItems.forEach(it => {
+      const key = it.goalId || '__general__';
+      const g = it.goalId ? goalMap.get(it.goalId) : null;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          title: g ? g.title : '일반 / 수시 업무',
+          year: g ? g.year : '',
+          items: []
+        });
+      }
+      groups.get(key).items.push(it);
+    });
+    const groupList = Array.from(groups.values());
+
+    // 복사용 텍스트 생성
+    const textLines = [
+      `[검사운영 파트 주간업무 보고] ${rangeTxt}`,
+      `전체 요약: 완료 ${doneCnt}건 / 계획 ${totalCnt}건 (달성률 ${pct}%)`,
+      ''
+    ];
+    groupList.forEach((grp, idx) => {
+      const gDone = grp.items.filter(i => i.isDone).length;
+      textLines.push(`${idx + 1}. ${grp.title} (${gDone}/${grp.items.length}건 완료)`);
+      grp.items.forEach(it => {
+        const mark = it.isDone ? '[완료]' : '[진행중]';
+        const planTxt = core.stripHtmlText(it.planHtml || '').replace(/\s+/g, ' ').trim();
+        const resTxt = core.stripHtmlText(it.resultHtml || it.resultNote || '').replace(/\s+/g, ' ').trim();
+        textLines.push(`  - ${mark} (${it.memberName}) ${it.title}`);
+        if (planTxt) textLines.push(`    · 계획: ${planTxt}`);
+        if (resTxt) textLines.push(`    · 결과: ${resTxt}`);
+      });
+      textLines.push('');
+    });
+    if (!groupList.length) textLines.push('등록된 주간업무 항목이 없습니다.');
+    lastWeeklyReportText = textLines.join('\n').trim();
+
+    const groupsHtml = groupList.length
+      ? groupList.map((grp, idx) => {
+          const gDone = grp.items.filter(i => i.isDone).length;
+          return `<div class="card" style="margin-bottom:10px;padding:12px 14px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;border-bottom:1px solid var(--line);padding-bottom:6px">
+              <div style="font-weight:800;font-size:13.5px;color:var(--ink)">${idx + 1}. ${esc(grp.title)}</div>
+              <span class="status ${gDone === grp.items.length ? 's-good' : 's-blue'}">완료 ${gDone} / ${grp.items.length}건</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px">
+              ${grp.items.map(it => {
+                const planTxt = core.stripHtmlText(it.planHtml || '').trim();
+                const resTxt = core.stripHtmlText(it.resultHtml || it.resultNote || '').trim();
+                return `<div style="padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px solid var(--line)">
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
+                    <span class="status ${it.isDone ? 's-good' : 's-warn'}" style="padding:1px 7px;font-size:10.5px">${it.isDone ? '완료' : '진행중'}</span>
+                    <b style="font-size:12.5px">${esc(it.memberName)}</b>
+                    <span style="font-weight:700;color:var(--ink)">${esc(it.title)}</span>
+                    ${it.completedDate ? `<span class="small-note" style="margin-left:auto">완료일 ${esc(it.completedDate.slice(5))}</span>` : ''}
+                  </div>
+                  ${planTxt ? `<div style="font-size:12px;color:#334155"><b>계획:</b> ${esc(planTxt)}</div>` : ''}
+                  ${resTxt ? `<div style="font-size:12px;color:#0f5132;margin-top:2px"><b>결과:</b> ${esc(resTxt)}</div>` : ''}
+                </div>`;
+              }).join('')}
+            </div>
+          </div>`;
+        }).join('')
+      : '<div class="empty">선택한 기간에 등록된 주간업무 항목이 없습니다.</div>';
+
+    openModal(
+      `주간업무 보고서 취합 (${rangeTxt})`,
+      `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;border-radius:10px;background:#edf2ff">
+        <div style="font-size:13px"><b>파트 요약:</b> 완료 <b style="color:var(--green)">${doneCnt}건</b> / 계획 <b>${totalCnt}건</b> (달성률 <b>${pct}%</b>)</div>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn small" onclick="copyWeeklyReportText()">📋 보고서 텍스트 복사</button>
+          <button type="button" class="btn light small" onclick="printCurrentPage()">🖨 인쇄 / PDF</button>
+        </div>
+      </div>
+      <div style="max-height:58vh;overflow-y:auto;padding-right:4px">${groupsHtml}</div>`,
+      null,
+      { wide: true, hideSave: true }
+    );
+  }
+
+  async function copyWeeklyReportText() {
+    if (!lastWeeklyReportText) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(lastWeeklyReportText);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = lastWeeklyReportText;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      showToast('주간보고서 텍스트를 클립보드에 복사했습니다. 메일·메신저에 바로 붙여넣으세요.', 'ok');
+    } catch (e) {
+      showToast('복사에 실패했습니다. 화면 내용을 직접 드래그해 복사해 주세요.', 'warn');
+    }
   }
 
   let wpUploadTargetEditorId = 'wpPlanEditor';
@@ -4318,6 +4471,229 @@
       </table></div>`;
   }
 
+  // ===== PL 전용: 성과 평가 (분기 · 연말 종합) =====
+  function renderPerformanceContent(d) {
+    if (!d) return '<div class="card"><div class="empty">성과 평가 데이터를 불러오는 중...</div></div>';
+    const w = d.weights || { goal: 40, exec: 25, comp: 25, work: 10 };
+    const wSum = w.goal + w.exec + w.comp + w.work;
+    const isAnnual = !!d.isAnnual;
+    const gradeBadge = g => {
+      const cls = g === 'S' ? 's-good' : (g === 'A' ? 's-blue' : (g === 'B' ? 's-warn' : 's-bad'));
+      return `<span class="status ${cls}" style="font-weight:800;min-width:28px;text-align:center">${esc(g || '-')}</span>`;
+    };
+
+    const qOptions = [
+      ...(d.quarters || []).map(q => `<option value="${esc(q)}" ${d.quarter === q ? 'selected' : ''}>${esc(q)} (분기 평가)</option>`),
+      ...(d.years || []).map(y => `<option value="${esc(y)}-ALL" ${d.quarter === (y + '-ALL') ? 'selected' : ''}>★ ${esc(y)}년 연말 종합 (Q1~Q4)</option>`)
+    ].join('');
+
+    const toolbarHtml = `
+      <div class="card" style="margin-bottom:10px;padding:10px 14px">
+        <div class="toolbar">
+          <select class="field" style="max-width:210px;font-weight:700" onchange="setPerfQuarter(this.value)">${qOptions}</select>
+          ${isAnnual
+            ? `<span class="pill" style="background:#edf2ff;color:#2854d6">Q1~Q4 분기 종합 평균</span>`
+            : (d.isFinalized
+                ? `<span class="status s-good">분기 확정 완료</span>`
+                : `<span class="status s-warn">작성 / 조정 중</span>`)}
+          <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
+            ${!isAnnual ? `<button class="btn light small" onclick="savePerformanceAction(null)">임시 저장</button>` : ''}
+            ${!isAnnual
+              ? (d.isFinalized
+                  ? `<button class="btn light small" onclick="savePerformanceAction(false)">확정 해제</button>`
+                  : `<button class="btn small" onclick="savePerformanceAction(true)">분기 확정</button>`)
+              : ''}
+            <button class="btn light small" onclick="exportPerformanceCsv()">CSV</button>
+            <button class="btn light small" onclick="printCurrentPage()">인쇄 / PDF</button>
+          </div>
+        </div>
+      </div>`;
+
+    const weightsHtml = `
+      <div class="card" style="margin-bottom:10px;padding:10px 14px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px">
+            <b>평가 가중치 (%)</b>
+            <label>27년 목표·A-Cost <input type="number" id="pwGoal" class="field" style="width:62px;display:inline-block;padding:4px 6px" min="0" max="100" value="${w.goal}"></label>
+            <label>주간 실행력 <input type="number" id="pwExec" class="field" style="width:62px;display:inline-block;padding:4px 6px" min="0" max="100" value="${w.exec}"></label>
+            <label>기술역량·자격 <input type="number" id="pwComp" class="field" style="width:62px;display:inline-block;padding:4px 6px" min="0" max="100" value="${w.comp}"></label>
+            <label>근무 성실도 <input type="number" id="pwWork" class="field" style="width:62px;display:inline-block;padding:4px 6px" min="0" max="100" value="${w.work}"></label>
+            <span class="pill" style="background:${wSum === 100 ? '#e8f7f1' : '#fff4e5'};color:${wSum === 100 ? '#117a59' : '#b45309'}">합계 ${wSum}%</span>
+          </div>
+          <button class="btn light small" onclick="savePerformanceWeightsAction()">가중치 적용</button>
+        </div>
+      </div>`;
+
+    if (isAnnual) {
+      const rowsHtml = (d.rows || []).map(r => {
+        const qs = r.quarterScores || {};
+        const fmtQ = v => (v === null || v === undefined ? '<span class="muted">-</span>' : `<b>${Number(v).toFixed(1)}</b>`);
+        return `<tr>
+          <td><b>${esc(r.memberName)}</b></td>
+          <td style="text-align:center">${fmtQ(qs.Q1)}</td>
+          <td style="text-align:center">${fmtQ(qs.Q2)}</td>
+          <td style="text-align:center">${fmtQ(qs.Q3)}</td>
+          <td style="text-align:center">${fmtQ(qs.Q4)}</td>
+          <td style="text-align:center">${r.countedQuarters}분기</td>
+          <td style="text-align:center;font-size:14px"><b style="color:var(--blue)">${Number(r.finalScore || 0).toFixed(1)}점</b></td>
+          <td style="text-align:center">${gradeBadge(r.grade)}</td>
+        </tr>`;
+      }).join('');
+      return `${toolbarHtml}${weightsHtml}
+        <div class="card">
+          <div class="section-title">
+            <span>${esc(d.year)}년 연말 종합 평가표 <span class="section-meta">등급 기준: S(90↑) · A(80↑) · B(70↑) · C(70 미만)</span></span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th>구성원</th><th style="text-align:center">Q1</th><th style="text-align:center">Q2</th><th style="text-align:center">Q3</th><th style="text-align:center">Q4</th>
+                <th style="text-align:center">반영 분기</th><th style="text-align:center">연간 종합</th><th style="text-align:center">추천 등급</th>
+              </tr></thead>
+              <tbody>${rowsHtml || '<tr><td colspan="8" class="empty">표시할 구성원이 없습니다.</td></tr>'}</tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    const rowsHtml = (d.rows || []).map((r, idx) => `<tr>
+      <td><b>${esc(r.memberName)}</b></td>
+      <td style="text-align:center"><b>${r.goalScore.toFixed(1)}</b><div class="small-note">${esc(r.goalDetail)}</div></td>
+      <td style="text-align:center"><b>${r.execScore.toFixed(1)}</b><div class="small-note">${esc(r.execDetail)}</div></td>
+      <td style="text-align:center"><b>${r.compScore.toFixed(1)}</b><div class="small-note">${esc(r.compDetail)}</div></td>
+      <td style="text-align:center"><b>${r.workScore.toFixed(1)}</b><div class="small-note">${esc(r.workDetail)}</div></td>
+      <td style="text-align:center"><b>${r.autoScore.toFixed(1)}</b></td>
+      <td style="text-align:center">
+        <input type="number" step="0.5" min="-10" max="10" class="field perf-adj-input" data-idx="${idx}" data-name="${esc(r.memberName)}" style="width:70px;text-align:center;padding:4px 6px" value="${r.plAdjust}" ${d.isFinalized ? 'disabled' : ''}>
+      </td>
+      <td style="text-align:center;font-size:14px"><b style="color:var(--blue)">${r.finalScore.toFixed(1)}점</b></td>
+      <td style="text-align:center">${gradeBadge(r.grade)}</td>
+      <td style="min-width:190px">
+        <input type="text" class="field perf-comment-input" data-idx="${idx}" data-name="${esc(r.memberName)}" placeholder="면담/정성 코멘트 입력" value="${esc(r.plComment || '')}" ${d.isFinalized ? 'disabled' : ''} style="padding:5px 8px;font-size:12px">
+      </td>
+    </tr>`).join('');
+
+    return `${toolbarHtml}${weightsHtml}
+      <div class="card">
+        <div class="section-title">
+          <span>${esc(d.quarter)} 분기 성과 평가표 <span class="section-meta">4개 지표 자동 산출 + PL 정성 조정(±10점) · S(90↑)/A(80↑)/B(70↑)/C</span></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>구성원</th>
+              <th style="text-align:center">목표·A-Cost (${w.goal}%)</th>
+              <th style="text-align:center">주간 실행 (${w.exec}%)</th>
+              <th style="text-align:center">역량·자격 (${w.comp}%)</th>
+              <th style="text-align:center">근무 성실 (${w.work}%)</th>
+              <th style="text-align:center">자동 점수</th>
+              <th style="text-align:center">PL 조정(±10)</th>
+              <th style="text-align:center">최종 점수</th>
+              <th style="text-align:center">등급</th>
+              <th>PL 면담 코멘트</th>
+            </tr></thead>
+            <tbody>${rowsHtml || '<tr><td colspan="10" class="empty">표시할 구성원이 없습니다.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>`;
+  }
+
+  async function loadPerformance() {
+    const box = $('perfBody');
+    if (!box) return;
+    if (!isPL()) {
+      box.innerHTML = '<div class="card"><div class="empty">성과 평가는 PL 전용 메뉴입니다.</div></div>';
+      return;
+    }
+    try {
+      const r = await api(`/api/performance?quarter=${encodeURIComponent(perfQuarter)}`);
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'load');
+      perfCache = j;
+      if (page === 'performance' && $('perfBody')) {
+        $('perfBody').innerHTML = renderPerformanceContent(perfCache);
+      }
+    } catch (e) {
+      if ($('perfBody')) $('perfBody').innerHTML = `<div class="card"><div class="empty">${esc((e && e.message) || '성과 평가 데이터를 불러오지 못했습니다.')}</div></div>`;
+    }
+  }
+
+  function performance() {
+    if (!isPL()) {
+      return '<div class="card"><div class="empty">성과 평가는 PL 전용 메뉴입니다.</div></div>';
+    }
+    setTimeout(loadPerformance, 0);
+    return `<div id="perfBody">${perfCache ? renderPerformanceContent(perfCache) : '<div class="card"><div class="empty">성과 평가 데이터를 불러오는 중...</div></div>'}</div>`;
+  }
+
+  function readPerfWeightsFromDom() {
+    return {
+      goal: Number($('pwGoal') ? $('pwGoal').value : 40) || 0,
+      exec: Number($('pwExec') ? $('pwExec').value : 25) || 0,
+      comp: Number($('pwComp') ? $('pwComp').value : 25) || 0,
+      work: Number($('pwWork') ? $('pwWork').value : 10) || 0
+    };
+  }
+
+  async function savePerformanceWeightsAction() {
+    const weights = readPerfWeightsFromDom();
+    const sum = weights.goal + weights.exec + weights.comp + weights.work;
+    if (sum <= 0) { showToast('가중치 합계는 0보다 커야 합니다.', 'warn'); return; }
+    const r = await api('/api/performance/save', { method: 'POST', body: { weights } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { showToast(j.error || '가중치 저장 실패', 'err'); return; }
+    perfCache = null;
+    showToast(`가중치를 적용했습니다. (합계 ${sum}%)`, 'ok');
+    loadPerformance();
+  }
+
+  async function savePerformanceAction(finalizeFlag) {
+    if (!perfCache || perfCache.isAnnual) return;
+    const adjInputs = document.querySelectorAll('.perf-adj-input');
+    const cmtInputs = document.querySelectorAll('.perf-comment-input');
+    const entries = (perfCache.rows || []).map((r, idx) => {
+      const adjEl = adjInputs[idx];
+      const cmtEl = cmtInputs[idx];
+      return {
+        memberName: r.memberName,
+        plAdjust: adjEl ? Number(adjEl.value || 0) : r.plAdjust,
+        plComment: cmtEl ? cmtEl.value : r.plComment,
+        isFinalized: r.isFinalized
+      };
+    });
+    const weights = readPerfWeightsFromDom();
+    const r = await api('/api/performance/save', {
+      method: 'POST',
+      body: { quarter: perfCache.quarter, weights, entries, finalize: finalizeFlag }
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { showToast(j.error || '저장 실패', 'err'); return; }
+    perfCache = null;
+    const msg = finalizeFlag === true ? `${perfQuarter} 성과 평가를 확정했습니다.`
+      : (finalizeFlag === false ? `${perfQuarter} 확정을 해제했습니다.` : `${perfQuarter} 성과 평가를 저장했습니다.`);
+    showToast(msg, 'ok');
+    loadPerformance();
+  }
+
+  function exportPerformanceCsv() {
+    if (!perfCache) return;
+    if (perfCache.isAnnual) {
+      const headers = ['구성원', 'Q1', 'Q2', 'Q3', 'Q4', '반영분기', '연간종합', '추천등급'];
+      const rows = (perfCache.rows || []).map(r => {
+        const q = r.quarterScores || {};
+        return [r.memberName, q.Q1 ?? '-', q.Q2 ?? '-', q.Q3 ?? '-', q.Q4 ?? '-', r.countedQuarters, r.finalScore, r.grade];
+      });
+      downloadCsv(`성과평가_${perfCache.year}_연말종합.csv`, headers, rows);
+      return;
+    }
+    const headers = ['분기', '구성원', '목표·A-Cost', '주간실행', '역량·자격', '근무성실', '자동점수', 'PL조정', '최종점수', '등급', 'PL코멘트'];
+    const rows = (perfCache.rows || []).map(r => [
+      perfCache.quarter, r.memberName, r.goalScore, r.execScore, r.compScore, r.workScore,
+      r.autoScore, r.plAdjust, r.finalScore, r.grade, r.plComment || ''
+    ]);
+    downloadCsv(`성과평가_${perfCache.quarter}.csv`, headers, rows);
+  }
+
   // ===== 렌더링 & 로그인 =====
   function render() {
     initUser();
@@ -4325,13 +4701,14 @@
       dashboard: '대시보드',
       roadmap: '27년 목표',
       competency: '기술 역량',
+      performance: '성과 평가',
       schedule: '근무 계획/실적',
       weekly: '업무 계획/실적',
       history: '업무 히스토리',
       graph: '과제 연결망',
       settings: '설정'
     };
-    const pages = { dashboard, schedule, weekly, history, roadmap, graph, competency, settings };
+    const pages = { dashboard, schedule, weekly, history, roadmap, graph, competency, performance, settings };
     $('crumb').textContent = crumbs[page] || '대시보드';
     if ($('topTodayBadge')) $('topTodayBadge').innerHTML = formatTodayBadgeHtml();
     $('appContent').innerHTML = (pages[page] || dashboard)();
@@ -4645,6 +5022,12 @@
     toggleWeeklyPlanDone,
     deleteWeeklyPlanItem,
     exportWeeklyCsv,
+    openWeeklyReportModal,
+    copyWeeklyReportText,
+    setPerfQuarter: q => { perfQuarter = q; perfCache = null; loadPerformance(); },
+    savePerformanceWeightsAction,
+    savePerformanceAction,
+    exportPerformanceCsv,
     setHistMember: val => { histMember = val; histMemberInitialized = true; histSubTask = ''; histCache = null; loadHistory(); },
     setHistGoalId: val => { histGoalId = val; histSubTask = ''; histCache = null; loadHistory(); },
     setHistSubTask: val => { histSubTask = val; if (histCache && $('histBody')) $('histBody').innerHTML = renderHistoryContent(histCache); },
