@@ -509,7 +509,19 @@
       viewGoalTasks.filter(t => t.status === '완료').reduce((s, t) => s + (Number(t.headcountSaving) || 0), 0) * 10
     ) / 10;
     const sumAcostPct = sumHeadcount > 0 ? Math.round(sumAchievedHc / sumHeadcount * 100) : 0;
+    const todayIso = core.todayISO();
+    const nowYr = Number(todayIso.slice(0, 4));
+    const nowM = Number(todayIso.slice(5, 7));
     const ganttHeadMonths = `<div class="gantt-head-months">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(m => `<span>${m}</span>`).join('')}</div>`;
+    const ganttHeadTitle = yr => {
+      const y = Number(yr) || TARGET_GOAL_YEAR;
+      const tag = y > nowYr
+        ? `<span style="font-weight:500;color:var(--muted)"> · 기준 ${String(nowYr).slice(2)}.${String(nowM).padStart(2, '0')} (예정)</span>`
+        : (y === nowYr
+          ? `<span style="font-weight:700;color:var(--red)"> · 현재 ${nowM}월</span>`
+          : `<span style="font-weight:500;color:var(--muted)"> · 종료 연도</span>`);
+      return `<span style="color:var(--blue);font-weight:800">${y}년</span> 월별 일정 (1~12월)${tag}${ganttHeadMonths}`;
+    };
     let html = `<div class="road-summary-bar">
       <div class="road-summary-pill accent"><span>★ A-Cost 저감</span><b>${sumAchievedHc}명 / ${sumHeadcount}명 (${sumAcostPct}%)</b></div>
       <div class="road-summary-pill"><span>목표 건수</span><b>${goals.length}건</b></div>
@@ -559,7 +571,7 @@
         </div>
         <div class="goal-body">
           <div class="table-wrap"><table class="road-table">
-            <thead><tr><th>과제</th><th>담당자</th><th class="nowrap">인원 효율화</th><th>상태</th><th class="gantt-th">월별 일정 (1~12월)${ganttHeadMonths}</th><th>연결</th><th>관리</th></tr></thead>
+            <thead><tr><th>과제</th><th>담당자</th><th class="nowrap">인원 효율화</th><th>상태</th><th class="gantt-th">${ganttHeadTitle(g.year)}</th><th>연결</th><th>관리</th></tr></thead>
             <tbody>${gTasks.length ? gTasks.map(t => renderTaskRow(t, dataObj, g.year)).join('') : '<tr><td colspan="7" class="empty">조건에 맞는 세부 과제가 없습니다.</td></tr>'}</tbody>
           </table></div>
         </div>
@@ -570,13 +582,14 @@
     if (!roadGoalFilter) {
       const orphans = filteredTasks.filter(t => !t.goalId || !(dataObj.goals || []).some(g => g.id === t.goalId));
       if (orphans.length) {
+        const orphanYr = Number(roadYear) || TARGET_GOAL_YEAR;
         html += `<div class="goal-card">
           <div class="goal-head"><div><b>27년 목표 미연결 세부 과제</b> <span class="small-note">${orphans.length}건</span></div>
             <button class="btn light small" onclick="openTaskModal(null,'')">＋ 세부과제</button>
           </div>
           <div class="goal-body"><div class="table-wrap"><table class="road-table">
-            <thead><tr><th>과제</th><th>담당자</th><th class="nowrap">인원 효율화</th><th>상태</th><th class="gantt-th">월별 일정 (1~12월)${ganttHeadMonths}</th><th>연결</th><th>관리</th></tr></thead>
-            <tbody>${orphans.map(t => renderTaskRow(t, dataObj, roadYear || Number(core.todayISO().slice(0, 4)))).join('')}</tbody>
+            <thead><tr><th>과제</th><th>담당자</th><th class="nowrap">인원 효율화</th><th>상태</th><th class="gantt-th">${ganttHeadTitle(orphanYr)}</th><th>연결</th><th>관리</th></tr></thead>
+            <tbody>${orphans.map(t => renderTaskRow(t, dataObj, orphanYr)).join('')}</tbody>
           </table></div></div>
         </div>`;
       }
