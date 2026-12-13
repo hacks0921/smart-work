@@ -1301,12 +1301,14 @@
       const workedCells = cells.filter(c => (Number(c.workHours) || 0) > 0);
       const totalH = core.roundHours(Number(r.totalWorkHours) || 0);
       const avgDailyH = workedCells.length ? core.roundHours(totalH / workedCells.length) : 0;
-      const overtimeDays = workedCells.filter(c => (Number(c.workHours) || 0) > core.STANDARD_DAILY_HOURS).length;
-      const fullDayCells = workedCells.filter(c => c.workType !== '반차');
-      const deltaVs8h = core.roundHours(fullDayCells.reduce((s, c) => s + ((Number(c.workHours) || 0) - core.STANDARD_DAILY_HOURS), 0));
-      return { r, cells, totalH, workedDays: workedCells.length, avgDailyH, overtimeDays, deltaVs8h };
+      const overtimeCells = workedCells.filter(c => (Number(c.workHours) || 0) > core.STANDARD_DAILY_HOURS);
+      const overtimeDays = overtimeCells.length;
+      const overtimeHours = core.roundHours(overtimeCells.reduce((s, c) => s + ((Number(c.workHours) || 0) - core.STANDARD_DAILY_HOURS), 0));
+      return { r, cells, totalH, workedDays: workedCells.length, avgDailyH, overtimeDays, overtimeHours };
     });
 
+    const maxTotalH = Math.max(0, ...memberPerfStats.map(x => x.totalH));
+    const topWorker = maxTotalH > 0 ? memberPerfStats.find(x => x.totalH === maxTotalH) : null;
     const globalMaxH = Math.max(12, ...memberPerfStats.flatMap(x => x.cells.map(c => Number(c.workHours) || 0)));
     const sharedYMax = Math.ceil(globalMaxH / 2) * 2;
 
@@ -1318,13 +1320,14 @@
       : 0;
 
     const renderPersonMonthlyBars = item => {
-      const { r, cells, totalH, workedDays, avgDailyH, overtimeDays, deltaVs8h } = item;
+      const { r, cells, totalH, workedDays, avgDailyH, overtimeDays, overtimeHours } = item;
+      const isTop = maxTotalH > 0 && totalH === maxTotalH;
       const W = 380;
-      const H = 122;
+      const H = 118;
       const padL = 28;
       const padR = 10;
       const padT = 14;
-      const padB = 22;
+      const padB = 20;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
       const yMax = sharedYMax;
@@ -1336,67 +1339,58 @@
       // 수평 기준선 (0h, 4h, 8h, yMax — 6명 모두 동일 스케일로 비교)
       [0, 4, 8, yMax].filter((v, i, arr) => v <= yMax && arr.indexOf(v) === i).forEach(v => {
         const y = padT + plotH - (v / yMax) * plotH;
-        const dash = v === 8 ? ' stroke-dasharray="3 2" stroke="#94a3b8"' : ' stroke="#f0f2f7"';
+        const dash = v === 8 ? ' stroke-dasharray="3 2" stroke="#cbd5e1"' : ' stroke="#f1f5f9"';
         svg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke-width="1"${dash}/>`;
-        svg += `<text x="${padL - 4}" y="${y + 3}" text-anchor="end" font-size="8.5" fill="${v === 8 ? '#475569' : '#94a3b8'}" font-weight="${v === 8 ? '700' : '400'}">${v}h</text>`;
+        svg += `<text x="${padL - 4}" y="${y + 3}" text-anchor="end" font-size="8.5" fill="${v === 8 ? '#64748b' : '#94a3b8'}" font-weight="${v === 8 ? '700' : '400'}">${v}h</text>`;
       });
 
-      // 일별 막대 (1일 ~ 말일, 8h 초과분은 상단 진한 파랑으로 강조)
+      // 일별 막대: 기본 근무시간(0~8h)은 차분한 회색, 8h 초과근무 구간만 파랑으로 강조
       cells.forEach((c, idx) => {
         const day = mDays[idx];
         const hVal = Number(c.workHours) || 0;
         const x = padL + idx * stepW + (stepW - barW) / 2;
-        const meta = core.SCHEDULE_META[c.workType];
-        const fill = meta ? meta.color : '#cbd5e1';
-        const tip = `${c.date}${day ? '(' + day.weekday + ')' : ''} · ${c.workType || '미입력'}${hVal ? ' · ' + hVal + 'h' : ''}${c.startTime && c.endTime ? ' (' + c.startTime + '~' + c.endTime + ')' : ''}`;
+        const tip = `${c.date}${day ? '(' + day.weekday + ')' : ''} · ${hVal ? hVal + 'h' : '미근무'}${c.startTime && c.endTime ? ' (' + c.startTime + '~' + c.endTime + ')' : ''}`;
         if (hVal > 0) {
           const baseH = Math.min(hVal, core.STANDARD_DAILY_HOURS);
           const bh = Math.max(2, (baseH / yMax) * plotH);
           const y = padT + plotH - bh;
-          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="${fill}"><title>${esc(tip)}</title></rect>`;
+          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="#cbd5e1"><title>${esc(tip)}</title></rect>`;
           if (hVal > core.STANDARD_DAILY_HOURS) {
             const totalBh = (hVal / yMax) * plotH;
-            const overBh = Math.max(2, totalBh - bh);
+            const overBh = Math.max(2.5, totalBh - bh);
             const overY = padT + plotH - totalBh;
-            svg += `<rect x="${x.toFixed(1)}" y="${overY.toFixed(1)}" width="${barW.toFixed(1)}" height="${overBh.toFixed(1)}" rx="1.5" fill="#1d4ed8"><title>${esc(tip)} (8h 초과 +${core.roundHours(hVal - core.STANDARD_DAILY_HOURS)}h)</title></rect>`;
+            svg += `<rect x="${x.toFixed(1)}" y="${overY.toFixed(1)}" width="${barW.toFixed(1)}" height="${overBh.toFixed(1)}" rx="1.5" fill="#2563eb"><title>${esc(tip)} (초과 +${core.roundHours(hVal - core.STANDARD_DAILY_HOURS)}h)</title></rect>`;
           }
-        } else if (c.workType === '휴가') {
-          svg += `<rect x="${x.toFixed(1)}" y="${(padT + plotH - 3).toFixed(1)}" width="${barW.toFixed(1)}" height="3" rx="1" fill="#f28b96"><title>${esc(tip)}</title></rect>`;
         }
         const dayNum = day ? day.dayNum : (idx + 1);
         if (dayNum === 1 || dayNum % 5 === 0 || idx === n - 1) {
-          svg += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="8.5" fill="#748096">${dayNum}</text>`;
+          svg += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="8.5" fill="#94a3b8">${dayNum}</text>`;
         }
       });
 
       // 개인 일 평균 근무시간 점선
       if (avgDailyH > 0) {
         const avgY = padT + plotH - (Math.min(yMax, avgDailyH) / yMax) * plotH;
-        svg += `<line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" stroke="#d88a18" stroke-width="1.5" stroke-dasharray="4 2"/>`;
+        svg += `<line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" stroke="#d97706" stroke-width="1.5" stroke-dasharray="4 2"/>`;
         svg += `<text x="${W - padR - 2}" y="${Math.max(10, avgY - 3).toFixed(1)}" text-anchor="end" font-size="8.5" font-weight="800" fill="#b45309">평균 ${avgDailyH}h</text>`;
       }
 
-      const workCnt = (r.summary['출근'] || 0) + (r.summary['재택'] || 0) + (r.summary['출장/교육'] || 0);
-      const ftCnt = r.summary['FT'] || 0;
-      const vacCnt = (r.summary['휴가'] || 0) + (r.summary['반차'] || 0);
-      const deltaTxt = deltaVs8h > 0 ? `+${deltaVs8h}h` : `${deltaVs8h}h`;
-      const deltaStyle = deltaVs8h > 0
-        ? 'background:#dbeafe;color:#1d4ed8'
-        : (deltaVs8h < 0 ? 'background:#ffebed;color:#b8323e' : 'background:#f1f5f9;color:#64748b');
+      const overtimeSummary = overtimeDays > 0
+        ? `<span style="color:#1d4ed8;font-weight:700">초과근무 ${overtimeDays}일 (+${overtimeHours}h)</span>`
+        : `<span class="muted">초과근무 없음</span>`;
 
-      return `<div class="sch-perf-card">
+      return `<div class="sch-perf-card"${isTop ? ' style="border-color:#93c5fd"' : ''}>
         <div class="sch-perf-head">
-          <div class="person">${memberAnimalBadge(r.name, true)}<b>${esc(r.name)}</b></div>
+          <div class="person">${memberAnimalBadge(r.name, true)}<b>${esc(r.name)}</b>${isTop ? '<span class="pill" style="background:#eff6ff;color:#1d4ed8;padding:1px 6px;font-size:10px;margin-left:2px">최다</span>' : ''}</div>
           <div class="sch-perf-nums">
-            <span class="pill" style="background:#e8f7f1;color:#117a59">월 ${totalH}h</span>
-            <span class="pill" style="background:#fff4df;color:#a56a12">평균 ${avgDailyH}h</span>
-            <span class="pill" style="${deltaStyle}" title="정시 8시간 기준 대비 월 누적 증감">8h대비 ${deltaTxt}</span>
+            <span style="font-size:13.5px;font-weight:800;color:var(--ink)">${totalH}h</span>
+            <span class="muted" style="font-size:11.5px;font-weight:600">평균 ${avgDailyH}h</span>
           </div>
         </div>
         <svg class="sch-perf-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(r.name)} ${esc(monthLabel)} 일별 근무시간">${svg}</svg>
         <div class="sch-perf-foot">
-          <span>근무 ${workedDays}일 · <b style="color:#1d4ed8">8h초과 ${overtimeDays}일</b></span>
-          <span>출근 ${workCnt} · FT ${ftCnt}${vacCnt ? ' · 휴/반 ' + vacCnt : ''}</span>
+          ${overtimeSummary}
+          <span>근무 ${workedDays}일</span>
         </div>
       </div>`;
     };
@@ -1436,10 +1430,11 @@
 
       <div class="card">
         <div class="section-title">
-          <span>월간 근무실적 (개인별 층별화) <span class="section-meta">${esc(monthLabel)} · 1일~말일 일별 근무시간(h) &amp; 평균선</span></span>
+          <span>월간 근무실적 <span class="section-meta">${esc(monthLabel)} · <span style="color:#64748b">■</span> 기본(0~8h) · <span style="color:#2563eb">■</span> 8h 초과 · <span style="color:#d97706">---</span> 일 평균</span></span>
           <div class="row-actions">
-            <span class="pill" style="background:#e8f7f1;color:#117a59">파트 월 평균 ${partMonthlyAvg}h</span>
-            <span class="pill" style="background:#fff4df;color:#a56a12">파트 일 평균 ${partDailyAvg}h</span>
+            ${topWorker ? `<span class="pill" style="background:#eff6ff;color:#1d4ed8">최다 ${esc(topWorker.r.name)} ${topWorker.totalH}h</span>` : ''}
+            <span class="pill" style="background:#f1f5f9;color:#334155">월 평균 ${partMonthlyAvg}h</span>
+            <span class="pill" style="background:#fff4df;color:#a56a12">일 평균 ${partDailyAvg}h</span>
           </div>
         </div>
         <div class="sch-perf-grid">
