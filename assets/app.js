@@ -3439,10 +3439,10 @@
     const crumbs = {
       dashboard: '대시보드',
       roadmap: '27년 목표',
-      schedule: '근무계획',
-      weekly: '주간업무계획',
+      competency: '기술 역량',
+      schedule: '근무 계획/실적',
+      weekly: '업무 계획/실적',
       graph: '과제 연결망',
-      competency: '기술역량',
       settings: '설정'
     };
     const pages = { dashboard, schedule, weekly, roadmap, graph, competency, settings };
