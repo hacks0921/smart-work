@@ -35,65 +35,104 @@
 </div>
 
 <div class="login-back" id="loginBack">
-  <div class="login-card">
-    <h1>검사운영 <span style="color:#3867e8">파트</span></h1>
-    <div class="sub" id="loginSub">검사기술팀 검사운영 파트 업무관리 · 로그인 또는 개인 회원가입</div>
-    <div id="serverOfflinePanel" class="offline-box hidden">
-      <div class="offline-title">업무관리 서버가 실행 중이 아닙니다</div>
-      <div id="offlineMsg" class="offline-msg"></div>
-      <button class="btn" id="retryServerBtn" onclick="retryServerConnection()">서버 다시 연결</button>
+  <div class="login-shell">
+    <section class="login-hero" aria-label="검사운영 파트 업무관리 소개">
+      <div class="hero-top">
+        <div class="hero-badge"><span class="hero-dot"></span>INSPECTION OPERATION · SMART WORK</div>
+        <h2 class="hero-title">검사운영 <span>파트</span><br>통합 업무 허브</h2>
+        <p class="hero-desc">연간 핵심 목표부터 일간 과제, 근무일정, 역량 인증까지<br>하나의 SQLite 기반 워크스페이스에서 실시간으로 관리합니다.</p>
+        <div class="hero-features">
+          <div class="hero-feat">
+            <div class="hero-feat-ic">01</div>
+            <div>
+              <strong>3단 구조 실행 대시보드</strong>
+              <span>주간 KPI 요약과 개인별 8h 실근무 추이</span>
+            </div>
+          </div>
+          <div class="hero-feat">
+            <div class="hero-feat-ic">02</div>
+            <div>
+              <strong>근무계획 &amp; 유연근무 연동</strong>
+              <span>출근·FT·휴가 일정과 실투입 시간 자동 집계</span>
+            </div>
+          </div>
+          <div class="hero-feat">
+            <div class="hero-feat-ic">03</div>
+            <div>
+              <strong>세부과제 관계망 &amp; MD 추적</strong>
+              <span>옵시디언형 과제 연결과 자격·스킬 매트릭스</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="hero-foot">
+        <span>검사기술팀 검사운영 파트 전용</span>
+        <span>SQLite DB 로컬 보안 저장</span>
+      </div>
+    </section>
+    <div class="login-card">
+      <div class="login-kicker">WORKSPACE ACCESS</div>
+      <h1>시작하기</h1>
+      <div class="sub" id="loginSub">검사기술팀 검사운영 파트 업무관리 · 로그인 또는 개인 회원가입</div>
+      <div id="serverOfflinePanel" class="offline-box hidden">
+        <div class="offline-title">업무관리 서버가 실행 중이 아닙니다</div>
+        <div id="offlineMsg" class="offline-msg"></div>
+        <button class="btn" id="retryServerBtn" onclick="retryServerConnection()">서버 다시 연결</button>
+      </div>
+      <div class="tabs login-tabs" id="authTabs">
+        <button class="tab active" id="tabLogin" style="flex:1" onclick="switchAuthTab('login')">로그인</button>
+        <button class="tab" id="tabRegister" style="flex:1" onclick="switchAuthTab('register')">개인 회원가입</button>
+      </div>
+      <div id="loginPanel">
+        <label for="loginName">이름</label>
+        <select id="loginName"></select>
+        <div id="loginPwWrap">
+          <label for="loginPw">비밀번호</label>
+          <input type="password" id="loginPw" autocomplete="current-password" placeholder="비밀번호 입력">
+        </div>
+        <div id="loginUnregHint" class="notice hidden" style="margin-top:12px">
+          아직 가입되지 않은 계정입니다. <a href="#" onclick="switchAuthTab('register');return false"><b>개인 회원가입 탭</b></a>에서 직접 비밀번호를 정해 가입할 수 있습니다.
+        </div>
+        <div id="loginSetWrap" class="hidden">
+          <div class="notice" style="margin-top:14px">처음 실행입니다. PL 관리자 비밀번호를 정해 주세요.</div>
+          <label for="loginPwNew">새 비밀번호 (4자 이상)</label>
+          <input type="password" id="loginPwNew" autocomplete="new-password" placeholder="새 비밀번호 입력">
+          <label for="loginPwConfirm">새 비밀번호 확인</label>
+          <input type="password" id="loginPwConfirm" autocomplete="new-password" placeholder="비밀번호 다시 입력">
+        </div>
+        <button class="btn" id="loginBtn" onclick="doLogin()">로그인</button>
+      </div>
+      <div id="registerPanel" class="hidden">
+        <label for="regMode">가입 대상</label>
+        <select id="regMode" onchange="toggleRegMode()">
+          <option value="existing">기존 파트 명단에서 내 이름 선택</option>
+          <option value="new">새 이름으로 직접 가입</option>
+        </select>
+        <div id="regExistingWrap">
+          <label for="regExistingName">미가입 이름 선택</label>
+          <select id="regExistingName"></select>
+        </div>
+        <div id="regNewWrap" class="hidden">
+          <label for="regNewName">이름 (성+직급 권장)</label>
+          <input type="text" id="regNewName" placeholder="예: 김 선임" maxlength="40">
+          <label for="regNewRole">역할</label>
+          <input type="text" id="regNewRole" value="파트원" maxlength="30">
+        </div>
+        <label for="regPw">사용할 비밀번호 (4자 이상)</label>
+        <input type="password" id="regPw" autocomplete="new-password" placeholder="4자 이상 입력">
+        <label for="regPwConfirm">비밀번호 확인</label>
+        <input type="password" id="regPwConfirm" autocomplete="new-password" placeholder="비밀번호 다시 입력">
+        <div id="regCodeWrap" class="hidden">
+          <label for="regCode">파트 가입 코드</label>
+          <input type="password" id="regCode" placeholder="PL에게 안내받은 코드 입력">
+        </div>
+        <button class="btn" id="registerBtn" onclick="doRegister()">가입하고 시작하기</button>
+      </div>
+      <div class="login-err" id="loginErr"></div>
+      <div class="login-foot">
+        <div class="small-note" id="loginNote">데이터는 PL PC SQLite DB(smartwork.db)에 영구 저장됩니다.</div>
+      </div>
     </div>
-    <div class="tabs" id="authTabs" style="margin-bottom:14px">
-      <button class="tab active" id="tabLogin" style="flex:1" onclick="switchAuthTab('login')">로그인</button>
-      <button class="tab" id="tabRegister" style="flex:1" onclick="switchAuthTab('register')">개인 회원가입</button>
-    </div>
-    <div id="loginPanel">
-      <label for="loginName">이름</label>
-      <select id="loginName"></select>
-      <div id="loginPwWrap">
-        <label for="loginPw">비밀번호</label>
-        <input type="password" id="loginPw" autocomplete="current-password" placeholder="비밀번호 입력">
-      </div>
-      <div id="loginUnregHint" class="notice hidden" style="margin-top:12px">
-        아직 가입되지 않은 계정입니다. <a href="#" onclick="switchAuthTab('register');return false"><b>개인 회원가입 탭</b></a>에서 직접 비밀번호를 정해 가입할 수 있습니다.
-      </div>
-      <div id="loginSetWrap" class="hidden">
-        <div class="notice" style="margin-top:14px">처음 실행입니다. PL 관리자 비밀번호를 정해 주세요.</div>
-        <label for="loginPwNew">새 비밀번호 (4자 이상)</label>
-        <input type="password" id="loginPwNew" autocomplete="new-password">
-        <label for="loginPwConfirm">새 비밀번호 확인</label>
-        <input type="password" id="loginPwConfirm" autocomplete="new-password">
-      </div>
-      <button class="btn" id="loginBtn" onclick="doLogin()">로그인</button>
-    </div>
-    <div id="registerPanel" class="hidden">
-      <label for="regMode">가입 대상</label>
-      <select id="regMode" onchange="toggleRegMode()">
-        <option value="existing">기존 파트 명단에서 내 이름 선택</option>
-        <option value="new">새 이름으로 직접 가입</option>
-      </select>
-      <div id="regExistingWrap">
-        <label for="regExistingName">미가입 이름 선택</label>
-        <select id="regExistingName"></select>
-      </div>
-      <div id="regNewWrap" class="hidden">
-        <label for="regNewName">이름 (성+직급 권장)</label>
-        <input type="text" id="regNewName" placeholder="예: 김 선임" maxlength="40">
-        <label for="regNewRole">역할</label>
-        <input type="text" id="regNewRole" value="파트원" maxlength="30">
-      </div>
-      <label for="regPw">사용할 비밀번호 (4자 이상)</label>
-      <input type="password" id="regPw" autocomplete="new-password" placeholder="4자 이상 입력">
-      <label for="regPwConfirm">비밀번호 확인</label>
-      <input type="password" id="regPwConfirm" autocomplete="new-password" placeholder="비밀번호 다시 입력">
-      <div id="regCodeWrap" class="hidden">
-        <label for="regCode">파트 가입 코드</label>
-        <input type="password" id="regCode" placeholder="PL에게 안내받은 코드 입력">
-      </div>
-      <button class="btn" id="registerBtn" onclick="doRegister()">가입하고 시작하기</button>
-    </div>
-    <div class="login-err" id="loginErr"></div>
-    <div class="small-note" id="loginNote">데이터는 PL PC SQLite DB(smartwork.db)에 영구 저장됩니다.</div>
   </div>
 </div>
 
