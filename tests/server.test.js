@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const net = require('node:net');
-const { createAppServer } = require('../server');
+const { createAppServer, findAvailablePort } = require('../server');
 const core = require('../assets/core');
 
 function makeTempDir() {
@@ -459,5 +459,17 @@ test('test_근무계획API_개인입력일괄입력권한제어및DB영구저장
   } finally {
     await ctx.appServer.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('test_포트충돌감지_점유된포트우회하여빈포트반환_정상동작', async () => {
+  const blocker = net.createServer();
+  await new Promise(resolve => blocker.listen(0, '127.0.0.1', resolve));
+  const busyPort = blocker.address().port;
+  try {
+    const selected = await findAvailablePort(busyPort, '127.0.0.1', 10);
+    assert.ok(selected > busyPort && selected <= busyPort + 10);
+  } finally {
+    await new Promise(resolve => blocker.close(resolve));
   }
 });

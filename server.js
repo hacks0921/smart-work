@@ -1,17 +1,19 @@
 // 검사기술팀 검사운영 파트 업무관리 서버 v3.0 (Node.js 내장 모듈 + SQLite DB)
-// 실행: node server.js [포트]   (기본 3000)
+// 실행: node server.js [포트] [--open]   (기본 8787)
 'use strict';
 
 const http = require('http');
+const net = require('net');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
+const { spawn } = require('child_process');
 const core = require('./assets/core');
 const { openDatabase, DEFAULT_DAILY_BACKUP_DAYS } = require('./db/database');
 
 // ===== 상수 정의 =====
-const DEFAULT_PORT = 3000;
+const DEFAULT_PORT = 8787;
 const DEFAULT_HOST = '0.0.0.0';
 const DEFAULT_SESSION_HOURS = 12;
 const MIN_PASSWORD_LEN = 4;
@@ -186,7 +188,8 @@ function createAppServer(options) {
   loadDotEnv(path.join(rootDir, '.env'));
 
   const dataDir = opts.dataDir || process.env.DATA_DIR || rootDir;
-  const port = opts.port !== undefined ? Number(opts.port) : Number(process.argv[2] || process.env.PORT || DEFAULT_PORT);
+  const cliPortArg = process.argv.slice(2).find(a => /^\d+$/.test(a));
+  const port = opts.port !== undefined ? Number(opts.port) : Number(cliPortArg || process.env.PORT || DEFAULT_PORT);
   const host = opts.host || process.env.HOST || DEFAULT_HOST;
   const sessionHours = Number(opts.sessionHours || process.env.SESSION_HOURS || DEFAULT_SESSION_HOURS);
   const sessionMs = (sessionHours > 0 ? sessionHours : DEFAULT_SESSION_HOURS) * 60 * 60 * 1000;
@@ -708,7 +711,7 @@ function createAppServer(options) {
         const activePort = (addr && typeof addr === 'object' && addr.port) ? addr.port : port;
         return sendJSON(res, 200, {
           ...dbRepo.getDbStats(),
-          localUrl: `http://localhost:${activePort}`,
+          localUrl: `http://127.0.0.1:${activePort}`,
           lanUrls: getLanUrls(activePort)
         });
       }
@@ -884,10 +887,63 @@ function createAppServer(options) {
   };
 }
 
+function checkTcpBindFree(port, host, ignoreUnsupported) {
+  return new Promise(resolve => {
+    const probe = net.createServer();
+    probe.unref();
+    probe.once('error', err => {
+      if (ignoreUnsupported && (err.code === 'EADDRNOTAVAIL' || err.code === 'EAFNOSUPPORT' || err.code === 'EACCES')) {
+        return resolve(true);
+      }
+      resolve(false);
+    });
+    probe.listen({ port, host, exclusive: true }, () => {
+      probe.close(() => resolve(true));
+    });
+  });
+}
+
+async function isPortFreeOn(port, host) {
+  const ipv4Ok = await checkTcpBindFree(port, host || DEFAULT_HOST, false);
+  if (!ipv4Ok) return false;
+  const ipv6Ok = await checkTcpBindFree(port, '::1', true);
+  return ipv6Ok;
+}
+
+async function findAvailablePort(preferredPort, host, maxSteps) {
+  const base = Number(preferredPort) > 0 ? Math.floor(Number(preferredPort)) : DEFAULT_PORT;
+  const limit = Number(maxSteps) > 0 ? Math.floor(Number(maxSteps)) : 20;
+  for (let offset = 0; offset <= limit; offset++) {
+    const candidate = base + offset;
+    if (await isPortFreeOn(candidate, host)) {
+      return candidate;
+    }
+  }
+  throw new Error(`${base} ~ ${base + limit} 범위의 포트를 모두 사용 중입니다.`);
+}
+
+function openBrowser(url, logger) {
+  try {
+    if (process.platform === 'win32') {
+      const child = spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' });
+      child.unref();
+    } else if (process.platform === 'darwin') {
+      const child = spawn('open', [url], { detached: true, stdio: 'ignore' });
+      child.unref();
+    } else {
+      const child = spawn('xdg-open', [url], { detached: true, stdio: 'ignore' });
+      child.unref();
+    }
+  } catch (e) {
+    if (logger) logger.warning('브라우저 자동 열기 실패', e);
+  }
+}
+
 if (require.main === module) {
   const appServer = createAppServer();
   const { server, port, host, logger, dataDir, DB_FILE } = appServer;
   const PID_FILE = path.join(dataDir, 'server.pid');
+  const shouldOpenBrowser = process.argv.includes('--open');
 
   function removePidFile() {
     try {
@@ -895,21 +951,10 @@ if (require.main === module) {
     } catch (e) { /* 정리 무시 */ }
   }
 
-  server.listen(port, host, () => {
-    try {
-      fs.writeFileSync(PID_FILE, String(process.pid), 'utf8');
-    } catch (e) {
-      logger.warning('server.pid 기록 실패', e);
-    }
-    logger.info('==============================================');
-    logger.info(' 검사기술팀 검사운영 파트 업무관리 서버 실행 중 (SQLite DB)');
-    logger.info('==============================================');
-    logger.info(' 내 PC에서 접속:      http://localhost:' + port);
-    const nets = os.networkInterfaces();
-    Object.values(nets).flat().filter(n => n && n.family === 'IPv4' && !n.internal)
-      .forEach(n => logger.info(' 동료 PC에서 접속:    http://' + n.address + ':' + port));
-    logger.info(' 종료하려면 stop.bat 또는 이 창에서 Ctrl+C 를 누르세요.');
-    logger.info(' SQLite DB 파일: ' + DB_FILE);
+  server.on('error', err => {
+    logger.error(`서버 시작 오류 (포트 ${port})`, err);
+    removePidFile();
+    process.exit(1);
   });
 
   function shutdown(signal) {
@@ -920,6 +965,35 @@ if (require.main === module) {
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('exit', removePidFile);
+
+  (async () => {
+    const actualPort = await findAvailablePort(port, host, 20);
+    if (actualPort !== port) {
+      logger.warning(`포트 ${port}이(가) 다른 프로그램에서 사용 중이어서 ${actualPort} 포트로 자동 전환했습니다.`);
+    }
+
+    server.listen(actualPort, host, () => {
+      try {
+        fs.writeFileSync(PID_FILE, String(process.pid), 'utf8');
+      } catch (e) {
+        logger.warning('server.pid 기록 실패', e);
+      }
+      const localUrl = `http://127.0.0.1:${actualPort}`;
+      logger.info('==============================================');
+      logger.info(' 검사기술팀 검사운영 파트 업무관리 서버 실행 중 (SQLite DB)');
+      logger.info('==============================================');
+      logger.info(' 내 PC에서 접속:      ' + localUrl + ' (또는 http://localhost:' + actualPort + ')');
+      const nets = os.networkInterfaces();
+      Object.values(nets).flat().filter(n => n && n.family === 'IPv4' && !n.internal)
+        .forEach(n => logger.info(' 동료 PC에서 접속:    http://' + n.address + ':' + actualPort));
+      logger.info(' 종료하려면 stop.bat 또는 이 창에서 Ctrl+C 를 누르세요.');
+      logger.info(' SQLite DB 파일: ' + DB_FILE);
+      if (shouldOpenBrowser) openBrowser(localUrl, logger);
+    });
+  })().catch(err => {
+    logger.error('사용 가능한 포트를 찾지 못해 서버를 시작할 수 없습니다.', err);
+    process.exit(1);
+  });
 }
 
-module.exports = { createAppServer, loadDotEnv, createLogger };
+module.exports = { createAppServer, loadDotEnv, createLogger, findAvailablePort, isPortFreeOn };

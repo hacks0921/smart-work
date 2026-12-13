@@ -1745,7 +1745,7 @@
     const isLocalFile = typeof location !== 'undefined' && location.protocol === 'file:';
     if ($('offlineMsg')) {
       $('offlineMsg').innerHTML = isLocalFile
-        ? '<code>index.html</code> 파일을 직접 열면 SQLite DB에 저장할 수 없습니다.<br>폴더의 <code>start.bat</code> 또는 <code>start-bg.vbs</code>를 실행한 뒤 <code>http://localhost:3000</code> 으로 접속해 주세요.'
+        ? '<code>index.html</code> 파일을 직접 열면 SQLite DB에 저장할 수 없습니다.<br>폴더의 <code>start.bat</code> 또는 <code>start-bg.vbs</code>를 실행한 뒤 <code>http://127.0.0.1:8787</code> 으로 접속해 주세요.'
         : 'PL PC에서 <code>start.bat</code> 또는 <code>start-bg.vbs</code> 서버가 실행 중인지 확인한 뒤 아래 버튼을 눌러 주세요.';
     }
   }
@@ -1838,7 +1838,7 @@
 
   function retryServerConnection() {
     if (typeof location !== 'undefined' && location.protocol === 'file:') {
-      location.href = 'http://localhost:3000';
+      location.href = 'http://127.0.0.1:8787';
       return;
     }
     initLogin();
