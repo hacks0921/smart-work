@@ -17,13 +17,9 @@
   let authToken = sessionStorage.getItem(STORAGE_TOKEN_KEY) || '';
 
   // 대시보드 상태
-  let dashGranularity = 'day'; // 'day' | 'week' | 'month'
+  const dashGranularity = 'day'; // 대시보드는 이번 주(월~일) 기준으로 고정
   let dashAnchor = core.todayISO();
   let dashYear = Number(core.todayISO().slice(0, 4));
-  let dashMetric = 'hours'; // 'hours' | 'count'
-  let dashViewMode = 'matrix'; // 'matrix' | 'cards'
-  let dashSelectedPerson = '';
-  let dashPersonFilter = 'all';
   let dashCache = null;
 
   // 연간계획 · 세부과제 상태
@@ -158,22 +154,6 @@
     return `<div class="card ${cardClass || ''}"><div class="kpi-label">${label}</div><div class="kpi-card-row"><div><div class="kpi-value">${val}</div></div>${extraHtml || ''}</div><div class="kpi-foot">${foot}</div></div>`;
   }
 
-  function renderSparklineSvg(values, color) {
-    const arr = Array.isArray(values) && values.length ? values.map(v => Math.max(0, Number(v) || 0)) : [0, 0, 0];
-    const max = Math.max(1, ...arr);
-    const W = 78;
-    const H = 28;
-    const gap = 2;
-    const bw = Math.max(3, Math.floor((W - gap * (arr.length - 1)) / arr.length));
-    const bars = arr.map((v, idx) => {
-      const bh = v > 0 ? Math.max(3, Math.round((v / max) * (H - 4))) : 2;
-      const x = idx * (bw + gap);
-      const y = H - bh;
-      return `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="1.5" fill="${color}" fill-opacity="${v > 0 ? 0.85 : 0.2}"/>`;
-    }).join('');
-    return `<svg class="kpi-spark" viewBox="0 0 ${W} ${H}" aria-hidden="true">${bars}</svg>`;
-  }
-
   function downloadCsv(filename, headers, rows) {
     const csv = core.toCsv(headers, rows);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -190,7 +170,7 @@
   }
 
   // ===== 1. 대시보드 (세로 막대 그래프 상호 비교 + 일/주/월 업무량) =====
-  function renderVerticalGroupedBarChart(members, metric) {
+  function renderVerticalGroupedBarChart(members, metric, opts) {
     if (!members || !members.length) return '<div class="empty">표시할 구성원이 없습니다.</div>';
 
     const seriesDefs = metric === 'hours'
@@ -209,7 +189,7 @@
     const yMax = metric === 'hours' ? Math.ceil(rawMax / 5) * 5 || 5 : Math.max(4, Math.ceil(rawMax));
 
     const W = Math.max(560, members.length * 110 + 90);
-    const H = 270;
+    const H = (opts && opts.height) || 270;
     const padL = 44;
     const padR = 20;
     const padT = 26;
@@ -253,342 +233,62 @@
     return legend + `<div class="vchart-wrap"><svg class="vchart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="사람 간 업무 상호 비교 세로 막대 그래프">${grid}${bars}</svg></div>`;
   }
 
-  function renderPersonDailyChart(m, d) {
-    const buckets = m.buckets || [];
-    if (!buckets.length) return '<div class="empty">표시할 일자 데이터가 없습니다.</div>';
-
-    const vals = buckets.flatMap(b => [Number(b.workHours) || 0, Number(b.hours) || 0]);
-    const yMax = Math.max(10, Math.ceil(Math.max(1, ...vals) / 2) * 2);
-
-    const isDay = d.granularity === 'day';
-    const W = Math.max(460, buckets.length * (isDay ? 72 : 58) + 64);
-    const H = isDay ? 236 : 214;
-    const padL = 38;
-    const padR = 14;
-    const padT = 26;
-    const padB = isDay ? 56 : 38;
-    const plotW = W - padL - padR;
-    const plotH = H - padT - padB;
-
-    let grid = '';
-    for (let step = 0; step <= 4; step++) {
-      const val = (yMax / 4) * step;
-      const y = padT + plotH - (plotH * step / 4);
-      const lbl = Number.isInteger(val) ? val + 'h' : val.toFixed(1) + 'h';
-      grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#edf0f5" stroke-width="1"/>`;
-      grid += `<text x="${padL - 6}" y="${y + 3.5}" text-anchor="end" font-size="10" fill="#8a95a8">${lbl}</text>`;
-    }
-
-    const groupW = plotW / buckets.length;
-    const barW = Math.max(9, Math.min(18, Math.floor((groupW * 0.68 - 4) / 2)));
-    const pairW = barW * 2 + 4;
-
-    let bars = '';
-    buckets.forEach((b, idx) => {
-      const gx = padL + idx * groupW + groupW / 2;
-      const startX = gx - pairW / 2;
-      if (b.isToday) {
-        bars += `<rect x="${padL + idx * groupW + 2}" y="${padT}" width="${groupW - 4}" height="${plotH}" rx="6" fill="#eff4ff"/>`;
-      } else if (b.isWeekend) {
-        bars += `<rect x="${padL + idx * groupW + 2}" y="${padT}" width="${groupW - 4}" height="${plotH}" rx="6" fill="#fafbfd"/>`;
-      }
-
-      const wh = Number(b.workHours) || 0;
-      const lh = Number(b.hours) || 0;
-      const whMeta = b.workType ? core.SCHEDULE_META[b.workType] : null;
-      const whColor = whMeta ? whMeta.color : '#169b72';
-
-      const whBarH = wh > 0 ? Math.max(4, (wh / yMax) * plotH) : 0;
-      const lhBarH = lh > 0 ? Math.max(4, (lh / yMax) * plotH) : 0;
-      const whY = padT + plotH - whBarH;
-      const lhY = padT + plotH - lhBarH;
-
-      const timeNote = b.startTime && b.endTime ? ` (${b.startTime}~${b.endTime})` : '';
-      bars += `<rect x="${startX}" y="${whY}" width="${barW}" height="${whBarH}" rx="3" fill="${whColor}"><title>${esc(b.label)} 근무시간: ${wh}h (${esc(b.workType || '미입력')}${esc(timeNote)})</title></rect>`;
-      bars += `<rect x="${startX + barW + 4}" y="${lhY}" width="${barW}" height="${lhBarH}" rx="3" fill="#3867e8"><title>${esc(b.label)} 업무일지: ${lh}h (${b.logCount}건 · 과제 ${b.taskCount}건)</title></rect>`;
-
-      if (wh > 0) {
-        bars += `<text x="${startX + barW / 2}" y="${whY - 4}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${whColor}">${wh}h</text>`;
-      }
-      if (lh > 0) {
-        bars += `<text x="${startX + barW + 4 + barW / 2}" y="${lhY - 4}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#2850c8">${lh}h</text>`;
-      }
-      if (b.taskCount > 0) {
-        const badgeY = Math.min(wh > 0 ? whY : padT + plotH, lh > 0 ? lhY : padT + plotH) - 16;
-        bars += `<text x="${gx}" y="${Math.max(11, badgeY)}" text-anchor="middle" font-size="9" font-weight="800" fill="#64748b">${b.taskCount}과제</text>`;
-      }
-
-      bars += `<text x="${gx}" y="${padT + plotH + 15}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${b.isToday ? '#3867e8' : '#33405a'}">${esc(isDay ? `${b.start.slice(8)}(${b.shortLabel})` : b.shortLabel)}</text>`;
-      if (isDay) {
-        const schShort = b.workType ? (whMeta ? whMeta.short : b.workType) : (b.isWeekend ? '' : '미입력');
-        const schColor = whMeta ? whMeta.color : '#94a3b8';
-        if (schShort) {
-          bars += `<text x="${gx}" y="${padT + plotH + 30}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${schColor}">${esc(schShort)}</text>`;
-        }
-        if (b.startTime && b.endTime) {
-          bars += `<text x="${gx}" y="${padT + plotH + 43}" text-anchor="middle" font-size="8.5" fill="#64748b">${esc(b.startTime + '~' + b.endTime)}</text>`;
-        }
-      } else if (b.ftDays || b.vacDays || b.halfDays) {
-        const tag = [b.ftDays ? `FT${b.ftDays}` : '', b.vacDays ? `휴${b.vacDays}` : '', b.halfDays ? `반${b.halfDays}` : ''].filter(Boolean).join('/');
-        bars += `<text x="${gx}" y="${padT + plotH + 29}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#3867e8">${esc(tag)}</text>`;
-      }
-    });
-
-    const legend = `<div class="vchart-legend">
-      <span><i style="background:#169b72"></i>실근무시간(h · 점심 1h 제외)</span>
-      <span><i style="background:#3867e8"></i>업무일지 투입(h)</span>
-      <span class="muted">막대 상단 숫자 = 진행 과제 건수</span>
-    </div>`;
-    return legend + `<div class="vchart-wrap"><svg class="vchart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(m.name)} 일자별 근무시간 및 업무일지 차트">${grid}${bars}</svg></div>`;
-  }
-
-  function renderPersonLayerCard(m, d) {
-    const schSum = m.scheduleSummary || {};
-    const schTags = core.SCHEDULE_TYPES
-      .filter(t => (schSum[t] || 0) > 0)
-      .map(t => {
-        const meta = core.SCHEDULE_META[t];
-        return `<span class="sch-badge ${meta ? meta.cls : ''}">${esc(t)} ${schSum[t]}</span>`;
-      }).join(' ');
-    const delta = Number(m.workHoursDelta) || 0;
-    const deltaHtml = delta > 0
-      ? `<span class="delta-pos">(+${delta}h)</span>`
-      : (delta < 0 ? `<span class="delta-neg">(${delta}h)</span>` : '<span class="muted">(기준 충족)</span>');
-
-    const logs = Array.isArray(m.periodLogs) ? m.periodLogs : [];
-    const logsHtml = logs.length
-      ? `<div class="person-log-list">${logs.map(l => `<div class="person-log-item">
-          <div class="person-log-top">
-            <span><b>${esc(l.logDate)}</b> · <span class="status ${statusClass(l.statusSnapshot)}">${esc(l.statusSnapshot || '진행')}</span></span>
-            <b>${l.hours}h</b>
-          </div>
-          <div class="person-log-title">${esc(l.taskTitle)}</div>
-          ${l.note ? `<div class="person-log-note">${esc(l.note)}</div>` : ''}
-        </div>`).join('')}</div>`
-      : '<div class="empty" style="padding:26px 12px">이 기간에 작성된 업무일지가 없습니다.</div>';
-
-    return `<div class="person-layer-card" style="border-left:4px solid ${m.color}">
-      <div class="person-layer-head">
-        <div class="person-layer-title">
-          <span class="dot-color" style="background:${m.color}"></span>
-          <b style="font-size:16px">${esc(m.name)}</b>
-          <span class="pill">${esc(m.role)}</span>
-          <span class="small-note">과제 ${m.totalTasks}건 (진행 ${m.inProgressTasks} · 완료 ${m.doneTasks}${m.delayedTasks ? ` · 지연 ${m.delayedTasks}` : ''})</span>
-        </div>
-        <div class="person-layer-kpis">
-          <span class="stat-pill">근무 <b>${m.periodWorkHours}h</b> / ${m.expectedWorkHours}h ${deltaHtml}</span>
-          <span class="stat-pill">일지 <b>${m.periodHours}h</b> (${m.periodLogCount}건)</span>
-          ${schTags || '<span class="sch-badge sch-none">근무 미입력</span>'}
-        </div>
-      </div>
-      <div class="person-layer-body">
-        <div>
-          <div class="person-subhead">
-            <span>${d.granularity === 'day' ? '주간 일자별' : (d.granularity === 'month' ? '월별' : '최근 6주')} 근무시간 · 과제 투입 흐름</span>
-            <span class="small-note">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)}</span>
-          </div>
-          ${renderPersonDailyChart(m, d)}
-        </div>
-        <div>
-          <div class="person-subhead">
-            <span>기간 업무일지 내역 (${logs.length}건)</span>
-            <button class="btn light xs" onclick="setPage('roadmap')">과제·일지 관리</button>
-          </div>
-          ${logsHtml}
-        </div>
-      </div>
-    </div>`;
-  }
-
-  function renderAlertStrip(d) {
-    const risks = Array.isArray(d.riskTasks) ? d.riskTasks : [];
-    const overloaded = (d.memberComparison || []).filter(m => m.utilizationBand === 'over');
-    if (!risks.length && !overloaded.length) return '';
-    const chips = [
-      ...overloaded.map(m => `<button class="alert-chip" onclick="selectDashPerson('${esc(m.name)}')">과부하 · ${esc(m.name)} (${m.utilizationPct}%)</button>`),
-      ...risks.map(t => `<button class="alert-chip" onclick="selectDashPerson('${esc(t.owner)}')">지연 · ${esc(t.owner)} · ${esc(t.title.slice(0, 16))}</button>`)
-    ];
-    return `<div class="alert-strip">
-      <b>예외 · 주의 필요 (${overloaded.length + risks.length}건):</b>
-      ${chips.join('')}
-    </div>`;
-  }
-
-  function renderWorkloadMatrix(d, selectedName) {
-    const buckets = d.buckets || [];
-    const members = d.memberComparison || [];
-    const isDay = d.granularity === 'day';
-    const maxBucketHours = Math.max(8, ...members.flatMap(m => m.buckets.map(b => Math.max(b.workHours || 0, b.hours || 0))));
-
-    const thead = `<tr>
-      <th class="nowrap">구성원</th>
-      <th>가동률 (일지 / 실근무)</th>
-      ${buckets.map(b => `<th class="${b.isToday ? 'is-today' : b.isWeekend ? 'is-weekend' : ''}" style="text-align:center">
-        <div>${esc(isDay ? `${b.start.slice(8)}(${b.shortLabel})` : b.shortLabel)}</div>
-        ${b.isToday ? '<span class="today-tag" style="margin-top:2px">오늘</span>' : ''}
-      </th>`).join('')}
-      <th class="right nowrap">진행·지연</th>
-    </tr>`;
-
-    const tbody = members.map(m => {
-      const selected = m.name === selectedName;
-      const capWidth = Math.min(100, Math.max(4, m.utilizationPct));
-      const bandLabel = m.utilizationBand === 'over' ? '과부하' : (m.utilizationBand === 'optimal' ? '적정' : '여유');
-      const bandCls = m.utilizationBand || 'under';
-
-      const cells = m.buckets.map(b => {
-        const wPct = Math.min(100, Math.round(((b.workHours || 0) / maxBucketHours) * 100));
-        const lPct = Math.min(100, Math.round(((b.hours || 0) / maxBucketHours) * 100));
-        const schShort = b.workType && core.SCHEDULE_META[b.workType] ? core.SCHEDULE_META[b.workType].short : '';
-        const boxCls = b.workType === '휴가' ? 'is-vac' : (b.workType === 'FT' ? 'is-ft' : '');
-        const cellCls = ['wl-day-cell', b.isToday ? 'is-today' : (b.isWeekend ? 'is-weekend' : '')].filter(Boolean).join(' ');
-        const tip = `${m.name} · ${b.label}\n실근무: ${b.workHours}h (${b.workType || '미입력'})\n업무일지: ${b.hours}h (${b.logCount}건 · ${b.taskCount}과제)`;
-        return `<td class="${cellCls}" title="${esc(tip)}">
-          <div class="wl-dual-bar ${boxCls}">
-            <div class="wl-dual-ghost"><i style="width:${wPct}%"></i></div>
-            <div class="wl-dual-solid"><i style="width:${lPct}%"></i></div>
-            <div class="wl-cell-meta">
-              <span>${schShort ? esc(schShort) : (b.workHours ? b.workHours + 'h' : '-')}</span>
-              <span style="color:#2850c8">${b.hours ? b.hours + 'h' : (b.taskCount ? b.taskCount + '건' : '-')}</span>
-            </div>
-          </div>
-        </td>`;
-      }).join('');
-
-      return `<tr class="wl-row ${selected ? 'selected' : ''}" onclick="selectDashPerson('${esc(m.name)}')">
-        <td class="nowrap">
-          <div class="person"><span class="dot-color" style="background:${m.color}"></span><b>${esc(m.name)}</b></div>
-          <div class="small-note">${m.periodWorkHours}h (${m.periodWorkMD} MD)</div>
-        </td>
-        <td class="wl-cap-wrap">
-          <div class="wl-cap-head">
-            <span><b>${m.utilizationPct}%</b> · ${bandLabel}</span>
-            <span class="muted">${m.periodHours}h</span>
-          </div>
-          <div class="wl-cap-bar"><div class="wl-cap-fill ${bandCls}" style="width:${capWidth}%"></div><span class="wl-cap-mark"></span></div>
-        </td>
-        ${cells}
-        <td class="right nowrap">
-          <b>${m.inProgressTasks + m.plannedTasks}진행</b> · <span class="muted">${m.doneTasks}완료</span>
-          ${m.delayedTasks ? `<br><b style="color:var(--red)">지연 ${m.delayedTasks}건</b>` : ''}
-        </td>
-      </tr>`;
-    }).join('');
-
-    return `<div class="card" style="margin-bottom:16px">
-      <div class="section-title">
-        <span>개인별 가동률 · 타임라인 매트릭스 <span class="section-meta">Float · Tempo Dual-Layer (상단 녹색=실근무h · 하단 파랑=일지투입h · 행 클릭 시 아래 상세)</span></span>
-        <span class="small-note">적정 70~100% · 초과 100%+</span>
-      </div>
-      <div class="table-wrap"><table class="wl-matrix"><thead>${thead}</thead><tbody>${tbody}</tbody></table></div>
-    </div>`;
-  }
-
   function renderDashboardContent(d) {
-    const s = d.summary;
-    const granLabel = dashGranularity === 'day' ? '이번 주 일자별 (월~일)' : (dashGranularity === 'month' ? `월별 (${d.year}년)` : '주별 (최근 6주)');
-
-    const goalCards = d.goalProgress.length
-      ? `<div class="grid equal-col">${d.goalProgress.map(g => {
-          const effortRatio = g.estimatedHours > 0 ? Math.min(100, Math.round(g.hours / g.estimatedHours * 100)) : g.completionPct;
-          const isOver = g.estimatedHours > 0 && g.hours > g.estimatedHours;
-          return `<div class="card" style="cursor:pointer;border-top:4px solid ${g.color}" onclick="openGoalInRoadmap('${esc(g.id)}')">
-            <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
-              <span class="pill">${esc(g.year)}년 · ${esc(g.category)}</span>
-              <span class="status ${statusClass(g.status)}">${esc(g.status)}</span>
-            </div>
-            <h4 style="margin:10px 0 6px;font-size:15px">${esc(g.title)}</h4>
-            <div class="small-note">${g.targetMetric ? '목표: ' + esc(g.targetMetric) + ' · ' : ''}완료 ${g.doneTasks}/${g.totalTasks}건</div>
-            <div class="small-note" style="margin-top:3px">공수(Dual-Layer): 실투입 <b>${g.actualMD} MD</b> (${g.hours}h) / 계획 <b>${g.estimatedMD} MD</b> (${g.estimatedHours}h)</div>
-            <div class="dual-effort-bar" title="과제 완료율 ${g.completionPct}% · 공수 소진율 ${g.effortPct}%"><div class="dual-effort-fill ${isOver ? 'over' : ''}" style="width:${effortRatio}%"></div></div>
-          </div>`;
-        }).join('')}</div>`
-      : '<div class="empty">등록된 1년 메인 계획이 없습니다. 「연간계획 · 세부과제」에서 추가해 주세요.</div>';
-
+    const s = d.summary || {};
+    const members = d.memberComparison || [];
     const todaySch = Array.isArray(d.todaySchedules) ? d.todaySchedules : [];
-    const todaySum = d.todayScheduleSummary || {};
-    const schSumText = core.SCHEDULE_TYPES
-      .filter(t => (todaySum[t] || 0) > 0)
-      .map(t => `${t} ${todaySum[t]}명`)
-      .concat((todaySum.unrecorded || 0) > 0 ? [`미입력 ${todaySum.unrecorded}명`] : [])
-      .join(' · ') || '등록된 근무계획 없음';
-    const todaySchHtml = todaySch.map(item => {
+
+    const todayChips = todaySch.map(item => {
       const meta = core.SCHEDULE_META[item.workType];
       const badgeCls = meta ? meta.cls : 'sch-none';
-      const label = item.workType || '미입력';
-      const timeTxt = item.workType && item.workType !== '휴가' && item.startTime
-        ? ` <small class="muted">${esc(item.startTime)}~${esc(item.endTime)} (${item.workHours}h)</small>`
-        : (item.workType === '휴가' ? ' <small class="muted">0h</small>' : '');
-      return `<div class="today-sch-chip" title="${esc(item.note || '')}" onclick="selectDashPerson('${esc(item.name)}')" style="cursor:pointer">
-        <span class="dot-color" style="background:${item.color}"></span>
-        <b>${esc(item.name)}</b>
-        <span class="sch-badge ${badgeCls}">${esc(label)}</span>${timeTxt}
-      </div>`;
+      return `<span class="dash-today-chip" title="${esc(item.note || '')}">
+        <span class="dot-color" style="background:${item.color}"></span><b>${esc(item.name)}</b>
+        <span class="sch-badge ${badgeCls}">${esc(item.workType || '미입력')}</span>
+      </span>`;
     }).join('');
 
-    const sp = d.sparklines || {};
-    const peopleList = d.memberComparison || [];
-    const activeSelected = peopleList.some(m => m.name === dashSelectedPerson)
-      ? dashSelectedPerson
-      : (peopleList.some(m => m.name === myDisplayName()) ? myDisplayName() : (peopleList[0] ? peopleList[0].name : ''));
+    const overloadNames = members.filter(m => m.utilizationBand === 'over').map(m => m.name);
+    const delayedCount = s.delayedCount || 0;
 
-    const drillPerson = peopleList.find(m => m.name === activeSelected);
-    const visibleMembers = dashPersonFilter === 'all'
-      ? peopleList
-      : peopleList.filter(m => m.name === dashPersonFilter);
-
-    const personFilterHtml = `<div class="person-filter-bar">
-      <span class="small-note" style="font-weight:700">구성원 선택:</span>
-      <button class="person-chip-btn ${dashPersonFilter === 'all' ? 'active' : ''}" onclick="setDashPersonFilter('all')">전체 (${peopleList.length}명)</button>
-      ${peopleList.map(m => `<button class="person-chip-btn ${dashPersonFilter === m.name ? 'active' : ''}" onclick="setDashPersonFilter('${esc(m.name)}')">
-        <span class="dot-color" style="background:${m.color}"></span>${esc(m.name)} <small class="muted">${m.utilizationPct}%</small>
-      </button>`).join('')}
-    </div>`;
-
-    const midMicroSection = dashViewMode === 'matrix'
-      ? `${renderWorkloadMatrix(d, activeSelected)}
-         <div class="person-layer-stack">
-           ${drillPerson ? renderPersonLayerCard(drillPerson, d) : '<div class="card"><div class="empty">표시할 구성원이 없습니다.</div></div>'}
-         </div>`
-      : `${personFilterHtml}
-         <div class="person-layer-stack">
-           ${visibleMembers.map(m => renderPersonLayerCard(m, d)).join('') || '<div class="card"><div class="empty">표시할 구성원이 없습니다.</div></div>'}
-         </div>`;
+    const goalRows = (d.goalProgress || []).length
+      ? d.goalProgress.map(g => `<div class="dash-goal" onclick="openGoalInRoadmap('${esc(g.id)}')" title="${esc(g.title)}">
+          <div class="dash-goal-top"><span>${esc(g.title)}</span><span>${g.completionPct}%</span></div>
+          <div class="dash-goal-bar"><i style="width:${Math.min(100, g.completionPct)}%;background:${esc(g.color || '#3867e8')}"></i></div>
+          <div class="small-note" style="margin-top:4px">완료 ${g.doneTasks}/${g.totalTasks}건</div>
+        </div>`).join('')
+      : '<div class="empty">등록된 1년 메인 계획이 없습니다.</div>';
 
     return `
-      <div class="grid kpis">
-        ${kpi('파트 평균 가동률', (s.avgUtilizationPct || 0) + '%', `과부하(100%+) <strong>${s.overloadCount || 0}명</strong> · 기준 70~100%`, renderSparklineSvg(sp.logHours, '#3867e8'), (s.overloadCount || 0) > 0 ? 'kpi-warn' : '')}
-        ${kpi('기간 실근무 · MD', `${s.totalWorkHours || 0}h`, `<strong>${s.totalWorkMD || 0} MD</strong> · 1인 평균 ${s.avgWorkHours || 0}h`, renderSparklineSvg(sp.workHours, '#169b72'))}
-        ${kpi('FT · 휴가 · 반차 누적', `${s.totalFtDays || 0} / ${s.totalVacDays || 0} / ${s.totalHalfDays || 0}일`, `${granLabel} 전체 합계`, renderSparklineSvg(sp.ftVacDays, '#d88a18'))}
-        ${kpi('세부 과제 · 지연', `${s.doneCount} / ${s.taskCount}건`, `<strong>${s.completionPct}%</strong> 완료 · 지연 <strong style="color:${s.delayedCount ? 'var(--red)' : 'inherit'}">${s.delayedCount}건</strong>`, renderSparklineSvg(sp.logCount, s.delayedCount ? '#d64d58' : '#169b72'), s.delayedCount > 0 ? 'kpi-warn' : '')}
+      <div class="dash-top">
+        <div class="card">
+          <div class="section-title" style="margin:0">
+            <span class="kpi-label" style="margin:0">오늘 근무 · ${esc(d.today)}</span>
+            <button class="btn light xs" onclick="setPage('schedule')">근무계획 ›</button>
+          </div>
+          <div class="dash-today-chips">${todayChips || '<span class="small-note">구성원 정보가 없습니다.</span>'}</div>
+        </div>
+        ${kpi('주간 평균 가동률', (s.avgUtilizationPct || 0) + '%',
+          overloadNames.length ? `과부하 <strong style="color:var(--red)">${esc(overloadNames.join(', '))}</strong>` : '과부하 없음 · 적정 70~100%',
+          '', overloadNames.length ? 'kpi-warn' : '')}
+        ${kpi('세부 과제 완료', `${s.doneCount || 0} / ${s.taskCount || 0}건`,
+          `<strong>${s.completionPct || 0}%</strong> 완료 · 지연 <strong style="color:${delayedCount ? 'var(--red)' : 'inherit'}">${delayedCount}건</strong>`,
+          '', delayedCount ? 'kpi-warn' : '')}
       </div>
 
-      ${renderAlertStrip(d)}
-
-      <div class="card" style="margin-bottom:16px">
-        <div class="section-title">
-          <span>오늘 근무 현황 <span class="section-meta">${esc(d.today)} · ${esc(schSumText)} (이름 클릭 시 아래 상세 포커스)</span></span>
-          <button class="btn light small" onclick="setPage('schedule')">근무계획표 관리</button>
+      <div class="dash-main">
+        <div class="card">
+          <div class="section-title">
+            <span>파트원 비교 <span class="section-meta">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)} · 근무시간 vs 업무일지 투입</span></span>
+          </div>
+          ${renderVerticalGroupedBarChart(members, 'hours', { height: 230 })}
         </div>
-        <div class="today-sch-bar">${todaySchHtml || '<span class="small-note">구성원 정보가 없습니다.</span>'}</div>
-      </div>
-
-      ${midMicroSection}
-
-      <div class="card" style="margin-bottom:16px">
-        <div class="section-title">
-          <span>파트원 전체 요약 비교 <span class="section-meta">${dashMetric === 'hours' ? '기간 실근무(h) vs 일지 투입(h)' : '완료 · 진행/계획 · 지연 건수'}</span></span>
-          <span class="small-note">개인별 근무시간 및 업무 부하 요약 비교</span>
+        <div class="card">
+          <div class="section-title">
+            <span>${esc(d.year)}년 메인 계획 진척</span>
+            <button class="btn light xs" onclick="setPage('roadmap')">관리</button>
+          </div>
+          ${goalRows}
         </div>
-        ${renderVerticalGroupedBarChart(d.memberComparison, dashMetric)}
-      </div>
-
-      <div class="card">
-        <div class="section-title">
-          <span>${d.year}년 메인 계획별 진척 · 공수(MD) 현황</span>
-          <button class="btn light small" onclick="setPage('roadmap')">세부 과제 관리로 이동</button>
-        </div>
-        ${goalCards}
       </div>`;
   }
 
@@ -610,34 +310,13 @@
 
   function dashboard() {
     setTimeout(loadDashboard, 0);
-    const navControls = dashGranularity === 'month'
-      ? `<button class="btn secondary small" onclick="shiftDashYear(-1)">← ${dashYear - 1}년</button>
-         <span class="pill">${dashYear}년</span>
-         <button class="btn secondary small" onclick="shiftDashYear(1)">${dashYear + 1}년 →</button>`
-      : `<button class="btn secondary small" onclick="shiftDashAnchor(-7)">← 이전 주</button>
-         <button class="btn light small" onclick="resetDashToday()">오늘</button>
-         <button class="btn secondary small" onclick="shiftDashAnchor(7)">다음 주 →</button>
-         <span class="pill">기준 ${esc(dashAnchor)}</span>`;
-
-    return pageHead('DASHBOARD', '파트 업무 대시보드', '5초 가동률 매트릭스·스파크라인 KPI·개인별 일자 근무시간과 주간 업무일지를 통합 관리합니다.',
-      `<div class="row-actions"><button class="btn secondary" onclick="printCurrentPage()">인쇄 / PDF</button><button class="btn" onclick="setPage('roadmap')">＋ 세부 과제 등록</button></div>`) +
-      `<div class="toolbar">
-        <div class="tabs">
-          <button class="tab ${dashViewMode === 'matrix' ? 'active' : ''}" onclick="setDashViewMode('matrix')">가동률 매트릭스 + 상세</button>
-          <button class="tab ${dashViewMode === 'cards' ? 'active' : ''}" onclick="setDashViewMode('cards')">6명 전체 카드</button>
-        </div>
-        <div class="tabs">
-          <button class="tab ${dashGranularity === 'day' ? 'active' : ''}" onclick="setDashGranularity('day')">일별 (1주일)</button>
-          <button class="tab ${dashGranularity === 'week' ? 'active' : ''}" onclick="setDashGranularity('week')">주별 (6주)</button>
-          <button class="tab ${dashGranularity === 'month' ? 'active' : ''}" onclick="setDashGranularity('month')">월별</button>
-        </div>
-        <div class="tabs">
-          <button class="tab ${dashMetric === 'hours' ? 'active' : ''}" onclick="setDashMetric('hours')">근무·투입 시간(h)</button>
-          <button class="tab ${dashMetric === 'count' ? 'active' : ''}" onclick="setDashMetric('count')">과제 건수</button>
-        </div>
-        ${navControls}
-      </div>
-      <div id="dashBody">${dashCache ? renderDashboardContent(dashCache) : '<div class="card"><div class="empty">불러오는 중…</div></div>'}</div>`;
+    return pageHead('DASHBOARD', '대시보드', '오늘 근무 · 이번 주 업무량 · 연간 계획 진척만 간단히 확인합니다.',
+      `<div class="row-actions">
+        <button class="btn secondary small" onclick="shiftDashAnchor(-7)">← 이전 주</button>
+        <button class="btn light small" onclick="resetDashToday()">이번 주</button>
+        <button class="btn secondary small" onclick="shiftDashAnchor(7)">다음 주 →</button>
+      </div>`) +
+      `<div id="dashBody">${dashCache ? renderDashboardContent(dashCache) : '<div class="card"><div class="empty">불러오는 중…</div></div>'}</div>`;
   }
 
   // ===== 2. 연간계획 · 세부과제 (1년 메인 계획 -> 하부 세부 과제) =====
@@ -2455,13 +2134,7 @@
     setPage,
     render,
     printCurrentPage,
-    setDashGranularity: g => { dashGranularity = g; dashCache = null; render(); },
-    setDashMetric: m => { dashMetric = m; if (dashCache && $('dashBody')) $('dashBody').innerHTML = renderDashboardContent(dashCache); else render(); },
-    setDashViewMode: v => { dashViewMode = v === 'cards' ? 'cards' : 'matrix'; render(); },
-    selectDashPerson: name => { dashSelectedPerson = name; dashViewMode = 'matrix'; if (dashCache && $('dashBody')) $('dashBody').innerHTML = renderDashboardContent(dashCache); else render(); },
-    setDashPersonFilter: p => { dashPersonFilter = p; if (dashCache && $('dashBody')) $('dashBody').innerHTML = renderDashboardContent(dashCache); },
     shiftDashAnchor: days => { dashAnchor = core.addDaysISO(dashAnchor, days); dashYear = Number(dashAnchor.slice(0, 4)); dashCache = null; render(); },
-    shiftDashYear: diff => { dashYear += diff; dashCache = null; render(); },
     resetDashToday: () => { dashAnchor = core.todayISO(); dashYear = Number(dashAnchor.slice(0, 4)); dashCache = null; render(); },
     openGoalInRoadmap: goalId => { roadGoalFilter = goalId; setPage('roadmap'); },
 

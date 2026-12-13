@@ -910,6 +910,9 @@ test('test_클라이언트_전페이지렌더링스모크_오류없음', async (
     // 1. 대시보드 자동 로그인 후 렌더 검증
     await waitUntil(() => getEl('dashBody').innerHTML.length > 50 && !getEl('dashBody').innerHTML.includes('불러오는 중'), '대시보드 로드');
     assert.equal(getEl('dashBody').innerHTML.includes('불러오지 못했습니다'), false);
+    assert.ok(getEl('dashBody').innerHTML.includes('dash-top'), '간결 대시보드 상단 요약(오늘 근무·가동률·과제)이 렌더링되어야 함');
+    assert.ok(getEl('dashBody').innerHTML.includes('dash-main'), '간결 대시보드의 파트원 비교·메인 계획 영역이 렌더링되어야 함');
+    assert.ok(getEl('dashBody').innerHTML.includes('vchart-svg'), '파트원 비교 세로 막대 그래프가 유지되어야 함');
 
     // 2. 근무계획 페이지 렌더 검증
     sandbox.window.setPage('schedule');

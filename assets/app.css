@@ -319,6 +319,20 @@ textarea{min-height:72px;resize:vertical}
 .sch-trip{background:#e6f7fa;color:#08728c;border:1px solid #b6e5ef}
 .sch-none{background:#f2f4f8;color:#8a95ab;border:1px dashed #d3dae8;font-weight:600}
 
+/* 간결 대시보드 (오늘 근무 · 주간 비교 · 연간 진척) */
+.dash-top{display:grid;grid-template-columns:1.8fr 1fr 1fr;gap:14px;margin-bottom:14px}
+.dash-top .card{padding:14px 16px}
+.dash-today-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.dash-today-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--line);border-radius:10px;background:#fbfcfe;font-size:12.5px}
+.dash-main{display:grid;grid-template-columns:1.6fr 1fr;gap:14px;align-items:start}
+.dash-goal{padding:10px 0;border-bottom:1px solid #f0f2f6;cursor:pointer}
+.dash-goal:last-child{border-bottom:0}
+.dash-goal-top{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:700}
+.dash-goal-top span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dash-goal-bar{height:7px;border-radius:7px;background:#edf0f5;margin-top:7px;overflow:hidden}
+.dash-goal-bar i{display:block;height:100%;border-radius:7px}
+@media(max-width:1100px){.dash-top,.dash-main{grid-template-columns:1fr}}
+
 /* 대시보드 사람별 층별화 카드 */
 .person-filter-bar{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
 .person-chip-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:18px;border:1px solid var(--line);background:#fff;font-size:12.5px;font-weight:700;color:#475569;cursor:pointer}
