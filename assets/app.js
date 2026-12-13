@@ -2933,7 +2933,7 @@
       <div class="form-item"><label>업무 유형</label><select id="gCat">${core.CATEGORIES.map(c => `<option ${existing && existing.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
       <div class="form-item full"><label>목표명 *</label><input class="field" id="gTitle" value="${existing ? esc(existing.title) : ''}" placeholder="예: AI/DL 기반 검사 오검·미검 획기적 개선"></div>
       <div class="form-item"><label>달성 기준 / 목표 지표</label><input class="field" id="gMetric" value="${existing ? esc(existing.targetMetric || '') : ''}" placeholder="예: 재검률 30% 절감"></div>
-      <div class="form-item"><label>인원 효율화 목표 (명)</label><input class="field" type="number" step="0.1" min="0" id="gHeadcount" value="${existing && existing.headcountSaving ? existing.headcountSaving : ''}" placeholder="예: 1.5"></div>
+      <div class="form-item"><label>인원 효율화 목표 (명)</label><input class="field" type="number" step="1" min="0" inputmode="numeric" id="gHeadcount" value="${existing && existing.headcountSaving ? Math.round(Number(existing.headcountSaving)) : ''}" placeholder="예: 20"></div>
       <div class="form-item"><label>상태</label><select id="gStatus">${core.GOAL_STATUSES.map(s => `<option ${(existing ? existing.status : '진행') === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
       <div class="form-item full"><label>평가 기준 및 추진 내용</label><textarea id="gDesc" placeholder="27년 목표와 기대 효과">${existing ? esc(existing.description || '') : ''}</textarea></div>
     </div>`, null);
@@ -2948,7 +2948,7 @@
         category: $('gCat').value,
         title,
         targetMetric: $('gMetric').value.trim(),
-        headcountSaving: Number($('gHeadcount').value) || 0,
+        headcountSaving: Math.max(0, Math.round(Number($('gHeadcount').value) || 0)),
         status: $('gStatus').value,
         description: $('gDesc').value.trim()
       };
@@ -3008,7 +3008,7 @@
       <div class="form-item"><label>상태</label><select id="tStatus">${core.TASK_STATUSES.map(s => `<option ${(existing ? existing.status : '진행') === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
       <div class="form-item"><label>시작일 (간트 시작)</label><input class="field" type="date" id="tStart" value="${existing ? esc(existing.startDate || '') : core.todayISO()}"></div>
       <div class="form-item"><label>목표 완료일 (간트 종료)</label><input class="field" type="date" id="tDue" value="${existing ? esc(existing.dueDate || '') : core.datePlus(60)}"></div>
-      <div class="form-item full"><label>인원 효율화 (명)</label><input class="field" type="number" step="0.1" min="0" id="tHeadcount" value="${existing && existing.headcountSaving ? existing.headcountSaving : ''}" placeholder="예: 15"></div>
+      <div class="form-item full"><label>인원 효율화 (명)</label><input class="field" type="number" step="1" min="0" inputmode="numeric" id="tHeadcount" value="${existing && existing.headcountSaving ? Math.round(Number(existing.headcountSaving)) : ''}" placeholder="예: 15"></div>
       <div class="form-item full"><label>세부 내용 / 메모</label><textarea id="tMemo" placeholder="수행 방법과 완료 기준">${existing ? esc(existing.memo || '') : ''}</textarea></div>
     </div>`, null);
 
@@ -3026,7 +3026,7 @@
         status: $('tStatus').value,
         startDate: $('tStart') ? ($('tStart').value || null) : null,
         dueDate: $('tDue').value || null,
-        headcountSaving: $('tHeadcount') ? (Number($('tHeadcount').value) || 0) : 0,
+        headcountSaving: $('tHeadcount') ? Math.max(0, Math.round(Number($('tHeadcount').value) || 0)) : 0,
         estimatedHours: $('tEst') ? (Number($('tEst').value) || 0) : 0,
         memo: $('tMemo').value.trim()
       };
