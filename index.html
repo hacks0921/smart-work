@@ -10,29 +10,23 @@
 <div class="app">
   <aside class="sidebar">
     <div class="brand">검사운영 <span>파트</span></div>
-    <div class="tagline">검사기술팀 · TEAM WORK &amp; PERFORMANCE</div>
-    <div class="nav-label">핵심</div>
+    <div class="tagline">검사기술팀 · WORK &amp; GRAPH</div>
+    <div class="nav-label">메뉴</div>
     <button class="nav-btn active" data-page="dashboard"><span class="nav-icon">▦</span><span class="nav-text">대시보드</span></button>
-    <button class="nav-btn" data-page="planresult"><span class="nav-icon">▥</span><span class="nav-text">주간 계획/결과</span></button>
-    <button class="nav-btn" data-page="competency"><span class="nav-icon">⬡</span><span class="nav-text">기술역량 관리</span></button>
-    <details class="nav-more">
-      <summary>더보기 ▾</summary>
-      <button class="nav-btn" data-page="mywork"><span class="nav-icon">✓</span><span class="nav-text">내 업무 · 일일 실적(선택)</span></button>
-      <button class="nav-btn" data-page="team"><span class="nav-icon">♧</span><span class="nav-text">팀 업무</span></button>
-      <button class="nav-btn" data-page="performance"><span class="nav-icon">▥</span><span class="nav-text">성과 분석</span></button>
-      <button class="nav-btn" data-page="weekly"><span class="nav-icon">▤</span><span class="nav-text">주간 보고</span></button>
-      <button class="nav-btn" data-page="settings"><span class="nav-icon">⚙</span><span class="nav-text">설정</span></button>
-    </details>
-    <div class="sidebar-bottom">검사기술팀 검사운영 파트<br>업무는 간단하게, 성과는 데이터로.</div>
+    <button class="nav-btn" data-page="roadmap"><span class="nav-icon">▤</span><span class="nav-text">연간계획 · 세부과제</span></button>
+    <button class="nav-btn" data-page="graph"><span class="nav-icon">◎</span><span class="nav-text">과제 연결망</span></button>
+    <button class="nav-btn" data-page="competency"><span class="nav-icon">⬡</span><span class="nav-text">기술역량</span></button>
+    <button class="nav-btn" data-page="settings"><span class="nav-icon">⚙</span><span class="nav-text">설정</span></button>
+    <div class="sidebar-bottom">검사기술팀 검사운영 파트<br>연간 목표 → 세부 과제 → 협업 연결망</div>
   </aside>
   <main class="main">
     <header class="topbar">
-      <div class="crumb" id="crumb">Dashboard</div>
+      <div class="crumb" id="crumb">대시보드</div>
       <div class="top-actions">
-        <span class="demo-badge hidden" id="demoBadge">테스트 모드 · 이 브라우저에만 저장</span>
+        <span class="demo-badge hidden" id="demoBadge">테스트 모드 · 브라우저 저장</span>
         <select class="role-select hidden" id="demoSwitch" onchange="switchDemoUser(this.value)" title="테스트 사용자 전환"></select>
         <span class="user-chip" id="userChip"></span>
-        <button class="btn light small" onclick="exportMine()">내 데이터 가져가기</button>
+        <button class="btn light small" onclick="exportMine()">내 데이터</button>
         <button class="btn secondary small" onclick="logout()">로그아웃</button>
         <div class="avatar" id="topAvatar">PL</div>
       </div>
@@ -45,7 +39,7 @@
   <div class="login-card">
     <h1>검사운영 <span style="color:#3867e8">파트</span></h1>
     <div class="sub" id="loginSub">검사기술팀 검사운영 파트 업무관리 · 본인 계정으로 로그인하세요</div>
-    <div class="login-demo-badge hidden" id="loginDemoBadge">테스트 모드입니다. 서버 없이 이 브라우저에만 저장돼요. 실제 회사 데이터와 연결되지 않습니다.</div>
+    <div class="login-demo-badge hidden" id="loginDemoBadge">테스트 모드입니다. 서버 없이 이 브라우저에만 저장돼요.</div>
     <label for="loginName">이름</label>
     <select id="loginName"></select>
     <div id="loginPwWrap">
@@ -61,7 +55,7 @@
     </div>
     <button class="btn" id="loginBtn" onclick="doLogin()">로그인</button>
     <div class="login-err" id="loginErr"></div>
-    <div class="small-note" id="loginNote">데이터는 PL PC 서버에 저장됩니다. 필요할 때 「내 데이터 가져가기」로 본인 데이터를 내려받을 수 있습니다.</div>
+    <div class="small-note" id="loginNote">데이터는 PL PC SQLite DB에 저장됩니다.</div>
     <button class="btn secondary hidden" id="demoResetBtn" style="margin-top:12px" onclick="resetDemoData()">테스트 데이터 초기화</button>
   </div>
 </div>
@@ -69,7 +63,7 @@
 <div class="modal-back" id="modalBack">
   <div class="modal">
     <div class="modal-head">
-      <h2 id="modalTitle">업무 등록</h2>
+      <h2 id="modalTitle">등록</h2>
       <button class="close" id="modalClose">닫기</button>
     </div>
     <div id="modalBody"></div>
@@ -80,18 +74,11 @@
   </div>
 </div>
 
-<div class="lightbox" id="lightbox">
-  <div class="lightbox-box">
-    <img id="lightboxImg" alt="첨부 이미지 확대" />
-    <div class="lightbox-cap" id="lightboxCap"></div>
-    <button class="btn secondary small" id="lightboxClose">닫기 (Esc)</button>
-  </div>
-</div>
-
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
 <script src="./assets/core.js"></script>
 <script src="./assets/demo.js"></script>
+<script src="./assets/graph.js"></script>
 <script src="./assets/app.js"></script>
 </body>
 </html>
