@@ -90,19 +90,11 @@
   }
 
   /**
-   * 구성원 이름에서 사내 프로필용 2글자 이니셜을 추출한다. (예: 서종학 -> 종학, 이정식 -> 정식)
-   * @param {string} name
+   * 구성원 이름 옆 중복 표기를 없애기 위해 별도 배지 없이 이름만 간결하게 표시한다.
    * @returns {string}
    */
-  function memberInitials(name) {
-    const key = String(name || '').trim();
-    if (!key) return '·';
-    if (/^[A-Za-z0-9\s]+$/.test(key)) return key.slice(0, 2).toUpperCase();
-    return key.length >= 3 ? key.slice(-2) : key;
-  }
-
-  function memberAnimalBadge(name, small) {
-    return `<span class="member-avatar${small ? ' sm' : ''}" aria-hidden="true">${esc(memberInitials(name))}</span>`;
+  function memberAnimalBadge() {
+    return '';
   }
 
   function avatarName(n) {
