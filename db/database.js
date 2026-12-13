@@ -80,6 +80,32 @@ function openDatabase(options) {
     }
   }());
 
+  // 기존 DB의 profiles 테이블에 six_sigma_level 컬럼 추가 및 기존 자격 문자열 정규화
+  (function ensureProfileColumns() {
+    try {
+      const cols = new Set(db.prepare('PRAGMA table_info(profiles)').all().map(c => c.name));
+      if (!cols.has('six_sigma_level')) {
+        db.exec("ALTER TABLE profiles ADD COLUMN six_sigma_level TEXT NOT NULL DEFAULT '미취득';");
+      }
+      const rows = db.prepare('SELECT name, ax_level, mas_level, six_sigma_level, certs_json FROM profiles').all();
+      const upd = db.prepare('UPDATE profiles SET ax_level = ?, mas_level = ?, six_sigma_level = ?, certs_json = ? WHERE name = ?');
+      for (const r of rows) {
+        let certs = [];
+        try { certs = JSON.parse(r.certs_json || '[]'); } catch (ignore) { certs = []; }
+        const norm = core.normalizeCertificationValues(
+          { ax: r.ax_level, mas: r.mas_level, sixSigma: r.six_sigma_level },
+          certs
+        );
+        const nextCertsJson = JSON.stringify(norm.otherCerts);
+        if (norm.ax !== r.ax_level || norm.mas !== r.mas_level || norm.sixSigma !== r.six_sigma_level || nextCertsJson !== r.certs_json) {
+          upd.run(norm.ax, norm.mas, norm.sixSigma, nextCertsJson, r.name);
+        }
+      }
+    } catch (e) {
+      logger.warning('profiles 자격인증 컬럼 자동 마이그레이션 실패', e);
+    }
+  }());
+
   let inTxDepth = 0;
   function runInTransaction(fn) {
     if (inTxDepth > 0) return fn();
@@ -275,17 +301,19 @@ function openDatabase(options) {
 
     const insProfile = db.prepare(
       `INSERT OR REPLACE INTO profiles
-       (name, role, ax_level, mas_level, certs_json, notes_json, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+       (name, role, ax_level, mas_level, six_sigma_level, certs_json, notes_json, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     );
     for (const [pName, prof] of Object.entries(snap.profiles || {})) {
       if (!memberSet.has(pName) || !prof) continue;
+      const norm = core.normalizeCertificationValues(prof.official, prof.certs);
       insProfile.run(
         pName,
         prof.role || '파트원',
-        (prof.official && prof.official.ax) || '확인 필요',
-        (prof.official && prof.official.mas) || '확인 필요',
-        JSON.stringify(Array.isArray(prof.certs) ? prof.certs : []),
+        norm.ax,
+        norm.mas,
+        norm.sixSigma,
+        JSON.stringify(norm.otherCerts),
         JSON.stringify(prof.notes && typeof prof.notes === 'object' ? prof.notes : {}),
         prof.status || ''
       );
@@ -595,10 +623,10 @@ function openDatabase(options) {
     }));
 
     const profiles = {};
-    db.prepare('SELECT name, role, ax_level, mas_level, certs_json, notes_json, status FROM profiles').all().forEach(p => {
+    db.prepare('SELECT name, role, ax_level, mas_level, six_sigma_level, certs_json, notes_json, status FROM profiles').all().forEach(p => {
       profiles[p.name] = {
         role: p.role,
-        official: { ax: p.ax_level, mas: p.mas_level },
+        official: { ax: p.ax_level || '미취득', mas: p.mas_level || '미취득', sixSigma: p.six_sigma_level || '미취득' },
         certs: JSON.parse(p.certs_json || '[]'),
         notes: JSON.parse(p.notes_json || '{}'),
         status: p.status
@@ -1074,16 +1102,14 @@ function openDatabase(options) {
 
   function saveProfile(name, profile) {
     const role = String((profile && profile.role) || '파트원').trim() || '파트원';
-    const ax = String((profile && profile.official && profile.official.ax) || '확인 필요').trim() || '확인 필요';
-    const mas = String((profile && profile.official && profile.official.mas) || '확인 필요').trim() || '확인 필요';
-    const certs = Array.isArray(profile && profile.certs) ? profile.certs : [];
+    const norm = core.normalizeCertificationValues(profile && profile.official, profile && profile.certs);
     const notes = profile && profile.notes && typeof profile.notes === 'object' ? profile.notes : {};
     const status = String((profile && profile.status) || '');
     db.prepare(
-      `INSERT INTO profiles (name, role, ax_level, mas_level, certs_json, notes_json, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(name) DO UPDATE SET role=excluded.role, ax_level=excluded.ax_level, mas_level=excluded.mas_level, certs_json=excluded.certs_json, notes_json=excluded.notes_json, status=excluded.status`
-    ).run(name, role, ax, mas, JSON.stringify(certs), JSON.stringify(notes), status);
+      `INSERT INTO profiles (name, role, ax_level, mas_level, six_sigma_level, certs_json, notes_json, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(name) DO UPDATE SET role=excluded.role, ax_level=excluded.ax_level, mas_level=excluded.mas_level, six_sigma_level=excluded.six_sigma_level, certs_json=excluded.certs_json, notes_json=excluded.notes_json, status=excluded.status`
+    ).run(name, role, norm.ax, norm.mas, norm.sixSigma, JSON.stringify(norm.otherCerts), JSON.stringify(notes), status);
     ensureDailyBackup();
   }
 

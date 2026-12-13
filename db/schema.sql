@@ -79,8 +79,9 @@ CREATE TABLE IF NOT EXISTS task_links (
 CREATE TABLE IF NOT EXISTS profiles (
   name TEXT PRIMARY KEY REFERENCES members(name) ON UPDATE CASCADE ON DELETE CASCADE,
   role TEXT NOT NULL DEFAULT '파트원',
-  ax_level TEXT NOT NULL DEFAULT '확인 필요',
-  mas_level TEXT NOT NULL DEFAULT '확인 필요',
+  ax_level TEXT NOT NULL DEFAULT '미취득',
+  mas_level TEXT NOT NULL DEFAULT '미취득',
+  six_sigma_level TEXT NOT NULL DEFAULT '미취득',
   certs_json TEXT NOT NULL DEFAULT '[]',
   notes_json TEXT NOT NULL DEFAULT '{}',
   status TEXT NOT NULL DEFAULT ''

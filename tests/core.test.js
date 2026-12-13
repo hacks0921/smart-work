@@ -184,3 +184,23 @@ test('test_근무시간계산_출근기본8시간점심제외및FT휴가반차_�
   assert.equal(core.calcWorkHours('반차', '13:00', '17:00'), 4);
   assert.equal(core.calcWorkHours('휴가', '08:30', '17:30'), 0);
 });
+
+test('test_자격인증정규화_드롭박스옵션매핑및6시그마추출_정확한값반환', () => {
+  const n1 = core.normalizeCertificationValues(
+    { ax: 'AX Level 2 (추정 · 확인 필요)', mas: 'MAS 익스퍼트' },
+    ['6시그마 MBB', 'Spotfire Expert']
+  );
+  assert.equal(n1.ax, 'AX Level 2');
+  assert.equal(n1.mas, 'MAS 익스퍼트');
+  assert.equal(n1.sixSigma, '6시그마 MBB');
+  assert.deepEqual(n1.otherCerts, ['Spotfire Expert']);
+
+  const n2 = core.normalizeCertificationValues(
+    { ax: '확인 필요', mas: '베이직', sixSigma: '6시그마 BB' },
+    ['6시그마 BB']
+  );
+  assert.equal(n2.ax, '미취득');
+  assert.equal(n2.mas, 'MAS 베이직');
+  assert.equal(n2.sixSigma, '6시그마 BB');
+  assert.deepEqual(n2.otherCerts, []);
+});

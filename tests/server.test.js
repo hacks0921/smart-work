@@ -611,3 +611,37 @@ test('test_클라이언트스크립트_실행초기화및전역핸들러노출_�
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
   }
 });
+
+test('test_자격인증프로필API_드롭박스선택값저장및DB조회_정상동작', async () => {
+  const ctx = await startTestServer();
+  try {
+    const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
+    const adminToken = setup.json.token;
+
+    const putRes = await apiReq(ctx.baseUrl, '/api/competency/profile', {
+      method: 'PUT',
+      token: adminToken,
+      body: {
+        name: '박정수',
+        profile: {
+          role: '파트원',
+          status: '자격 갱신 완료',
+          official: { ax: 'AX Level 3', mas: 'MAS 익스퍼트', sixSigma: '6시그마 BB' },
+          certs: ['Spotfire Expert']
+        }
+      }
+    });
+    assert.equal(putRes.status, 200);
+
+    const compRes = await apiReq(ctx.baseUrl, '/api/competency', { token: adminToken });
+    assert.equal(compRes.status, 200);
+    const prof = compRes.json.profiles['박정수'];
+    assert.equal(prof.official.ax, 'AX Level 3');
+    assert.equal(prof.official.mas, 'MAS 익스퍼트');
+    assert.equal(prof.official.sixSigma, '6시그마 BB');
+    assert.deepEqual(prof.certs, ['Spotfire Expert']);
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(ctx.dataDir, { recursive: true, force: true });
+  }
+});

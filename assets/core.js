@@ -43,6 +43,10 @@
   const MAX_MEMO_LEN = 5000;
   const DEFAULT_RECENT_WEEKS = 6;
 
+  const AX_LEVEL_OPTIONS = ['미취득', 'AX Level 1', 'AX Level 2', 'AX Level 3'];
+  const MAS_LEVEL_OPTIONS = ['미취득', 'MAS 베이직', 'MAS 익스퍼트'];
+  const SIX_SIGMA_OPTIONS = ['미취득', '6시그마 GB', '6시그마 BB', '6시그마 MBB'];
+
   const SKILL_NAMES = [
     '검사 도메인 지식',
     '설비 이해도',
@@ -96,8 +100,8 @@
   const SEED_PROFILES = {
     '서종학': {
       role: 'PL',
-      certs: ['6시그마 MBB', 'Spotfire Expert'],
-      official: { ax: 'AX Level 2 (추정 · 확인 필요)', mas: '확인 필요' },
+      certs: ['Spotfire Expert'],
+      official: { ax: 'AX Level 2', mas: 'MAS 익스퍼트', sixSigma: '6시그마 MBB' },
       notes: {
         '검사 도메인 지식': 'Display 검사 업무·공정·불량 이해도 높은 편',
         '설비 이해도': '설비 이해도 높은 편',
@@ -110,8 +114,8 @@
     },
     '박정수': {
       role: '파트원',
-      certs: ['6시그마 GB (추정 · 확인 필요)'],
-      official: { ax: 'AX Level 2', mas: '확인 필요' },
+      certs: [],
+      official: { ax: 'AX Level 2', mas: 'MAS 베이직', sixSigma: '6시그마 GB' },
       notes: {
         '검사 도메인 지식': '평가 필요',
         '설비 이해도': '설비 이해도 높은 편',
@@ -125,7 +129,7 @@
     '이정식': {
       role: '파트원',
       certs: [],
-      official: { ax: 'AX Level 1', mas: '확인 필요' },
+      official: { ax: 'AX Level 1', mas: '미취득', sixSigma: '미취득' },
       notes: {
         '검사 도메인 지식': '평가 필요',
         '설비 이해도': '평가 필요',
@@ -139,7 +143,7 @@
     '이지민': {
       role: '파트원',
       certs: [],
-      official: { ax: 'AX Level 1', mas: '확인 필요' },
+      official: { ax: 'AX Level 1', mas: 'MAS 베이직', sixSigma: '6시그마 GB' },
       notes: {
         '검사 도메인 지식': '평가 필요',
         '설비 이해도': '평가 필요',
@@ -153,7 +157,7 @@
     '정영석': {
       role: '파트원',
       certs: [],
-      official: { ax: 'AX Level 1', mas: '확인 필요' },
+      official: { ax: 'AX Level 1', mas: '미취득', sixSigma: '미취득' },
       notes: {
         '검사 도메인 지식': '평가 필요',
         '설비 이해도': '평가 필요',
@@ -167,7 +171,7 @@
     '최은혁': {
       role: '신규 전입',
       certs: [],
-      official: { ax: '확인 필요', mas: '확인 필요' },
+      official: { ax: '미취득', mas: '미취득', sixSigma: '미취득' },
       notes: {
         '검사 도메인 지식': '전입 초기 · 파악 필요',
         '설비 이해도': '파악 필요',
@@ -250,13 +254,56 @@
       a.every(x => typeof x === 'number' && !Number.isNaN(x) && x >= MIN_SCORE && x <= MAX_SCORE);
   }
 
+  function normalizeCertificationValues(official, certs) {
+    const off = official && typeof official === 'object' ? official : {};
+    const axRaw = String(off.ax || '').trim();
+    const masRaw = String(off.mas || '').trim();
+    const sixRaw = String(off.sixSigma || '').trim();
+    const list = Array.isArray(certs) ? certs.map(c => String(c || '').trim()).filter(Boolean) : [];
+
+    let ax = '미취득';
+    if (/3/.test(axRaw)) ax = 'AX Level 3';
+    else if (/2/.test(axRaw)) ax = 'AX Level 2';
+    else if (/1/.test(axRaw)) ax = 'AX Level 1';
+
+    let mas = '미취득';
+    if (/익스퍼트|expert/i.test(masRaw)) mas = 'MAS 익스퍼트';
+    else if (/베이직|basic/i.test(masRaw)) mas = 'MAS 베이직';
+
+    const extractSix = s => {
+      if (/mbb/i.test(s)) return '6시그마 MBB';
+      if (/\bbb\b|6시그마\s*bb/i.test(s)) return '6시그마 BB';
+      if (/\bgb\b|6시그마\s*gb/i.test(s)) return '6시그마 GB';
+      return '';
+    };
+
+    let sixSigma = '미취득';
+    if (sixRaw && SIX_SIGMA_OPTIONS.includes(sixRaw)) {
+      sixSigma = sixRaw;
+    } else if (sixRaw) {
+      sixSigma = extractSix(sixRaw) || '미취득';
+    }
+
+    const otherCerts = [];
+    for (const c of list) {
+      const matched = extractSix(c);
+      if (matched && /6시그마|six\s*sigma|\bgb\b|\bbb\b|\bmbb\b/i.test(c)) {
+        if (sixSigma === '미취득') sixSigma = matched;
+      } else {
+        otherCerts.push(c);
+      }
+    }
+
+    return { ax, mas, sixSigma, otherCerts };
+  }
+
   function createDefaultProfile(role) {
     const notes = {};
     for (const s of SKILL_NAMES) notes[s] = '파악 필요';
     return {
       role: role || '파트원',
       certs: [],
-      official: { ax: '확인 필요', mas: '확인 필요' },
+      official: { ax: '미취득', mas: '미취득', sixSigma: '미취득' },
       notes,
       status: '신규 등록 · 초기 정보 입력 필요'
     };
@@ -1331,6 +1378,9 @@
     MAX_SCORE,
     MAX_TITLE_LEN,
     MAX_MEMO_LEN,
+    AX_LEVEL_OPTIONS,
+    MAS_LEVEL_OPTIONS,
+    SIX_SIGMA_OPTIONS,
     SKILL_NAMES,
     SKILL_GUIDES,
     SCORE_GUIDE,
@@ -1345,6 +1395,7 @@
     clone,
     randomHex,
     validScores,
+    normalizeCertificationValues,
     createDefaultProfile,
     memberColor,
     roundHours,

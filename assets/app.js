@@ -958,13 +958,18 @@
       </div>
 
       <div class="card" style="margin-bottom:16px">
-        <div class="table-wrap"><table><thead><tr><th>AX Level</th><th>MAS</th><th>자격 / 인증</th><th>상태</th></tr></thead>
-          <tbody><tr>
-            <td><b>${esc(profile.official?.ax || '확인 필요')}</b></td>
-            <td><b>${esc(profile.official?.mas || '확인 필요')}</b></td>
-            <td>${(profile.certs || []).length ? profile.certs.map(c => `<span class="pill">${esc(c)}</span>`).join(' ') : '<span class="muted">없음</span>'}</td>
-            <td>${esc(profile.status || '')}</td>
-          </tr></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>AX Level</th><th>MAS</th><th>6시그마</th><th>기타 자격</th><th>상태</th></tr></thead>
+          <tbody>${(() => {
+            const norm = core.normalizeCertificationValues(profile.official, profile.certs);
+            const certCell = v => (v && v !== '미취득') ? `<span class="pill">${esc(v)}</span>` : '<span class="muted">미취득</span>';
+            return `<tr>
+              <td>${certCell(norm.ax)}</td>
+              <td>${certCell(norm.mas)}</td>
+              <td>${certCell(norm.sixSigma)}</td>
+              <td>${norm.otherCerts.length ? norm.otherCerts.map(c => `<span class="pill">${esc(c)}</span>`).join(' ') : '<span class="muted">없음</span>'}</td>
+              <td>${esc(profile.status || '')}</td>
+            </tr>`;
+          })()}</tbody></table></div>
       </div>
 
       <div class="skill-layout">
@@ -1653,19 +1658,26 @@
   function openProfileEditor(personName) {
     if (!isPL() && personName !== myDisplayName()) return;
     const cur = (compCache && compCache.profiles && compCache.profiles[personName]) || core.createDefaultProfile();
-    openModal(`인력 프로필 편집 · ${personName}`, `<div class="form-grid">
+    const norm = core.normalizeCertificationValues(cur.official, cur.certs);
+    const selectOpts = (opts, selected) => opts.map(o => `<option value="${esc(o)}" ${o === selected ? 'selected' : ''}>${esc(o)}</option>`).join('');
+    openModal(`인력 프로필 · 자격인증 편집 (${personName})`, `<div class="form-grid">
       <div class="form-item"><label>역할</label><input class="field" id="pfRole" value="${esc(cur.role || '파트원')}"></div>
       <div class="form-item"><label>상태 메모</label><input class="field" id="pfStatus" value="${esc(cur.status || '')}"></div>
-      <div class="form-item"><label>AX Level</label><input class="field" id="pfAx" value="${esc(cur.official?.ax || '확인 필요')}"></div>
-      <div class="form-item"><label>MAS</label><input class="field" id="pfMas" value="${esc(cur.official?.mas || '확인 필요')}"></div>
-      <div class="form-item full"><label>기타 자격 / 인증 (쉼표로 구분)</label><input class="field" id="pfCerts" value="${esc((cur.certs || []).join(', '))}"></div>
+      <div class="form-item"><label>AX Level</label><select class="field" id="pfAx">${selectOpts(core.AX_LEVEL_OPTIONS, norm.ax)}</select></div>
+      <div class="form-item"><label>MAS</label><select class="field" id="pfMas">${selectOpts(core.MAS_LEVEL_OPTIONS, norm.mas)}</select></div>
+      <div class="form-item"><label>6시그마</label><select class="field" id="pfSixSigma">${selectOpts(core.SIX_SIGMA_OPTIONS, norm.sixSigma)}</select></div>
+      <div class="form-item"><label>기타 자격 / 인증 (쉼표로 구분)</label><input class="field" id="pfCerts" value="${esc(norm.otherCerts.join(', '))}" placeholder="예: Spotfire Expert, SQLD"></div>
     </div>`, null);
 
     modalAction = () => {
       const profile = {
         role: $('pfRole').value.trim() || '파트원',
         status: $('pfStatus').value.trim(),
-        official: { ax: $('pfAx').value.trim() || '확인 필요', mas: $('pfMas').value.trim() || '확인 필요' },
+        official: {
+          ax: $('pfAx').value || '미취득',
+          mas: $('pfMas').value || '미취득',
+          sixSigma: $('pfSixSigma').value || '미취득'
+        },
         certs: $('pfCerts').value.split(',').map(s => s.trim()).filter(Boolean),
         notes: cur.notes || {}
       };
