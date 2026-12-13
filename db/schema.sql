@@ -119,6 +119,15 @@ CREATE TABLE IF NOT EXISTS activity_logs (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS work_schedules (
+  member_name TEXT NOT NULL REFERENCES members(name) ON UPDATE CASCADE ON DELETE CASCADE,
+  work_date TEXT NOT NULL,
+  work_type TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (member_name, work_date)
+);
+
 CREATE INDEX IF NOT EXISTS idx_tasks_goal ON tasks(goal_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_owner ON tasks(owner);
 CREATE INDEX IF NOT EXISTS idx_work_logs_owner_date ON work_logs(owner, log_date);
@@ -128,3 +137,4 @@ CREATE INDEX IF NOT EXISTS idx_task_links_target ON task_links(target_task_id);
 CREATE INDEX IF NOT EXISTS idx_competency_peer_target ON competency_peer(target);
 CREATE INDEX IF NOT EXISTS idx_sessions_member ON sessions(member_name);
 CREATE INDEX IF NOT EXISTS idx_activity_logs_created ON activity_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_work_schedules_date ON work_schedules(work_date);

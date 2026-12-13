@@ -32,6 +32,7 @@
             demoStore = parsed;
             if (!demoStore.accounts) demoStore.accounts = {};
             if (!Array.isArray(demoStore.activityLogs)) demoStore.activityLogs = [];
+            if (!Array.isArray(demoStore.snap.schedules)) demoStore.snap.schedules = [];
             return demoStore;
           }
         }
@@ -400,6 +401,50 @@
         return jsonRes(200, { ok: true });
       }
 
+      if (p === '/api/schedules' && method === 'GET') {
+        const matrix = core.computeScheduleMatrix(snap, {
+          mode: url.searchParams.get('mode') || 'week',
+          anchorDate: url.searchParams.get('anchor') || core.todayISO(),
+          monthStr: url.searchParams.get('month') || ''
+        });
+        return jsonRes(200, {
+          me,
+          admin,
+          isAdmin,
+          people,
+          ...matrix
+        });
+      }
+
+      if (p === '/api/schedules' && method === 'POST') {
+        const rawList = Array.isArray(b.entries) ? b.entries : [b];
+        if (!rawList.length) return jsonRes(400, { error: '저장할 근무계획 항목이 없습니다.' });
+        if (!Array.isArray(snap.schedules)) snap.schedules = [];
+        let updated = 0;
+        for (const item of rawList) {
+          if (!item || typeof item !== 'object') continue;
+          const memberName = String(item.memberName || me).trim();
+          const workDate = String(item.workDate || '').trim();
+          const workType = String(item.workType || '').trim();
+          const note = String(item.note || '').trim().slice(0, 200);
+          if (!isAdmin && memberName !== me) {
+            return jsonRes(403, { error: '본인의 근무계획만 수정할 수 있습니다.' });
+          }
+          if (!people.includes(memberName)) return jsonRes(400, { error: `유효하지 않은 구성원입니다: ${memberName}` });
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(workDate)) return jsonRes(400, { error: '날짜 형식이 올바르지 않습니다. (YYYY-MM-DD)' });
+          snap.schedules = snap.schedules.filter(s => !(s.memberName === memberName && s.workDate === workDate));
+          if (workType) {
+            if (!core.SCHEDULE_TYPES.includes(workType)) {
+              return jsonRes(400, { error: `올바르지 않은 근무 유형입니다: ${workType}` });
+            }
+            snap.schedules.push({ memberName, workDate, workType, note, updatedAt: new Date().toISOString() });
+          }
+          updated += 1;
+        }
+        saveStore();
+        return jsonRes(200, { ok: true, updated });
+      }
+
       if (p === '/api/competency' && method === 'GET') {
         return jsonRes(200, {
           me,
@@ -448,6 +493,7 @@
             tasks: snap.tasks.length,
             logs: snap.logs.length,
             links: snap.links.length,
+            schedules: (snap.schedules || []).length,
             competencySelf: Object.keys(snap.competencySelf || {}).length,
             competencyPeer: (snap.competencyPeer || []).length,
             sessions: 1,
@@ -466,6 +512,7 @@
           exportedAt: new Date().toISOString(),
           tasks: snap.tasks.filter(t => t.owner === me),
           logs: snap.logs.filter(l => l.owner === me),
+          schedules: (snap.schedules || []).filter(s => s.memberName === me),
           profile: snap.profiles[me] || null
         }, encodeURIComponent(fname));
       }

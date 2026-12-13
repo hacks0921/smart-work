@@ -17,6 +17,15 @@
   const LINK_RELATIONS = ['협업', '선행', '데이터공유', '기술지원'];
   const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
   const GRANULARITIES = ['day', 'week', 'month'];
+  const SCHEDULE_TYPES = ['출근', 'FT', '휴가', '반차', '재택', '출장/교육'];
+  const SCHEDULE_META = {
+    '출근': { cls: 'sch-work', color: '#169b72', bg: '#e8f7f1', short: '출근' },
+    'FT': { cls: 'sch-ft', color: '#3867e8', bg: '#edf2ff', short: 'FT' },
+    '휴가': { cls: 'sch-vac', color: '#d64d58', bg: '#ffebed', short: '휴가' },
+    '반차': { cls: 'sch-half', color: '#d88a18', bg: '#fff4df', short: '반차' },
+    '재택': { cls: 'sch-home', color: '#8b5cf6', bg: '#f3edff', short: '재택' },
+    '출장/교육': { cls: 'sch-trip', color: '#0891b2', bg: '#e6f7fa', short: '출장' }
+  };
 
   const MEMBER_COLORS = ['#3867e8', '#169b72', '#d88a18', '#8b5cf6', '#d64d58', '#0891b2', '#db2777', '#65a30d'];
   const GOAL_COLORS = ['#3867e8', '#169b72', '#d88a18', '#8b5cf6', '#0891b2'];
@@ -428,6 +437,7 @@
       const t = taskById[l.targetTaskId];
       return s && t && s.owner !== t.owner;
     }).length;
+    const schState = computeScheduleMatrix(snapshot, { mode: 'week', anchorDate: today, now: o.now });
 
     return {
       granularity,
@@ -440,6 +450,8 @@
       buckets,
       memberComparison,
       goalProgress,
+      todaySchedules: schState.todaySchedules,
+      todayScheduleSummary: schState.todayScheduleSummary,
       summary: {
         goalCount: goals.length,
         taskCount: tasks.length,
@@ -453,6 +465,137 @@
         totalLinks: links.length,
         crossMemberLinks: crossLinksAll
       }
+    };
+  }
+
+  /**
+   * 근무계획 매트릭스에 표시할 날짜 목록(주간 7일 또는 월간 전체 일자)을 생성한다.
+   * @param {'week'|'month'} [mode]
+   * @param {string} [anchorDate]
+   * @param {string} [monthStr]
+   * @param {Date|string|number} [now]
+   */
+  function buildScheduleDays(mode, anchorDate, monthStr, now) {
+    const today = todayISO(now);
+    const m = mode === 'month' ? 'month' : 'week';
+    const dates = [];
+    if (m === 'month') {
+      const ym = /^\d{4}-\d{2}$/.test(String(monthStr || '')) ? String(monthStr) : today.slice(0, 7);
+      const [y, mo] = ym.split('-').map(Number);
+      const lastDay = new Date(y, mo, 0).getDate();
+      for (let d = 1; d <= lastDay; d++) {
+        dates.push(`${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+      }
+    } else {
+      const base = /^\d{4}-\d{2}-\d{2}$/.test(String(anchorDate || '')) ? String(anchorDate) : today;
+      const mon = mondayOf(base);
+      for (let i = 0; i < 7; i++) {
+        dates.push(addDaysISO(mon, i));
+      }
+    }
+    return dates.map(d => {
+      const [y, mo, day] = d.split('-').map(Number);
+      const wdIdx = (new Date(y, mo - 1, day).getDay() + 6) % 7;
+      return {
+        date: d,
+        weekday: WEEKDAYS[wdIdx],
+        dayNum: day,
+        isToday: d === today,
+        isWeekend: wdIdx >= 5
+      };
+    });
+  }
+
+  /**
+   * 구성원별 주간/월간 근무계획 매트릭스 및 오늘 근무현황 요약을 계산한다.
+   * @param {object} snapshot
+   * @param {object} [opts]
+   */
+  function computeScheduleMatrix(snapshot, opts) {
+    const snap = snapshot || {};
+    const o = opts || {};
+    const today = todayISO(o.now);
+    const mode = o.mode === 'month' ? 'month' : 'week';
+    const anchorDate = /^\d{4}-\d{2}-\d{2}$/.test(String(o.anchorDate || '')) ? String(o.anchorDate) : today;
+    const monthStr = /^\d{4}-\d{2}$/.test(String(o.monthStr || '')) ? String(o.monthStr) : anchorDate.slice(0, 7);
+    const days = buildScheduleDays(mode, anchorDate, monthStr, o.now);
+
+    const members = (snap.members || [])
+      .filter(m => m && m.active !== 0)
+      .slice()
+      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+    const allPeopleNames = members.map(m => m.name);
+
+    const schMap = {};
+    for (const s of (snap.schedules || [])) {
+      if (!s || !s.memberName || !s.workDate) continue;
+      if (!SCHEDULE_TYPES.includes(s.workType)) continue;
+      schMap[`${s.memberName}|${s.workDate}`] = {
+        workType: s.workType,
+        note: s.note || ''
+      };
+    }
+
+    const emptyCounter = () => {
+      const c = { unrecorded: 0 };
+      SCHEDULE_TYPES.forEach(t => { c[t] = 0; });
+      return c;
+    };
+
+    const dailySummary = {};
+    days.forEach(d => { dailySummary[d.date] = emptyCounter(); });
+
+    const rows = members.map(m => {
+      const summary = emptyCounter();
+      const cells = days.map(d => {
+        const found = schMap[`${m.name}|${d.date}`];
+        const workType = found ? found.workType : '';
+        const note = found ? found.note : '';
+        if (workType) {
+          summary[workType] += 1;
+          dailySummary[d.date][workType] += 1;
+        } else if (!d.isWeekend) {
+          summary.unrecorded += 1;
+          dailySummary[d.date].unrecorded += 1;
+        }
+        return { date: d.date, workType, note };
+      });
+      return {
+        name: m.name,
+        color: memberColor(m.name, allPeopleNames),
+        isAdmin: !!m.isAdmin,
+        cells,
+        summary
+      };
+    });
+
+    const todaySummary = emptyCounter();
+    const todaySchedules = members.map(m => {
+      const found = schMap[`${m.name}|${today}`];
+      const workType = found ? found.workType : '';
+      const note = found ? found.note : '';
+      if (workType) todaySummary[workType] += 1;
+      else todaySummary.unrecorded += 1;
+      return {
+        name: m.name,
+        color: memberColor(m.name, allPeopleNames),
+        isAdmin: !!m.isAdmin,
+        workType,
+        note
+      };
+    });
+
+    return {
+      mode,
+      anchorDate,
+      monthStr,
+      today,
+      days,
+      scheduleTypes: SCHEDULE_TYPES.slice(),
+      rows,
+      dailySummary,
+      todaySchedules,
+      todayScheduleSummary: todaySummary
     };
   }
 
@@ -769,6 +912,30 @@
       }
     });
 
+    const weekMon = mondayOf(today);
+    const schedules = [];
+    const sampleSchedulePatterns = [
+      ['출근', '출근', 'FT', '출근', '재택'],
+      ['출근', 'FT', '출근', '출근', '출근'],
+      ['FT', '출근', '출근', '반차', '출근'],
+      ['출근', '출근', '휴가', '출근', '출근'],
+      ['재택', '출근', '출근', 'FT', '출근'],
+      ['출근', '출장/교육', '출장/교육', '출근', '출근']
+    ];
+    members.forEach((m, mIdx) => {
+      const pat = sampleSchedulePatterns[mIdx % sampleSchedulePatterns.length];
+      for (let d = 0; d < 5; d++) {
+        const workDate = addDaysISO(weekMon, d);
+        const wt = pat[d];
+        schedules.push({
+          memberName: m.name,
+          workDate,
+          workType: wt,
+          note: wt === 'FT' ? '유연근무(FT)' : wt === '휴가' ? '연차 사용' : wt === '출장/교육' ? '사내 기술교육' : ''
+        });
+      }
+    });
+
     return {
       version: 3,
       createdAt: ts,
@@ -777,6 +944,7 @@
       tasks,
       logs,
       links,
+      schedules,
       profiles: clone(SEED_PROFILES),
       competencySelf,
       competencyPeer
@@ -867,6 +1035,8 @@
     LINK_RELATIONS,
     WEEKDAYS,
     GRANULARITIES,
+    SCHEDULE_TYPES,
+    SCHEDULE_META,
     MEMBER_COLORS,
     GOAL_COLORS,
     MIN_PEER_DISCLOSURE_COUNT,
@@ -893,6 +1063,8 @@
     memberColor,
     roundHours,
     buildTimeBuckets,
+    buildScheduleDays,
+    computeScheduleMatrix,
     computeDashboardAnalytics,
     computeGraphData,
     maskPeerVotes,

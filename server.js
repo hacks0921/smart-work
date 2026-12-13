@@ -588,6 +588,55 @@ function createAppServer(options) {
         return sendJSON(res, 200, { ok: true });
       }
 
+      // 근무계획 (일일 출근/FT/휴가/반차/재택/출장·교육)
+      if (p === '/api/schedules' && req.method === 'GET') {
+        const snap = dbRepo.getSnapshot();
+        const matrix = core.computeScheduleMatrix(snap, {
+          mode: url.searchParams.get('mode') || 'week',
+          anchorDate: url.searchParams.get('anchor') || core.todayISO(),
+          monthStr: url.searchParams.get('month') || ''
+        });
+        return sendJSON(res, 200, {
+          me,
+          admin,
+          isAdmin,
+          people,
+          ...matrix
+        });
+      }
+
+      if (p === '/api/schedules' && req.method === 'POST') {
+        const b = await readBody(req);
+        const rawList = Array.isArray(b.entries) ? b.entries : [b];
+        if (!rawList.length) return sendJSON(res, 400, { error: '저장할 근무계획 항목이 없습니다.' });
+        const normalized = [];
+        for (const item of rawList) {
+          if (!item || typeof item !== 'object') continue;
+          const memberName = String(item.memberName || me).trim();
+          if (!isAdmin && memberName !== me) {
+            return sendJSON(res, 403, { error: '본인의 근무계획만 수정할 수 있습니다.' });
+          }
+          normalized.push({
+            memberName,
+            workDate: String(item.workDate || '').trim(),
+            workType: String(item.workType || '').trim(),
+            note: String(item.note || '').trim()
+          });
+        }
+        if (!normalized.length) return sendJSON(res, 400, { error: '유효한 근무계획 항목이 없습니다.' });
+        try {
+          const result = dbRepo.upsertSchedules(normalized);
+          const first = normalized[0];
+          const actSummary = normalized.length === 1
+            ? `${first.memberName} ${first.workDate} 근무계획 → ${first.workType || '삭제'}`
+            : `${normalized.length}건 근무계획 일괄 반영 (${first.memberName} 등)`;
+          dbRepo.recordActivity(me, 'UPSERT', 'work_schedule', first.workDate, actSummary);
+          return sendJSON(res, 200, { ok: true, updated: result.updated });
+        } catch (err) {
+          return sendJSON(res, 400, { error: err.message });
+        }
+      }
+
       // 기술역량 (슬림)
       if (p === '/api/competency' && req.method === 'GET') {
         const snap = dbRepo.getSnapshot();

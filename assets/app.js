@@ -43,6 +43,12 @@
   let graphCache = null;
   let graphInstance = null;
 
+  // 근무계획 상태
+  let schMode = 'week'; // 'week' | 'month'
+  let schAnchor = core.todayISO();
+  let schMonth = core.todayISO().slice(0, 7);
+  let schCache = null;
+
   // 기술역량 상태
   let compTarget = '';
   let compCache = null;
@@ -120,6 +126,7 @@
     roadCache = null;
     graphCache = null;
     compCache = null;
+    schCache = null;
   }
 
   function destroyGraphIfAny() {
@@ -317,12 +324,38 @@
         </div>`).join('')}</div>`
       : '<div class="empty">등록된 1년 메인 계획이 없습니다. 「연간계획 · 세부과제」에서 추가해 주세요.</div>';
 
+    const todaySch = Array.isArray(d.todaySchedules) ? d.todaySchedules : [];
+    const todaySum = d.todayScheduleSummary || {};
+    const schSumText = core.SCHEDULE_TYPES
+      .filter(t => (todaySum[t] || 0) > 0)
+      .map(t => `${t} ${todaySum[t]}명`)
+      .concat((todaySum.unrecorded || 0) > 0 ? [`미입력 ${todaySum.unrecorded}명`] : [])
+      .join(' · ') || '등록된 근무계획 없음';
+    const todaySchHtml = todaySch.map(item => {
+      const meta = core.SCHEDULE_META[item.workType];
+      const badgeCls = meta ? meta.cls : 'sch-none';
+      const label = item.workType || '미입력';
+      return `<div class="today-sch-chip" title="${esc(item.note || '')}">
+        <span class="dot-color" style="background:${item.color}"></span>
+        <b>${esc(item.name)}</b>
+        <span class="sch-badge ${badgeCls}">${esc(label)}</span>
+      </div>`;
+    }).join('');
+
     return `
       <div class="grid kpis">
         ${kpi('1년 메인 계획', s.goalCount + '건', `${d.year}년 기준`)}
         ${kpi('세부 과제 완료', `${s.doneCount} / ${s.taskCount}건`, `<strong>${s.completionPct}%</strong> 완료 · 지연 ${s.delayedCount}건`)}
         ${kpi('기간 업무량', dashMetric === 'hours' ? s.periodHours + 'h' : s.periodLogs + '건', `${d.rangeStart} ~ ${d.rangeEnd}`)}
         ${kpi('과제 연결 고리', s.totalLinks + '개', `타인 협업 연결 <strong>${s.crossMemberLinks}개</strong>`)}
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <div class="section-title">
+          <span>오늘 근무 현황 <span class="section-meta">${esc(d.today)} · ${esc(schSumText)}</span></span>
+          <button class="btn light small" onclick="setPage('schedule')">근무계획표 관리</button>
+        </div>
+        <div class="today-sch-bar">${todaySchHtml || '<span class="small-note">구성원 정보가 없습니다.</span>'}</div>
       </div>
 
       <div class="card" style="margin-bottom:16px">
@@ -1021,6 +1054,227 @@
       </div>`;
   }
 
+  // ===== 6. 근무계획 (출근/FT/휴가/반차/재택/출장·교육) =====
+  function scheduleBadgeHtml(workType) {
+    const meta = core.SCHEDULE_META[workType];
+    if (!meta) return '<span class="sch-badge sch-none">미입력</span>';
+    return `<span class="sch-badge ${meta.cls}">${esc(workType)}</span>`;
+  }
+
+  function renderScheduleContent(d) {
+    const days = d.days || [];
+    const rows = d.rows || [];
+    const rangeLabel = d.mode === 'month'
+      ? `${d.monthStr} 월간 근무계획`
+      : (days.length ? `${days[0].date} ~ ${days[days.length - 1].date} (주간)` : '주간 근무계획');
+
+    const legendHtml = `<div class="sch-legend">
+      <span>구분:</span>
+      ${core.SCHEDULE_TYPES.map(t => scheduleBadgeHtml(t)).join('')}
+      ${scheduleBadgeHtml('')}
+      <span class="small-note" style="margin-left:auto">${isPL() ? 'PL은 전 구성원 근무계획을 수정할 수 있습니다.' : '본인 행의 날짜 셀을 클릭해 근무 유형(FT/휴가 등)을 입력하세요.'}</span>
+    </div>`;
+
+    const thead = `<tr>
+      <th class="nowrap">구성원</th>
+      ${days.map(day => `<th class="${day.isToday ? 'is-today' : day.isWeekend ? 'is-weekend' : ''}" style="text-align:center">
+        <div>${esc(day.weekday)}</div>
+        <small class="muted">${esc(day.date.slice(5))}</small>
+      </th>`).join('')}
+      <th class="right nowrap">출근</th>
+      <th class="right nowrap">FT</th>
+      <th class="right nowrap">휴가·반차</th>
+      <th class="right nowrap">재택·출장</th>
+    </tr>`;
+
+    const tbody = rows.map(r => {
+      const editable = isPL() || r.name === myDisplayName();
+      const vacSum = (r.summary['휴가'] || 0) + (r.summary['반차'] || 0);
+      const extSum = (r.summary['재택'] || 0) + (r.summary['출장/교육'] || 0);
+      return `<tr>
+        <td class="nowrap"><div class="person"><span class="dot-color" style="background:${r.color}"></span><b>${esc(r.name)}</b></div></td>
+        ${r.cells.map((c, idx) => {
+          const day = days[idx];
+          const cls = [
+            'sch-cell',
+            editable ? 'editable' : '',
+            day && day.isToday ? 'is-today' : (day && day.isWeekend ? 'is-weekend' : '')
+          ].filter(Boolean).join(' ');
+          const clickAttr = editable ? ` onclick="openScheduleCellModal('${esc(r.name)}','${esc(c.date)}')"` : '';
+          const noteHtml = c.note ? `<span class="sch-note-dot" title="${esc(c.note)}">${esc(c.note)}</span>` : '';
+          return `<td class="${cls}"${clickAttr} title="${esc(c.note || (editable ? '클릭하여 수정' : ''))}">${scheduleBadgeHtml(c.workType)}${noteHtml}</td>`;
+        }).join('')}
+        <td class="right"><b>${r.summary['출근'] || 0}</b></td>
+        <td class="right"><b style="color:var(--blue)">${r.summary['FT'] || 0}</b></td>
+        <td class="right"><b style="color:var(--red)">${vacSum}</b></td>
+        <td class="right"><b>${extSum}</b></td>
+      </tr>`;
+    }).join('');
+
+    const tfoot = `<tr>
+      <th class="nowrap">일별 요약 (출근/FT/휴가)</th>
+      ${days.map(day => {
+        const ds = (d.dailySummary && d.dailySummary[day.date]) || {};
+        const vac = (ds['휴가'] || 0) + (ds['반차'] || 0);
+        return `<td style="text-align:center;font-size:11px;color:var(--muted)">
+          <b style="color:var(--green)">${ds['출근'] || 0}</b> /
+          <b style="color:var(--blue)">${ds['FT'] || 0}</b> /
+          <b style="color:var(--red)">${vac}</b>
+        </td>`;
+      }).join('')}
+      <td colspan="4" class="small-note right">단위: 일수</td>
+    </tr>`;
+
+    return `
+      <div class="card" style="margin-bottom:14px">
+        <div class="toolbar">
+          <div class="seg" role="group" aria-label="근무계획 보기 단위">
+            <button class="${schMode === 'week' ? 'active' : ''}" onclick="setSchMode('week')">주간 보기</button>
+            <button class="${schMode === 'month' ? 'active' : ''}" onclick="setSchMode('month')">월간 보기</button>
+          </div>
+          ${schMode === 'week'
+            ? `<button class="btn light small" onclick="shiftSchWeek(-7)">◀ 이전 주</button>
+               <button class="btn light small" onclick="resetSchToday()">이번 주</button>
+               <button class="btn light small" onclick="shiftSchWeek(7)">다음 주 ▶</button>`
+            : `<input type="month" class="field" style="max-width:160px" value="${esc(d.monthStr)}" onchange="setSchMonth(this.value)" />
+               <button class="btn light small" onclick="resetSchToday()">이번 달</button>`}
+          <span class="pill">${esc(rangeLabel)}</span>
+          <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn secondary small" onclick="bulkFillWeekdayWork()">내 평일 '출근' 채우기</button>
+            <button class="btn light small" onclick="exportScheduleCsv()">CSV</button>
+            <button class="btn light small" onclick="printCurrentPage()">인쇄</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        ${legendHtml}
+        <div class="table-wrap">
+          <table class="sch-table">
+            <thead>${thead}</thead>
+            <tbody>${tbody || '<tr><td colspan="12" class="empty">표시할 구성원이 없습니다.</td></tr>'}</tbody>
+            <tfoot>${tfoot}</tfoot>
+          </table>
+        </div>
+      </div>`;
+  }
+
+  async function loadSchedule() {
+    const box = $('schBody');
+    if (!box) return;
+    try {
+      const q = `/api/schedules?mode=${encodeURIComponent(schMode)}&anchor=${encodeURIComponent(schAnchor)}&month=${encodeURIComponent(schMonth)}`;
+      const r = await api(q);
+      if (!r.ok) throw new Error('load');
+      schCache = await r.json();
+      if (page === 'schedule' && $('schBody')) {
+        $('schBody').innerHTML = renderScheduleContent(schCache);
+      }
+    } catch (e) {
+      if ($('schBody')) $('schBody').innerHTML = '<div class="card"><div class="empty">근무계획 데이터를 불러오지 못했습니다.</div></div>';
+    }
+  }
+
+  function schedule() {
+    setTimeout(loadSchedule, 0);
+    return pageHead('WORK SCHEDULE', '근무계획', '개인별 출근 · FT · 휴가 · 반차 · 재택 · 출장/교육 일정을 기록하고 팀 현황을 공유합니다.',
+      `<button class="btn" onclick="openScheduleModal()">＋ 근무계획 등록</button>`) +
+      `<div id="schBody"><div class="card"><div class="empty">근무계획을 불러오는 중…</div></div></div>`;
+  }
+
+  function openScheduleCellModal(memberName, workDate) {
+    const targetName = memberName || myDisplayName();
+    if (!isPL() && targetName !== myDisplayName()) {
+      showToast('본인의 근무계획만 수정할 수 있습니다.', 'warn');
+      return;
+    }
+    const targetDate = workDate || core.todayISO();
+    let existing = { workType: '출근', note: '' };
+    if (schCache && Array.isArray(schCache.rows)) {
+      const row = schCache.rows.find(r => r.name === targetName);
+      const cell = row && row.cells.find(c => c.date === targetDate);
+      if (cell) existing = { workType: cell.workType || '', note: cell.note || '' };
+    }
+    const members = (schCache && schCache.people) || loginPeople;
+
+    openModal('근무계획 입력 · 수정', `<div class="form-grid">
+      <div class="form-item"><label>대상 구성원</label>
+        ${isPL()
+          ? `<select id="schMember" class="field">${members.map(n => `<option value="${esc(n)}" ${n === targetName ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`
+          : `<input id="schMember" class="field" value="${esc(targetName)}" readonly />`}
+      </div>
+      <div class="form-item"><label>날짜</label><input id="schDate" type="date" class="field" value="${esc(targetDate)}" /></div>
+      <div class="form-item"><label>근무 유형</label>
+        <select id="schType" class="field">
+          ${core.SCHEDULE_TYPES.map(t => `<option value="${esc(t)}" ${(existing.workType || '출근') === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+          <option value="" ${existing.workType === '' ? '' : ''}>미입력 (기록 삭제)</option>
+        </select>
+      </div>
+      <div class="form-item"><label>메모 (선택)</label><input id="schNote" class="field" value="${esc(existing.note)}" placeholder="예: 오전 반차, 유연근무, 외부 교육" /></div>
+    </div>`, () => {
+      const body = {
+        memberName: $('schMember').value,
+        workDate: $('schDate').value,
+        workType: $('schType').value,
+        note: $('schNote').value.trim()
+      };
+      if (!body.workDate) {
+        showToast('날짜를 선택해 주세요.', 'warn');
+        return false;
+      }
+      api('/api/schedules', { method: 'POST', body }).then(async r => {
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { showToast(j.error || '근무계획 저장 실패', 'err'); return; }
+        invalidateAllCaches();
+        render();
+        showToast('근무계획이 저장되었습니다.', 'ok');
+      });
+      return true;
+    });
+  }
+
+  function openScheduleModal() {
+    openScheduleCellModal(myDisplayName(), core.todayISO());
+  }
+
+  async function bulkFillWeekdayWork() {
+    if (!schCache || !Array.isArray(schCache.days)) {
+      showToast('근무계획을 먼저 불러온 뒤 시도해 주세요.', 'warn');
+      return;
+    }
+    const meName = myDisplayName();
+    const myRow = (schCache.rows || []).find(r => r.name === meName);
+    const existingMap = {};
+    if (myRow) myRow.cells.forEach(c => { existingMap[c.date] = c.workType; });
+
+    const entries = schCache.days
+      .filter(day => !day.isWeekend && !existingMap[day.date])
+      .map(day => ({ memberName: meName, workDate: day.date, workType: '출근', note: '' }));
+
+    if (!entries.length) {
+      showToast('비어 있는 평일이 없습니다. 기존 입력값은 유지됩니다.', 'warn');
+      return;
+    }
+    const r = await api('/api/schedules', { method: 'POST', body: { entries } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { showToast(j.error || '일괄 입력 실패', 'err'); return; }
+    invalidateAllCaches();
+    render();
+    showToast(`${meName} 님의 비어 있는 평일 ${entries.length}일에 '출근'을 반영했습니다.`, 'ok');
+  }
+
+  function exportScheduleCsv() {
+    if (!schCache) return;
+    const days = schCache.days || [];
+    const headers = ['구성원', ...days.map(d => `${d.date}(${d.weekday})`), ...core.SCHEDULE_TYPES];
+    const rows = (schCache.rows || []).map(r => [
+      r.name,
+      ...r.cells.map(c => c.note ? `${c.workType || '미입력'}(${c.note})` : (c.workType || '')),
+      ...core.SCHEDULE_TYPES.map(t => r.summary[t] || 0)
+    ]);
+    downloadCsv(`근무계획_${schCache.mode === 'month' ? schCache.monthStr : schCache.anchorDate}.csv`, headers, rows);
+  }
+
   // ===== 모달 & CRUD 액션 =====
   function openModal(title, body, saveFn) {
     $('modalTitle').textContent = title;
@@ -1443,6 +1697,7 @@
         <div class="db-stat-box"><small>1년 메인 계획</small><b>${c.goals || 0}건</b></div>
         <div class="db-stat-box"><small>세부 과제 / 연결고리</small><b>${c.tasks || 0} / ${c.links || 0}</b></div>
         <div class="db-stat-box"><small>업무기록 / 활동이력</small><b>${c.logs || 0} / ${c.activityLogs || 0}</b></div>
+        <div class="db-stat-box"><small>근무계획</small><b>${c.schedules || 0}건</b></div>
       </div>
       <h4 style="margin:14px 0 6px;color:var(--ink)">최근 DB 영구 기록 이력 (최근 20건)</h4>
       <div class="table-wrap"><table><thead><tr><th>시각</th><th>사용자</th><th>작업</th><th>내용</th></tr></thead>
@@ -1460,12 +1715,13 @@
     initUser();
     const crumbs = {
       dashboard: '대시보드',
+      schedule: '근무계획',
       roadmap: '연간계획 · 세부과제',
       graph: '과제 연결망',
       competency: '기술역량',
       settings: '설정'
     };
-    const pages = { dashboard, roadmap, graph, competency, settings };
+    const pages = { dashboard, schedule, roadmap, graph, competency, settings };
     $('crumb').textContent = crumbs[page] || '대시보드';
     $('appContent').innerHTML = (pages[page] || dashboard)();
   }
@@ -1738,6 +1994,15 @@
     shiftDashYear: diff => { dashYear += diff; dashCache = null; render(); },
     resetDashToday: () => { dashAnchor = core.todayISO(); dashYear = Number(dashAnchor.slice(0, 4)); dashCache = null; render(); },
     openGoalInRoadmap: goalId => { roadGoalFilter = goalId; setPage('roadmap'); },
+
+    setSchMode: m => { schMode = m === 'month' ? 'month' : 'week'; schCache = null; render(); },
+    setSchMonth: ym => { if (/^\d{4}-\d{2}$/.test(ym)) { schMonth = ym; schCache = null; render(); } },
+    shiftSchWeek: days => { schAnchor = core.addDaysISO(schAnchor, days); schMonth = schAnchor.slice(0, 7); schCache = null; render(); },
+    resetSchToday: () => { schAnchor = core.todayISO(); schMonth = schAnchor.slice(0, 7); schCache = null; render(); },
+    openScheduleCellModal,
+    openScheduleModal,
+    bulkFillWeekdayWork,
+    exportScheduleCsv,
 
     setRoadYear: val => { roadYear = val; refreshRoadmapBodyOnly(); },
     setRoadGoalFilter: val => { roadGoalFilter = val; refreshRoadmapBodyOnly(); },

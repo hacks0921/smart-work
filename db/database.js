@@ -272,6 +272,16 @@ function openDatabase(options) {
         v.updatedAt || nowIso
       );
     }
+
+    const insSchedule = db.prepare(
+      `INSERT OR REPLACE INTO work_schedules (member_name, work_date, work_type, note, updated_at)
+       VALUES (?, ?, ?, ?, ?)`
+    );
+    for (const s of snap.schedules || []) {
+      if (!s || !memberSet.has(s.memberName) || !/^\d{4}-\d{2}-\d{2}$/.test(String(s.workDate || ''))) continue;
+      if (!core.SCHEDULE_TYPES.includes(s.workType)) continue;
+      insSchedule.run(s.memberName, s.workDate, s.workType, String(s.note || '').slice(0, 200), s.updatedAt || nowIso);
+    }
   }
 
   function convertLegacyJsonToV3(legacy) {
@@ -518,6 +528,16 @@ function openDatabase(options) {
       updatedAt: v.updated_at
     }));
 
+    const schedules = db.prepare(
+      'SELECT member_name, work_date, work_type, note, updated_at FROM work_schedules ORDER BY work_date ASC, member_name ASC'
+    ).all().map(s => ({
+      memberName: s.member_name,
+      workDate: s.work_date,
+      workType: s.work_type,
+      note: s.note,
+      updatedAt: s.updated_at
+    }));
+
     return {
       version: 3,
       members,
@@ -525,6 +545,7 @@ function openDatabase(options) {
       tasks,
       logs,
       links,
+      schedules,
       profiles,
       competencySelf,
       competencyPeer
@@ -969,6 +990,53 @@ function openDatabase(options) {
     ensureDailyBackup();
   }
 
+  /**
+   * 구성원별 일일 근무계획(출근/FT/휴가/반차/재택/출장·교육 등)을 저장하거나 빈 유형일 때 삭제한다.
+   * @param {Array<object>|object} entries
+   */
+  function upsertSchedules(entries) {
+    const list = Array.isArray(entries) ? entries : [entries];
+    if (!list.length) return { updated: 0 };
+    const nowIso = new Date().toISOString();
+    let changed = 0;
+
+    runInTransaction(() => {
+      const memberSet = new Set(db.prepare('SELECT name FROM members WHERE active = 1').all().map(r => r.name));
+      const delStmt = db.prepare('DELETE FROM work_schedules WHERE member_name = ? AND work_date = ?');
+      const upStmt = db.prepare(
+        `INSERT INTO work_schedules (member_name, work_date, work_type, note, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(member_name, work_date) DO UPDATE SET
+           work_type = excluded.work_type,
+           note = excluded.note,
+           updated_at = excluded.updated_at`
+      );
+
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue;
+        const memberName = String(item.memberName || '').trim();
+        const workDate = String(item.workDate || '').trim();
+        const workType = String(item.workType || '').trim();
+        const note = String(item.note || '').trim().slice(0, 200);
+        if (!memberSet.has(memberName)) throw new Error(`유효하지 않은 구성원입니다: ${memberName}`);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(workDate)) throw new Error('날짜 형식이 올바르지 않습니다. (YYYY-MM-DD)');
+        if (!workType) {
+          delStmt.run(memberName, workDate);
+          changed += 1;
+        } else {
+          if (!core.SCHEDULE_TYPES.includes(workType)) {
+            throw new Error(`올바르지 않은 근무 유형입니다: ${workType}`);
+          }
+          upStmt.run(memberName, workDate, workType, note, nowIso);
+          changed += 1;
+        }
+      }
+    });
+
+    if (changed > 0) ensureDailyBackup();
+    return { updated: changed };
+  }
+
   function exportPersonalData(me) {
     const snap = getSnapshot();
     const admin = getAdminName();
@@ -987,6 +1055,7 @@ function openDatabase(options) {
       }),
       selfEval: snap.competencySelf[me] ? { person: me, scores: snap.competencySelf[me] } : null,
       peerEvals: snap.competencyPeer.filter(v => v.evaluator === me && !v.isSeed),
+      schedules: (snap.schedules || []).filter(s => s.memberName === me),
       profile: snap.profiles[me] || null
     };
   }
@@ -1007,7 +1076,7 @@ function openDatabase(options) {
         existingAccounts[a.name] = a;
       });
       const existingSessions = db.prepare('SELECT token, member_name, expires_at, created_at FROM sessions').all();
-      db.exec('DELETE FROM competency_peer; DELETE FROM competency_self; DELETE FROM profiles; DELETE FROM task_links; DELETE FROM work_logs; DELETE FROM tasks; DELETE FROM yearly_goals; DELETE FROM accounts; DELETE FROM members;');
+      db.exec('DELETE FROM competency_peer; DELETE FROM competency_self; DELETE FROM profiles; DELETE FROM task_links; DELETE FROM work_logs; DELETE FROM tasks; DELETE FROM yearly_goals; DELETE FROM work_schedules; DELETE FROM accounts; DELETE FROM members;');
       insertSnapshotInternal(snapshot, existingAccounts);
       const insSess = db.prepare('INSERT OR IGNORE INTO sessions (token, member_name, expires_at, created_at) VALUES (?, ?, ?, ?)');
       for (const s of existingSessions) {
@@ -1045,6 +1114,7 @@ function openDatabase(options) {
         tasks: countOf('tasks'),
         logs: countOf('work_logs'),
         links: countOf('task_links'),
+        schedules: countOf('work_schedules'),
         competencySelf: countOf('competency_self'),
         competencyPeer: countOf('competency_peer'),
         sessions: countOf('sessions'),
@@ -1121,6 +1191,7 @@ function openDatabase(options) {
     saveSelfEval,
     savePeerEval,
     saveProfile,
+    upsertSchedules,
     exportPersonalData,
     restoreFromSnapshot,
     listDailyBackups,
