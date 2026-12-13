@@ -1404,7 +1404,7 @@
         <td class="right sch-sum-cell" style="color:var(--blue)">${r.summary['FT'] || 0}</td>
         <td class="right sch-sum-cell" style="color:var(--red)">${vacSum}</td>
         <td class="right sch-sum-cell">${extSum}</td>
-        <td class="right nowrap sch-sum-cell">${r.totalWorkHours || 0}h<br><small class="muted" style="font-weight:600">/ ${r.expectedWorkHours || 0}h</small></td>
+        <td class="right nowrap sch-sum-cell">${r.totalWorkHours || 0}h <small class="muted" style="font-weight:600">/ ${r.expectedWorkHours || 0}h</small></td>
       </tr>`;
     }).join('');
 
