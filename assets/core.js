@@ -842,12 +842,20 @@
       if (!p || !p.planDate) return;
       if (!planByDate[p.planDate]) planByDate[p.planDate] = { total: 0, done: 0 };
       planByDate[p.planDate].total += 1;
-      if (p.isDone) planByDate[p.planDate].done += 1;
       if (p.memberName) {
         const mk = `${p.memberName}|${p.planDate}`;
         if (!planByMemberDate[mk]) planByMemberDate[mk] = { total: 0, done: 0 };
         planByMemberDate[mk].total += 1;
-        if (p.isDone) planByMemberDate[mk].done += 1;
+      }
+      if (p.isDone) {
+        const doneDate = p.completedDate || p.planDate;
+        if (!planByDate[doneDate]) planByDate[doneDate] = { total: 0, done: 0 };
+        planByDate[doneDate].done += 1;
+        if (p.memberName) {
+          const mkDone = `${p.memberName}|${doneDate}`;
+          if (!planByMemberDate[mkDone]) planByMemberDate[mkDone] = { total: 0, done: 0 };
+          planByMemberDate[mkDone].done += 1;
+        }
       }
     });
 
@@ -1149,14 +1157,15 @@
     const allPeopleNames = members.map(m => m.name);
 
     const planMap = {};
+    const completedMap = {};
     for (const p of (snap.weeklyPlans || [])) {
       if (!p || !p.memberName || !p.planDate) continue;
-      const key = `${p.memberName}|${p.planDate}`;
-      if (!planMap[key]) planMap[key] = [];
-      planMap[key].push({
+      const doneDate = p.isDone ? (p.completedDate || p.planDate) : '';
+      const itemObj = {
         id: p.id,
         memberName: p.memberName,
         planDate: p.planDate,
+        completedDate: doneDate,
         title: p.title || '',
         goalId: p.goalId || null,
         isDone: !!p.isDone,
@@ -1167,29 +1176,45 @@
         requestNote: p.requestNote || '',
         createdAt: p.createdAt || '',
         updatedAt: p.updatedAt || ''
-      });
+      };
+      const key = `${p.memberName}|${p.planDate}`;
+      if (!planMap[key]) planMap[key] = [];
+      planMap[key].push(itemObj);
+      if (itemObj.isDone && doneDate) {
+        const cKey = `${p.memberName}|${doneDate}`;
+        if (!completedMap[cKey]) completedMap[cKey] = [];
+        completedMap[cKey].push(itemObj);
+      }
     }
 
     const dailySummary = {};
-    days.forEach(d => { dailySummary[d.date] = { total: 0, done: 0, pending: 0 }; });
+    days.forEach(d => { dailySummary[d.date] = { total: 0, done: 0, pending: 0, completedOnDay: 0 }; });
 
     let totalAll = 0;
     let doneAll = 0;
+    const weekMonday = days.length ? days[0].date : anchorDate;
     const rows = members.map(m => {
       let rowTotal = 0;
       let rowDone = 0;
+      let rowAssignedPending = 0;
+      const periodItems = [];
       const cells = days.map(d => {
         const items = (planMap[`${m.name}|${d.date}`] || []).slice();
+        const completedItems = (completedMap[`${m.name}|${d.date}`] || []).slice();
         const total = items.length;
         const done = items.filter(x => x.isDone).length;
         const pending = Math.max(0, total - done);
         const assignedPending = items.filter(x => x.assignedBy && !x.isDone).length;
+        const completedOnDay = completedItems.length;
         rowTotal += total;
         rowDone += done;
+        rowAssignedPending += assignedPending;
+        items.forEach(it => periodItems.push(it));
         dailySummary[d.date].total += total;
         dailySummary[d.date].done += done;
         dailySummary[d.date].pending += pending;
-        return { date: d.date, total, done, pending, assignedPending, items };
+        dailySummary[d.date].completedOnDay += completedOnDay;
+        return { date: d.date, total, done, pending, assignedPending, completedOnDay, completedItems, items };
       });
       totalAll += rowTotal;
       doneAll += rowDone;
@@ -1198,6 +1223,9 @@
         name: m.name,
         color: memberColor(m.name, allPeopleNames),
         isAdmin: !!m.isAdmin,
+        weekMonday,
+        periodItems,
+        assignedPendingTotal: rowAssignedPending,
         cells,
         totalCount: rowTotal,
         doneCount: rowDone,

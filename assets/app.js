@@ -58,6 +58,7 @@
   let histMember = '';
   let histMemberInitialized = false;
   let histGoalId = '';
+  let histSubTask = '';
   let histStatus = '';
   let histOrder = 'asc'; // 'asc' (시간순 ↓) | 'desc' (최신순 ↑)
   let histSearch = '';
@@ -1955,17 +1956,17 @@
 
     const legendHtml = `<div class="sch-legend">
       <span>구분:</span>
-      <span class="sch-badge sch-work">전체 완료</span>
+      <span class="sch-badge sch-work">${isMonth ? '완료 실적' : '전체 완료 / 일별 완료(+건)'}</span>
       <span class="sch-badge sch-ft">진행 중</span>
       <span class="sch-badge sch-half">미완료</span>
-      <span class="sch-badge sch-none">미입력</span>
       <span class="sch-badge sch-vac">공휴일</span>
       <span class="wp-req-badge-legend">PL</span><span class="small-note">PL 지정 요청</span>
-      <span class="small-note" style="margin-left:auto">내 셀 클릭 시 작성·수정(좌: 계획 / 우: 결과 · 이미지·표 지원), 동료 셀 클릭 시 열람 전용으로 확인할 수 있습니다.</span>
+      <span class="small-note" style="margin-left:auto">${isMonth ? '날짜 칸 클릭 시 해당 날짜·주의 업무 워크스페이스를 엽니다.' : '월요일에 [이번 주 계획]에 3~5건만 작성하고, 화~금에는 완료 체크·결과만 기록하면 완료 날짜에 자동 반영됩니다.'}</span>
     </div>`;
 
     const thead = `<tr>
       <th class="sch-name-col nowrap">구성원</th>
+      ${!isMonth ? '<th class="nowrap" style="text-align:center;min-width:142px;background:#f8faff;border-right:1.5px solid var(--line)">이번 주 계획<div class="muted" style="font-size:10px;font-weight:600">클릭해 작성 · 완료 체크</div></th>' : ''}
       ${days.map(day => {
         const thCls = [day.isToday ? 'is-today' : '', day.isHoliday ? 'is-holiday' : (!day.isHoliday && day.isWeekend ? 'is-weekend' : '')].filter(Boolean).join(' ');
         return `<th class="${thCls}" style="text-align:center" title="${esc(day.holidayName || '')}">
@@ -1975,15 +1976,33 @@
           ${day.holidayName ? `<div><span class="holiday-tag">${esc(day.holidayName)}</span></div>` : ''}
         </th>`;
       }).join('')}
-      <th class="right nowrap">계획</th>
-      <th class="right nowrap">완료</th>
+      ${isMonth ? '<th class="right nowrap">계획</th><th class="right nowrap">완료</th>' : ''}
       <th class="right nowrap">달성률</th>
     </tr>`;
 
     const tbody = rows.map(r => {
       const editable = r.name === myDisplayName();
+      const wkMon = r.weekMonday || (days[0] ? days[0].date : core.todayISO());
+      const wkTotal = r.totalCount || 0;
+      const wkDone = r.doneCount || 0;
+      const wkTileCls = wkTotal === 0 ? 'sch-none' : (wkDone === wkTotal ? 'wp-done' : (wkDone > 0 ? 'wp-partial' : 'wp-todo'));
+      const wkTileTxt = wkTotal > 0 ? `완료 ${wkDone} / ${wkTotal}건` : (editable ? '＋ 주간 계획 작성' : '계획 없음');
+      const wkReqDot = (r.assignedPendingTotal || 0) > 0
+        ? `<span class="wp-req-dot" title="PL 지정 요청 ${r.assignedPendingTotal}건">PL</span>`
+        : '';
+      const wkTip = (r.periodItems && r.periodItems.length)
+        ? r.periodItems.map(it => `${it.isDone ? '[완료]' : '[진행]'} ${it.title}`).join('\n')
+        : (editable ? '클릭하여 이번 주 업무 계획 3~5건을 작성하세요.' : '등록된 주간 계획이 없습니다.');
+
+      const weekPlanCell = !isMonth
+        ? `<td class="sch-cell clickable${editable ? ' editable' : ''}" style="background:#fbfdff;border-right:1.5px solid var(--line);padding:4px 6px" onclick="openWeeklyCellModal('${esc(r.name)}','${esc(wkMon)}')" title="${esc(wkTip)}">
+            <div class="sch-tile ${wkTileCls}" style="font-size:12.5px">${esc(wkTileTxt)}${wkReqDot}</div>
+          </td>`
+        : '';
+
       return `<tr>
         <td class="sch-name-col nowrap"><div class="person">${memberAnimalBadge(r.name)}<span class="sch-name-txt">${esc(r.name)}</span></div></td>
+        ${weekPlanCell}
         ${r.cells.map((c, idx) => {
           const day = days[idx];
           const isWknd = !!(day && day.isWeekend);
@@ -1994,48 +2013,59 @@
             editable ? 'editable' : '',
             day && day.isToday ? 'is-today' : (isHol ? 'is-holiday' : (isWknd ? 'is-weekend' : ''))
           ].filter(Boolean).join(' ');
-          const clickAttr = ` onclick="openWeeklyCellModal('${esc(r.name)}','${esc(c.date)}')"`;
-          let tileCls = 'sch-none';
-          let tileText = isWknd ? '-' : '미입력';
-          if (c.total > 0) {
-            tileCls = c.done === c.total ? 'wp-done' : (c.done > 0 ? 'wp-partial' : 'wp-todo');
-            tileText = isMonth ? `${c.done}/${c.total}` : `${c.done}/${c.total}건`;
+
+          const compCnt = Number(c.completedOnDay) || 0;
+          const compItems = Array.isArray(c.completedItems) ? c.completedItems : [];
+          const firstFocusId = compItems[0] ? compItems[0].id : (c.items && c.items[0] ? c.items[0].id : '');
+          const clickDate = isMonth ? c.date : wkMon;
+          const clickAttr = ` onclick="openWeeklyCellModal('${esc(r.name)}','${esc(clickDate)}'${firstFocusId ? `,'${esc(firstFocusId)}'` : ''})"`;
+
+          let tileCls = 'sch-weekend-empty';
+          let tileText = '·';
+          if (compCnt > 0) {
+            tileCls = 'wp-done';
+            tileText = isMonth ? `✓${compCnt}` : `+${compCnt}건`;
           } else if (isHol) {
             tileCls = 'sch-holiday-empty';
             tileText = isMonth ? '휴' : '공휴일';
           } else if (isWknd) {
             tileCls = 'sch-weekend-empty';
+            tileText = '-';
+          } else if (isMonth && c.total > 0) {
+            tileCls = 'wp-todo';
+            tileText = `0/${c.total}`;
           }
+
           const tipLines = [];
           if (day && day.holidayName) tipLines.push(day.holidayName);
-          if (c.items && c.items.length) {
-            c.items.forEach(it => tipLines.push(`${it.isDone ? '[완료]' : '[미완료]'}${it.assignedBy ? '[PL요청]' : ''} ${it.title}`));
+          if (compItems.length) {
+            tipLines.push(`[${c.date} 완료 ${compItems.length}건]`);
+            compItems.forEach(it => tipLines.push(`✓ ${it.title}`));
           } else {
-            tipLines.push(editable ? '클릭하여 주간업무 작성' : '클릭하여 열람 (등록된 계획 없음)');
+            tipLines.push(editable ? '클릭하여 이번 주 계획 확인 및 완료 체크' : '클릭하여 이번 주 계획 열람');
           }
-          const reqDot = c.assignedPending > 0
-            ? `<span class="wp-req-dot" title="PL 작성 요청 ${c.assignedPending}건">PL</span>`
-            : '';
+
           return `<td class="${cls}"${clickAttr} title="${esc(tipLines.join('\n'))}">
-            <div class="sch-tile ${tileCls}">${esc(tileText)}${reqDot}</div>
+            <div class="sch-tile ${tileCls}">${esc(tileText)}</div>
           </td>`;
         }).join('')}
-        <td class="right sch-sum-cell">${r.totalCount || 0}건</td>
-        <td class="right sch-sum-cell" style="color:var(--green)">${r.doneCount || 0}건</td>
+        ${isMonth ? `<td class="right sch-sum-cell">${r.totalCount || 0}건</td><td class="right sch-sum-cell" style="color:var(--green)">${r.doneCount || 0}건</td>` : ''}
         <td class="right nowrap sch-sum-cell" style="color:var(--blue)">${r.completionPct || 0}%</td>
       </tr>`;
     }).join('');
 
     const tfoot = `<tr>
-      <th class="sch-name-col nowrap">일별 요약 (완료 / 계획)</th>
+      <th class="sch-name-col nowrap">${isMonth ? '일별 완료' : '일별 완료 실적'}</th>
+      ${!isMonth ? `<td style="text-align:center;font-size:11.5px;font-weight:700;color:var(--ink);background:#f8faff;border-right:1.5px solid var(--line)">${d.summary ? `완료 ${d.summary.doneCount} / ${d.summary.totalCount}건` : ''}</td>` : ''}
       ${days.map(day => {
-        const ds = (d.dailySummary && d.dailySummary[day.date]) || { done: 0, total: 0 };
+        const ds = (d.dailySummary && d.dailySummary[day.date]) || { done: 0, total: 0, completedOnDay: 0 };
+        const compDay = Number(ds.completedOnDay) || 0;
         const fCls = day.isToday ? 'is-today' : (day.isHoliday ? 'is-holiday' : (day.isWeekend ? 'is-weekend' : ''));
         return `<td class="${fCls} nowrap" style="text-align:center;font-size:${isMonth ? '10.5px' : '11.5px'};color:var(--muted);white-space:nowrap">
-          <b style="color:var(--green)">${ds.done || 0}</b>${isMonth ? '/' : ' / '}<b>${ds.total || 0}</b>
+          ${compDay > 0 ? `<b style="color:var(--green)">+${compDay}${isMonth ? '' : '건'}</b>` : '<span class="muted">·</span>'}
         </td>`;
       }).join('')}
-      <td colspan="3" class="small-note right">파트 합계 ${d.summary ? `${d.summary.doneCount}/${d.summary.totalCount}건 (${d.summary.completionPct}%)` : ''}</td>
+      <td colspan="${isMonth ? 3 : 1}" class="small-note right">파트 ${d.summary ? `${d.summary.completionPct}%` : ''}</td>
     </tr>`;
 
     const myReqs = Array.isArray(d.myAssignedRequests) ? d.myAssignedRequests : [];
@@ -3094,11 +3124,18 @@
     }
 
     const row = (wpCache.rows || []).find(r => r.name === targetName);
+    const isWeekView = wpCache.mode === 'week';
     const cell = row && row.cells.find(c => c.date === targetDate);
-    const items = (cell && cell.items) || [];
+    const items = isWeekView
+      ? ((row && Array.isArray(row.periodItems) && row.periodItems) || (cell && cell.items) || [])
+      : ((cell && cell.items) || []);
     const goalsList = wpCache.goals || [];
     const holiday = core.getHolidayName(targetDate);
     const doneCnt = items.filter(i => i.isDone).length;
+    const wkDays = wpCache.days || [];
+    const headerDateLabel = isWeekView && wkDays.length >= 7
+      ? `${wkDays[0].date} ~ ${wkDays[wkDays.length - 1].date.slice(5)} (주간)`
+      : targetDate;
 
     let selectedItem = null;
     if (activeItemId !== '__new__') {
@@ -3155,8 +3192,9 @@
       <div class="wp-workspace-head">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <b style="font-size:15px">${esc(targetName)}</b>
-          <span class="pill" style="background:#f1f5f9;color:#334155">${esc(targetDate)}</span>
-          ${holiday ? `<span class="holiday-tag">${esc(holiday)}</span>` : ''}
+          <span class="pill" style="background:#f1f5f9;color:#334155">${esc(headerDateLabel)}</span>
+          ${selectedItem && selectedItem.isDone && selectedItem.completedDate ? `<span class="pill" style="background:#e8f7f1;color:#117a59">완료일 ${esc(selectedItem.completedDate.slice(5))}</span>` : ''}
+          ${holiday && !isWeekView ? `<span class="holiday-tag">${esc(holiday)}</span>` : ''}
           <span class="pill">완료 ${doneCnt} / ${items.length}건</span>
           ${!isOwner ? '<span class="pill" style="background:#fff4df;color:#945706">열람 전용 (본인만 작성·수정 가능)</span>' : ''}
         </div>
@@ -3329,12 +3367,22 @@
     downloadCsv(`주간업무계획_${wpCache.mode === 'month' ? wpCache.monthStr : wpCache.anchorDate}.csv`, headers, rows);
   }
 
-  // ===== 8. 업무 히스토리 (개인·과제별 세로 타임라인) =====
+  // ===== 8. 업무 히스토리 (개인·대과제·소과제별 세로 타임라인) =====
   function renderHistoryContent(d) {
-    const items = (d && Array.isArray(d.items)) ? d.items : [];
+    const rawItems = (d && Array.isArray(d.items)) ? d.items : [];
     const goals = (d && Array.isArray(d.goals)) ? d.goals : [];
     const people = (d && Array.isArray(d.people)) ? d.people : loginPeople;
     const dowKo = ['일', '월', '화', '수', '목', '금', '토'];
+
+    // 현재 필터된 항목들에서 고유 소과제명 목록 추출
+    const subTaskNames = Array.from(new Set(rawItems.map(x => (x.title || '').trim()).filter(Boolean)));
+    if (histSubTask && !subTaskNames.includes(histSubTask)) {
+      histSubTask = '';
+    }
+    const items = histSubTask
+      ? rawItems.filter(x => (x.title || '').trim() === histSubTask)
+      : rawItems;
+    const doneCntAll = items.filter(x => !!x.isDone).length;
 
     const memberChips = `
       <div class="person-filter-bar" style="margin-bottom:10px">
@@ -3346,10 +3394,14 @@
       <div class="card" style="margin-bottom:12px;padding:10px 14px">
         ${memberChips}
         <div class="toolbar" style="margin-bottom:0">
-          <select id="histGoalSel" class="field" style="max-width:280px" onchange="setHistGoalId(this.value)" aria-label="27년 목표 필터">
-            <option value="">전체 27년 목표</option>
+          <select id="histGoalSel" class="field" style="max-width:250px" onchange="setHistGoalId(this.value)" aria-label="27년 목표(대과제) 필터">
+            <option value="">전체 27년 목표 (대과제)</option>
             ${goals.map(g => `<option value="${esc(g.id)}" ${histGoalId === g.id ? 'selected' : ''}>[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}
             <option value="__none__" ${histGoalId === '__none__' ? 'selected' : ''}>목표 미연결 (일반)</option>
+          </select>
+          <select id="histSubTaskSel" class="field" style="max-width:260px" onchange="setHistSubTask(this.value)" aria-label="소과제 필터">
+            <option value="">전체 소과제 (${subTaskNames.length}종)</option>
+            ${subTaskNames.map(st => `<option value="${esc(st)}" ${histSubTask === st ? 'selected' : ''}>${esc(st)}</option>`).join('')}
           </select>
           <select id="histStatusSel" class="field" style="width:auto" onchange="setHistStatus(this.value)" aria-label="완료 상태 필터">
             <option value="" ${histStatus === '' ? 'selected' : ''}>전체 상태</option>
@@ -3360,9 +3412,9 @@
             <button class="${histOrder === 'asc' ? 'active' : ''}" onclick="setHistOrder('asc')">시간순 ↓</button>
             <button class="${histOrder === 'desc' ? 'active' : ''}" onclick="setHistOrder('desc')">최신순 ↑</button>
           </div>
-          <input class="field" id="histSearchInput" type="search" name="hist_timeline_query" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" value="${esc(histSearch)}" placeholder="과제명·계획·결과 검색..." style="min-width:170px;max-width:240px" oninput="onHistSearchInput(this.value)" />
-          ${histSearch || histGoalId || histStatus ? '<button type="button" class="btn secondary small" onclick="resetHistFilters()">초기화</button>' : ''}
-          <span class="pill" style="margin-left:auto;background:#e8f7f1;color:#117a59">총 ${d.totalCount || 0}건 (완료 ${d.doneCount || 0}건)</span>
+          <input class="field" id="histSearchInput" type="search" name="hist_timeline_query" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" value="${esc(histSearch)}" placeholder="과제명·계획·결과 검색..." style="min-width:150px;max-width:210px" oninput="onHistSearchInput(this.value)" />
+          ${histSearch || histGoalId || histSubTask || histStatus ? '<button type="button" class="btn secondary small" onclick="resetHistFilters()">초기화</button>' : ''}
+          <span class="pill" style="margin-left:auto;background:#e8f7f1;color:#117a59">총 ${items.length}건 (완료 ${doneCntAll}건)</span>
         </div>
       </div>`;
 
@@ -3370,14 +3422,16 @@
       return filterToolbar + '<div class="card"><div class="empty">선택한 조건에 해당하는 업무 히스토리가 없습니다.</div></div>';
     }
 
-    // 27년 목표(과제)별로 그룹핑하여 세로 타임라인 표시
+    // 대과제(27년 목표) > 소과제명 단위로 그룹핑하여 소과제별 세로 타임라인 표시
     const groupMap = new Map();
     items.forEach(it => {
-      const key = it.goalId || '__none__';
+      const subTitle = (it.title || '제목 없음').trim();
+      const key = `${it.goalId || '__none__'}||${subTitle}`;
       if (!groupMap.has(key)) {
         groupMap.set(key, {
           key,
-          title: it.goalTitle || '목표 미연결 (일반 업무)',
+          goalTitle: it.goalTitle || '목표 미연결 (일반)',
+          subTitle,
           color: it.goalColor || '#64748b',
           year: it.goalYear || '',
           items: []
@@ -3390,9 +3444,10 @@
       const gDone = grp.items.filter(x => !!x.isDone).length;
       const gPct = grp.items.length ? Math.round(gDone / grp.items.length * 100) : 0;
       const rowsHtml = grp.items.map(it => {
-        const dt = new Date(String(it.planDate || '') + 'T00:00:00');
+        const showDate = it.activityDate || (it.isDone ? (it.completedDate || it.planDate) : it.planDate);
+        const dt = new Date(String(showDate || '') + 'T00:00:00');
         const dow = isNaN(dt.getTime()) ? '' : dowKo[dt.getDay()];
-        const mmdd = String(it.planDate || '').slice(5).replace('-', '/');
+        const mmdd = String(showDate || '').slice(5).replace('-', '/');
         const planBody = (it.planHtml && core.stripHtmlText(it.planHtml)) || /<img\b|<table\b/i.test(it.planHtml || '')
           ? core.sanitizeRichHtml(it.planHtml)
           : '<span class="muted">계획 내용 없음</span>';
@@ -3402,7 +3457,7 @@
 
         return `<div class="hist-row">
           <div class="hist-axis">
-            <div class="hist-node ${it.isDone ? 'is-done' : 'is-pending'}" title="${esc(it.planDate)} (${esc(dow)})">
+            <div class="hist-node ${it.isDone ? 'is-done' : 'is-pending'}" title="${esc(showDate)} (${esc(dow)})">
               <span>${esc(mmdd)}</span>
               <small>${esc(dow)}</small>
             </div>
@@ -3413,7 +3468,7 @@
                 <span class="status ${it.isDone ? 's-good' : 's-warn'}">${it.isDone ? '완료' : '진행중'}</span>
                 ${!histMember ? `<span class="pill" style="background:#f1f5f9;color:#334155">${esc(it.memberName)}</span>` : ''}
                 ${it.assignedBy ? `<span class="pill" style="background:#dbeafe;color:#1d4ed8">PL 지정</span>` : ''}
-                <span>${esc(it.title)}</span>
+                <span class="small-note" style="font-weight:600">${esc(showDate)} 기록</span>
               </div>
               <button type="button" class="btn light xs" onclick="openHistoryItemInWeekly('${esc(it.memberName)}','${esc(it.planDate)}','${esc(it.id)}')">상세 보기 ›</button>
             </div>
@@ -3434,9 +3489,12 @@
       return `<div class="hist-group">
         <div class="goal-bar-line" style="background:${esc(grp.color)}"></div>
         <div class="hist-group-head">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            ${grp.year ? `<span class="pill">${esc(grp.year)}년</span>` : ''}
-            <b style="font-size:15px">${esc(grp.title)}</b>
+          <div style="display:flex;flex-direction:column;gap:3px">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              ${grp.year ? `<span class="pill" style="font-size:10px;padding:2px 7px">${esc(grp.year)}년 대과제</span>` : ''}
+              <span class="small-note" style="font-weight:700;color:var(--blue)">${esc(grp.goalTitle)}</span>
+            </div>
+            <b style="font-size:15.5px;color:var(--ink)">${esc(grp.subTitle)}</b>
           </div>
           <div style="display:flex;align-items:center;gap:6px">
             <span class="pill" style="background:#e8f7f1;color:#117a59">완료 ${gDone} / ${grp.items.length}건 (${gPct}%)</span>
@@ -3446,7 +3504,7 @@
           ${rowsHtml}
           <div class="hist-arrow-row">
             <div class="hist-arrow" aria-hidden="true">↓</div>
-            <div class="small-note">${histOrder === 'asc' ? '시간 흐름순으로 최신 기록까지 누적됩니다.' : '최신 기록이 상단에 표시됩니다.'}</div>
+            <div class="small-note">${histOrder === 'asc' ? '시간 흐름순으로 소과제 진행 이력이 누적됩니다.' : '최신 기록이 상단에 표시됩니다.'}</div>
           </div>
         </div>
       </div>`;
@@ -4433,12 +4491,13 @@
     toggleWeeklyPlanDone,
     deleteWeeklyPlanItem,
     exportWeeklyCsv,
-    setHistMember: val => { histMember = val; histMemberInitialized = true; histCache = null; loadHistory(); },
-    setHistGoalId: val => { histGoalId = val; histCache = null; loadHistory(); },
+    setHistMember: val => { histMember = val; histMemberInitialized = true; histSubTask = ''; histCache = null; loadHistory(); },
+    setHistGoalId: val => { histGoalId = val; histSubTask = ''; histCache = null; loadHistory(); },
+    setHistSubTask: val => { histSubTask = val; if (histCache && $('histBody')) $('histBody').innerHTML = renderHistoryContent(histCache); },
     setHistStatus: val => { histStatus = val; histCache = null; loadHistory(); },
     setHistOrder: val => { histOrder = val === 'desc' ? 'desc' : 'asc'; histCache = null; loadHistory(); },
     onHistSearchInput,
-    resetHistFilters: () => { histGoalId = ''; histStatus = ''; histSearch = ''; histCache = null; loadHistory(); },
+    resetHistFilters: () => { histGoalId = ''; histSubTask = ''; histStatus = ''; histSearch = ''; histCache = null; loadHistory(); },
     openHistoryItemInWeekly,
 
     setRoadYear: val => { roadYear = val; refreshRoadmapBodyOnly(); },

@@ -827,7 +827,9 @@ function createAppServer(options) {
         });
 
         list = list.slice().sort((a, b) => {
-          const cmp = String(a.planDate || '').localeCompare(String(b.planDate || ''));
+          const dA = a.isDone ? (a.completedDate || a.planDate || '') : (a.planDate || '');
+          const dB = b.isDone ? (b.completedDate || b.planDate || '') : (b.planDate || '');
+          const cmp = String(dA).localeCompare(String(dB));
           if (cmp !== 0) return order === 'desc' ? -cmp : cmp;
           const tCmp = String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
           return order === 'desc' ? -tCmp : tCmp;
@@ -835,6 +837,7 @@ function createAppServer(options) {
           const gObj = wp.goalId ? goalById.get(wp.goalId) : null;
           return {
             ...wp,
+            activityDate: wp.isDone ? (wp.completedDate || wp.planDate) : wp.planDate,
             goalTitle: gObj ? gObj.title : '',
             goalColor: gObj ? (gObj.color || '#3867e8') : '#94a3b8',
             goalYear: gObj ? gObj.year : ''

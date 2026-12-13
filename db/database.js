@@ -131,6 +131,10 @@ function openDatabase(options) {
       if (!cols.has('request_note')) {
         db.exec("ALTER TABLE weekly_plans ADD COLUMN request_note TEXT NOT NULL DEFAULT '';");
       }
+      if (!cols.has('completed_date')) {
+        db.exec("ALTER TABLE weekly_plans ADD COLUMN completed_date TEXT NOT NULL DEFAULT '';");
+        db.exec("UPDATE weekly_plans SET completed_date = plan_date WHERE is_done = 1 AND completed_date = '';");
+      }
     } catch (e) {
       logger.warning('weekly_plans 자유양식 컬럼 자동 마이그레이션 실패', e);
     }
@@ -793,7 +797,7 @@ function openDatabase(options) {
     }));
 
     const weeklyPlans = db.prepare(
-      'SELECT id, member_name, plan_date, title, goal_id, is_done, result_note, plan_html, result_html, assigned_by, request_note, created_at, updated_at FROM weekly_plans ORDER BY plan_date ASC, created_at ASC'
+      'SELECT id, member_name, plan_date, title, goal_id, is_done, completed_date, result_note, plan_html, result_html, assigned_by, request_note, created_at, updated_at FROM weekly_plans ORDER BY plan_date ASC, created_at ASC'
     ).all().map(p => ({
       id: p.id,
       memberName: p.member_name,
@@ -801,6 +805,7 @@ function openDatabase(options) {
       title: p.title,
       goalId: p.goal_id,
       isDone: p.is_done === 1,
+      completedDate: p.completed_date || (p.is_done === 1 ? p.plan_date : ''),
       resultNote: p.result_note || '',
       planHtml: p.plan_html || '',
       resultHtml: p.result_html || '',
@@ -1615,6 +1620,7 @@ function openDatabase(options) {
       title: p.title,
       goalId: p.goal_id,
       isDone: p.is_done === 1,
+      completedDate: p.completed_date || (p.is_done === 1 ? p.plan_date : ''),
       resultNote: p.result_note || '',
       planHtml: p.plan_html || '',
       resultHtml: p.result_html || '',
@@ -1639,6 +1645,8 @@ function openDatabase(options) {
     const id = newId('wp_');
     const nowIso = new Date().toISOString();
     const isDone = input.isDone ? 1 : 0;
+    const rawCompDate = String((input && input.completedDate) || '').trim();
+    const completedDate = isDone ? (/^\d{4}-\d{2}-\d{2}$/.test(rawCompDate) ? rawCompDate : planDate) : '';
     const planHtml = core.sanitizeRichHtml((input && input.planHtml) || '');
     const resultHtml = core.sanitizeRichHtml((input && input.resultHtml) || '');
     const rawNote = String((input && input.resultNote) || '').trim();
@@ -1646,9 +1654,9 @@ function openDatabase(options) {
     const assignedBy = String((input && input.assignedBy) || '').trim().slice(0, 60);
     const requestNote = String((input && input.requestNote) || '').trim().slice(0, 500);
     db.prepare(
-      `INSERT INTO weekly_plans (id, member_name, plan_date, title, goal_id, is_done, result_note, plan_html, result_html, assigned_by, request_note, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(id, memberName, planDate, title, validGoalId, isDone, resultNote, planHtml, resultHtml, assignedBy, requestNote, nowIso, nowIso);
+      `INSERT INTO weekly_plans (id, member_name, plan_date, title, goal_id, is_done, completed_date, result_note, plan_html, result_html, assigned_by, request_note, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(id, memberName, planDate, title, validGoalId, isDone, completedDate, resultNote, planHtml, resultHtml, assignedBy, requestNote, nowIso, nowIso);
     ensureDailyBackup();
     return getWeeklyPlanById(id);
   }
@@ -1667,6 +1675,17 @@ function openDatabase(options) {
       goalId = g && db.prepare('SELECT id FROM yearly_goals WHERE id = ?').get(g) ? g : null;
     }
     const isDone = input.isDone !== undefined ? (input.isDone ? 1 : 0) : (cur.isDone ? 1 : 0);
+    const rawCompDate = input.completedDate !== undefined ? String(input.completedDate || '').trim() : '';
+    let completedDate = cur.completedDate || '';
+    if (!isDone) {
+      completedDate = '';
+    } else if (/^\d{4}-\d{2}-\d{2}$/.test(rawCompDate)) {
+      completedDate = rawCompDate;
+    } else if (!cur.isDone) {
+      completedDate = core.todayISO();
+    } else if (!completedDate) {
+      completedDate = planDate;
+    }
     const planHtml = input.planHtml !== undefined ? core.sanitizeRichHtml(input.planHtml) : cur.planHtml;
     const resultHtml = input.resultHtml !== undefined ? core.sanitizeRichHtml(input.resultHtml) : cur.resultHtml;
     let resultNote = cur.resultNote;
@@ -1676,8 +1695,8 @@ function openDatabase(options) {
       resultNote = core.stripHtmlText(resultHtml).slice(0, 200);
     }
     db.prepare(
-      `UPDATE weekly_plans SET plan_date = ?, title = ?, goal_id = ?, is_done = ?, result_note = ?, plan_html = ?, result_html = ?, updated_at = ? WHERE id = ?`
-    ).run(planDate, title, goalId, isDone, resultNote, planHtml, resultHtml, nowIso, id);
+      `UPDATE weekly_plans SET plan_date = ?, title = ?, goal_id = ?, is_done = ?, completed_date = ?, result_note = ?, plan_html = ?, result_html = ?, updated_at = ? WHERE id = ?`
+    ).run(planDate, title, goalId, isDone, completedDate, resultNote, planHtml, resultHtml, nowIso, id);
     ensureDailyBackup();
     return getWeeklyPlanById(id);
   }
