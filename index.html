@@ -26,6 +26,13 @@
       <div class="crumb" id="crumb">대시보드</div>
       <div class="top-actions">
         <span class="user-chip" id="userChip"></span>
+        <div class="notif-wrap" id="notifWrap">
+          <button type="button" class="notif-btn" id="notifBtn" onclick="toggleNotifPanel()" title="알림 메시지함" aria-label="알림 메시지함">
+            <span class="notif-bell">🔔</span>
+            <span class="notif-badge hidden" id="notifBadge">0</span>
+          </button>
+          <div class="notif-panel hidden" id="notifPanel"></div>
+        </div>
         <button class="btn light small" onclick="exportMine()">내 데이터</button>
         <button class="btn secondary small" onclick="logout()">로그아웃</button>
         <div class="avatar" id="topAvatar">PL</div>

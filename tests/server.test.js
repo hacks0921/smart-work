@@ -1280,3 +1280,98 @@ test('test_주간업무계획_PL과제지정및작성요청_파트원작성완�
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
   }
 });
+
+test('test_주간업무댓글및개인알림API_댓글등록과PL지정시알림생성및읽음처리_정상동작', async () => {
+  const ctx = await startTestServer(null, { seedSample: false });
+  try {
+    const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
+    assert.equal(setup.status, 200);
+    const adminToken = setup.json.token;
+
+    const regPark = await apiReq(ctx.baseUrl, '/api/register', {
+      method: 'POST',
+      body: { name: '박정수', password: 'pw-park' }
+    });
+    assert.equal(regPark.status, 200);
+    const parkToken = regPark.json.token;
+    const today = core.todayISO();
+
+    // 1. PL이 박정수에게 과제 지정 시 박정수에게 알림 1건 생성
+    const assignRes = await apiReq(ctx.baseUrl, '/api/weekly-plans/assign', {
+      method: 'POST',
+      token: adminToken,
+      body: { memberName: '박정수', planDate: today, title: 'AP4 DL 검증', requestNote: '오늘 중 계획 등록 부탁' }
+    });
+    assert.equal(assignRes.status, 200);
+    const planId = assignRes.json.plan.id;
+
+    const parkNotif1 = await apiReq(ctx.baseUrl, '/api/notifications', { token: parkToken });
+    assert.equal(parkNotif1.status, 200);
+    assert.equal(parkNotif1.json.unreadCount, 1);
+    assert.equal(parkNotif1.json.items[0].kind, 'assign');
+    assert.equal(parkNotif1.json.items[0].targetPlanId, planId);
+
+    // 2. PL이 해당 주간업무 항목에 댓글 달면 박정수에게 comment 알림 1건 추가 (PL 본인에게는 미발송)
+    const c1 = await apiReq(ctx.baseUrl, `/api/weekly-plans/${planId}/comments`, {
+      method: 'POST',
+      token: adminToken,
+      body: { content: '재검률 기준 수치도 표로 같이 넣어주세요.' }
+    });
+    assert.equal(c1.status, 200);
+
+    const adminNotifAfterC1 = await apiReq(ctx.baseUrl, '/api/notifications', { token: adminToken });
+    assert.equal(adminNotifAfterC1.json.unreadCount, 0);
+
+    const parkNotif2 = await apiReq(ctx.baseUrl, '/api/notifications', { token: parkToken });
+    assert.equal(parkNotif2.json.unreadCount, 2);
+    assert.equal(parkNotif2.json.items[0].kind, 'comment');
+    assert.ok(parkNotif2.json.items[0].message.includes('재검률 기준 수치'));
+
+    // 3. 박정수가 답글 달면 지정/이전 댓글 작성자인 PL(서종학)에게 알림 생성
+    const c2 = await apiReq(ctx.baseUrl, `/api/weekly-plans/${planId}/comments`, {
+      method: 'POST',
+      token: parkToken,
+      body: { content: '네 알겠습니다. 오후 중으로 반영하겠습니다.' }
+    });
+    assert.equal(c2.status, 200);
+
+    const adminNotifAfterC2 = await apiReq(ctx.baseUrl, '/api/notifications', { token: adminToken });
+    assert.equal(adminNotifAfterC2.json.unreadCount, 1);
+    assert.equal(adminNotifAfterC2.json.items[0].kind, 'comment');
+
+    // 4. 댓글 조회 및 삭제 권한 (타 일반인은 PL 댓글 삭제 불가, 작성자 본인 삭제 가능)
+    const listC = await apiReq(ctx.baseUrl, `/api/weekly-plans/${planId}/comments`, { token: parkToken });
+    assert.equal(listC.status, 200);
+    assert.equal(listC.json.comments.length, 2);
+
+    const denyDelPlComment = await apiReq(ctx.baseUrl, `/api/weekly-plans/comments/${c1.json.comment.id}`, {
+      method: 'DELETE',
+      token: parkToken
+    });
+    assert.equal(denyDelPlComment.status, 403);
+
+    const delOwnComment = await apiReq(ctx.baseUrl, `/api/weekly-plans/comments/${c2.json.comment.id}`, {
+      method: 'DELETE',
+      token: parkToken
+    });
+    assert.equal(delOwnComment.status, 200);
+
+    // 5. 단건 읽음 및 전체 읽음 처리 확인
+    const readOne = await apiReq(ctx.baseUrl, `/api/notifications/${parkNotif2.json.items[0].id}/read`, {
+      method: 'POST',
+      token: parkToken
+    });
+    assert.equal(readOne.status, 200);
+    assert.equal(readOne.json.unreadCount, 1);
+
+    const readAll = await apiReq(ctx.baseUrl, '/api/notifications/read-all', {
+      method: 'POST',
+      token: parkToken
+    });
+    assert.equal(readAll.status, 200);
+    assert.equal(readAll.json.unreadCount, 0);
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(ctx.dataDir, { recursive: true, force: true });
+  }
+});

@@ -160,3 +160,28 @@ CREATE INDEX IF NOT EXISTS idx_activity_logs_created ON activity_logs(created_at
 CREATE INDEX IF NOT EXISTS idx_work_schedules_date ON work_schedules(work_date);
 CREATE INDEX IF NOT EXISTS idx_weekly_plans_member_date ON weekly_plans(member_name, plan_date);
 CREATE INDEX IF NOT EXISTS idx_weekly_plans_date ON weekly_plans(plan_date);
+
+CREATE TABLE IF NOT EXISTS weekly_plan_comments (
+  id TEXT PRIMARY KEY,
+  plan_id TEXT NOT NULL REFERENCES weekly_plans(id) ON DELETE CASCADE,
+  author TEXT NOT NULL REFERENCES members(name) ON UPDATE CASCADE ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  recipient TEXT NOT NULL REFERENCES members(name) ON UPDATE CASCADE ON DELETE CASCADE,
+  sender TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  target_member TEXT NOT NULL DEFAULT '',
+  target_date TEXT NOT NULL DEFAULT '',
+  target_plan_id TEXT NOT NULL DEFAULT '',
+  is_read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_wp_comments_plan ON weekly_plan_comments(plan_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications(recipient, is_read, created_at DESC);

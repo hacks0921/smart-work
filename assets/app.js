@@ -1561,7 +1561,7 @@
       if (page === 'weekly' && box) {
         box.innerHTML = renderWeeklyPlanContent(wpCache);
       }
-      if (refreshModalTarget && $('modalBack') && $('modalBack').classList.contains('show')) {
+      if (refreshModalTarget && (refreshModalTarget.forceOpen || ($('modalBack') && $('modalBack').classList.contains('show')))) {
         openWeeklyCellModal(refreshModalTarget.memberName, refreshModalTarget.planDate, refreshModalTarget.activeItemId);
       }
     } catch (e) {
@@ -1586,8 +1586,12 @@
   let wpViewMode = 'plan';
   let wpPrevCache = null;
   let wpModalPasteBound = false;
+  let notifCache = { items: [], unreadCount: 0 };
+  let notifPollTimer = null;
+  let notifPrevUnread = 0;
   const WP_MAX_UPLOAD_IMAGE_BYTES = 4.5 * 1024 * 1024;
   const WP_MAX_IMAGE_WIDTH = 1920;
+  const NOTIF_POLL_INTERVAL_MS = 30000;
 
   function wpToolbarHtml(editorId) {
     return `<div class="wp-toolbar">
@@ -2250,7 +2254,179 @@
     wpMode = 'week';
     wpAnchor = planDate || core.todayISO();
     wpMonth = wpAnchor.slice(0, 7);
-    loadWeeklyPlans({ memberName, planDate, activeItemId: itemId });
+    loadWeeklyPlans({ memberName, planDate, activeItemId: itemId, forceOpen: true });
+  }
+
+  function formatNotifTime(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso).slice(0, 16);
+    const p = n => String(n).padStart(2, '0');
+    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  function renderNotifBadge() {
+    const badge = $('notifBadge');
+    if (!badge) return;
+    const cnt = Number((notifCache && notifCache.unreadCount) || 0);
+    if (badge.classList) badge.classList.toggle('hidden', cnt <= 0);
+    badge.textContent = cnt > 99 ? '99+' : String(cnt);
+  }
+
+  function renderNotifPanel() {
+    const panel = $('notifPanel');
+    if (!panel) return;
+    const items = (notifCache && notifCache.items) || [];
+    const unread = Number((notifCache && notifCache.unreadCount) || 0);
+    panel.innerHTML = `
+      <div class="notif-panel-head">
+        <b>🔔 알림 메시지 (${unread > 0 ? `안 읽음 ${unread}건` : '모두 읽음'})</b>
+        ${unread > 0 ? '<button type="button" class="btn light xs" onclick="markAllNotificationsReadAction()">모두 읽음</button>' : ''}
+      </div>
+      <div class="notif-list">
+        ${items.length
+          ? items.map(n => `<button type="button" class="notif-item${n.isRead ? '' : ' unread'}" onclick="openNotificationTarget('${esc(n.id)}')">
+              <div class="notif-item-top">
+                <span class="notif-title">${n.kind === 'assign' ? '📌 ' : '💬 '}${esc(n.title)}</span>
+                <span class="notif-time">${esc(formatNotifTime(n.createdAt))}</span>
+              </div>
+              <div class="notif-msg">${esc(n.message)}</div>
+              ${n.targetDate ? `<div class="notif-meta">${esc(n.targetMember)} · ${esc(n.targetDate)}</div>` : ''}
+            </button>`).join('')
+          : '<div class="empty" style="padding:20px">아직 도착한 알림 메시지가 없습니다.</div>'}
+      </div>`;
+  }
+
+  async function loadNotifications(showNewToast) {
+    if (!authToken) return;
+    try {
+      const r = await api('/api/notifications', { skipAuthRedirect: true });
+      if (!r.ok) return;
+      const j = await r.json();
+      const prevUnread = notifPrevUnread;
+      notifCache = { items: j.items || [], unreadCount: Number(j.unreadCount) || 0 };
+      notifPrevUnread = notifCache.unreadCount;
+      renderNotifBadge();
+      const panel = $('notifPanel');
+      if (panel && panel.classList && !panel.classList.contains('hidden')) {
+        renderNotifPanel();
+      }
+      if (showNewToast && notifCache.unreadCount > prevUnread) {
+        showToast('🔔 새 알림 메시지가 도착했습니다.', 'ok');
+      }
+    } catch (e) { /* 백그라운드 폴링 실패 무시 */ }
+  }
+
+  function toggleNotifPanel() {
+    const panel = $('notifPanel');
+    if (!panel || !panel.classList) return;
+    const willOpen = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !willOpen);
+    if (willOpen) {
+      renderNotifPanel();
+      loadNotifications(false);
+    }
+  }
+
+  async function markAllNotificationsReadAction() {
+    try {
+      const r = await api('/api/notifications/read-all', { method: 'POST' });
+      if (!r.ok) return;
+      notifCache = {
+        items: (notifCache.items || []).map(x => ({ ...x, isRead: true })),
+        unreadCount: 0
+      };
+      notifPrevUnread = 0;
+      renderNotifBadge();
+      renderNotifPanel();
+    } catch (e) { /* 무시 */ }
+  }
+
+  async function openNotificationTarget(notifId) {
+    const item = (notifCache.items || []).find(n => n.id === notifId);
+    const panel = $('notifPanel');
+    if (panel && panel.classList) panel.classList.add('hidden');
+    if (item && !item.isRead) {
+      item.isRead = true;
+      notifCache.unreadCount = Math.max(0, (notifCache.unreadCount || 0) - 1);
+      notifPrevUnread = notifCache.unreadCount;
+      renderNotifBadge();
+    }
+    try {
+      await api('/api/notifications/' + encodeURIComponent(notifId) + '/read', { method: 'POST' });
+    } catch (e) { /* 무시 */ }
+    if (!item || !item.targetMember || !item.targetDate) return;
+
+    page = 'weekly';
+    if (typeof document.querySelectorAll === 'function') {
+      document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset && b.dataset.page === 'weekly'));
+    }
+    if ($('crumb')) $('crumb').textContent = '주간업무 계획';
+    wpMode = 'week';
+    wpAnchor = item.targetDate;
+    wpMonth = item.targetDate.slice(0, 7);
+    if ($('appContent')) $('appContent').innerHTML = weekly();
+    await loadWeeklyPlans({
+      memberName: item.targetMember,
+      planDate: item.targetDate,
+      activeItemId: item.targetPlanId || undefined,
+      forceOpen: true
+    });
+  }
+
+  async function loadWpComments(planId) {
+    const listEl = $('wpCommentList');
+    const cntEl = $('wpCommentCount');
+    if (!listEl || !planId) return;
+    try {
+      const r = await api('/api/weekly-plans/' + encodeURIComponent(planId) + '/comments');
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        listEl.innerHTML = '<div class="small-note" style="color:var(--red)">댓글을 불러오지 못했습니다.</div>';
+        return;
+      }
+      const comments = j.comments || [];
+      if (cntEl) cntEl.textContent = String(comments.length);
+      const meName = myDisplayName();
+      listEl.innerHTML = comments.length
+        ? comments.map(c => {
+            const canDel = c.author === meName || isPL();
+            return `<div class="wp-comment-item">
+              <div class="wp-comment-main">
+                <b>${esc(c.author)}</b>
+                <span class="wp-comment-text">${esc(c.content)}</span>
+                <span class="wp-comment-time">${esc(formatNotifTime(c.createdAt))}</span>
+              </div>
+              ${canDel ? `<button type="button" class="btn danger xs" onclick="deleteWpComment('${esc(c.id)}','${esc(planId)}')">삭제</button>` : ''}
+            </div>`;
+          }).join('')
+        : '<div class="small-note">아직 등록된 피드백이나 댓글이 없습니다. (등록 시 담당자 종 알림으로 전송됩니다)</div>';
+    } catch (e) {
+      listEl.innerHTML = '<div class="small-note" style="color:var(--red)">댓글 조회 중 오류가 발생했습니다.</div>';
+    }
+  }
+
+  async function submitWpComment(planId) {
+    const inp = $('wpCommentInput');
+    const content = inp ? inp.value.trim() : '';
+    if (!content) { showToast('댓글 내용을 입력해 주세요.', 'warn'); return; }
+    const r = await api('/api/weekly-plans/' + encodeURIComponent(planId) + '/comments', {
+      method: 'POST',
+      body: { content }
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { showToast(j.error || '댓글 등록 실패', 'err'); return; }
+    if (inp) inp.value = '';
+    await loadWpComments(planId);
+    showToast('댓글을 등록하고 대상자에게 알림을 보냈습니다.', 'ok');
+  }
+
+  async function deleteWpComment(commentId, planId) {
+    const r = await api('/api/weekly-plans/comments/' + encodeURIComponent(commentId), { method: 'DELETE' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { showToast(j.error || '댓글 삭제 실패', 'err'); return; }
+    await loadWpComments(planId);
+    showToast('댓글을 삭제했습니다.', 'ok');
   }
 
   function openWeeklyCellModal(memberName, planDate, activeItemId, draftPrefill) {
@@ -2392,9 +2568,23 @@
           </div>
         </div>
       </div>
-      <input type="file" id="wpImgInput" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden" onchange="onWpImageFileSelected(this)">`;
+      <input type="file" id="wpImgInput" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden" onchange="onWpImageFileSelected(this)">
+      ${selectedItem ? `<div class="wp-comments-bar">
+        <div class="wp-comments-head">
+          <b>💬 피드백 · 댓글 (<span id="wpCommentCount">0</span>)</b>
+          <span class="small-note">글을 남기면 담당자·PL의 우측 상단 종(🔔) 알림으로 전달됩니다.</span>
+        </div>
+        <div class="wp-comment-form">
+          <input class="field" id="wpCommentInput" placeholder="피드백이나 질문을 남기고 Enter 또는 [등록]을 누르세요" onkeydown="if(event.key==='Enter'){event.preventDefault();submitWpComment('${esc(curId)}');}">
+          <button type="button" class="btn small" onclick="submitWpComment('${esc(curId)}')">등록</button>
+        </div>
+        <div id="wpCommentList" class="wp-comment-list"><div class="small-note">댓글을 불러오는 중…</div></div>
+      </div>` : ''}`;
 
     openModal('주간업무 계획 · 결과 워크스페이스', bodyHtml, null, { hideSave: true, wide: true, hideFoot: true });
+    if (selectedItem) {
+      loadWpComments(selectedItem.id);
+    }
     if (isOwner) {
       bindWpPasteHandlers();
       if (isDraftNew && $('wpEditTitle') && typeof $('wpEditTitle').focus === 'function') {
@@ -3103,6 +3293,12 @@
     page = 'dashboard';
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.page === 'dashboard'));
     render();
+    notifPrevUnread = 0;
+    loadNotifications(false);
+    if (notifPollTimer && typeof clearInterval === 'function') clearInterval(notifPollTimer);
+    if (typeof setInterval === 'function') {
+      notifPollTimer = setInterval(() => loadNotifications(true), NOTIF_POLL_INTERVAL_MS);
+    }
   }
 
   let loginEventsBound = false;
@@ -3242,6 +3438,12 @@
   }
 
   async function logout() {
+    if (notifPollTimer && typeof clearInterval === 'function') {
+      clearInterval(notifPollTimer);
+      notifPollTimer = null;
+    }
+    notifCache = { items: [], unreadCount: 0 };
+    notifPrevUnread = 0;
     try { await api('/api/logout', { method: 'POST' }); } catch (e) { /* 무시 */ }
     sessionStorage.removeItem(STORAGE_TOKEN_KEY);
     location.reload();
@@ -3252,6 +3454,15 @@
   $('modalClose').onclick = $('modalCancel').onclick = closeModal;
   $('modalSave').onclick = () => { if (modalAction && modalAction()) closeModal(); };
   $('modalBack').addEventListener('click', e => { if (e.target === $('modalBack')) closeModal(); });
+  document.addEventListener('click', e => {
+    const wrap = $('notifWrap');
+    const panel = $('notifPanel');
+    if (wrap && panel && panel.classList && !panel.classList.contains('hidden')) {
+      if (typeof wrap.contains === 'function' && !wrap.contains(e.target)) {
+        panel.classList.add('hidden');
+      }
+    }
+  });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && $('modalBack') && $('modalBack').classList.contains('show')) closeModal();
   });
@@ -3289,6 +3500,11 @@
     applyWpPrevDraft,
     copyWpPrevItem,
     copyAllWpPrevPending,
+    submitWpComment,
+    deleteWpComment,
+    toggleNotifPanel,
+    openNotificationTarget,
+    markAllNotificationsReadAction,
     selectWeeklyPlanItem,
     selectWeeklyDraftNew,
     saveWeeklyPlanDetail,

@@ -1289,7 +1289,7 @@ function openDatabase(options) {
         existingAccounts[a.name] = a;
       });
       const existingSessions = db.prepare('SELECT token, member_name, expires_at, created_at FROM sessions').all();
-      db.exec('DELETE FROM competency_peer; DELETE FROM competency_self; DELETE FROM profiles; DELETE FROM task_links; DELETE FROM work_logs; DELETE FROM tasks; DELETE FROM weekly_plans; DELETE FROM yearly_goals; DELETE FROM work_schedules; DELETE FROM accounts; DELETE FROM members;');
+      db.exec('DELETE FROM notifications; DELETE FROM weekly_plan_comments; DELETE FROM competency_peer; DELETE FROM competency_self; DELETE FROM profiles; DELETE FROM task_links; DELETE FROM work_logs; DELETE FROM tasks; DELETE FROM weekly_plans; DELETE FROM yearly_goals; DELETE FROM work_schedules; DELETE FROM accounts; DELETE FROM members;');
       insertSnapshotInternal(snapshot, existingAccounts);
       const insSess = db.prepare('INSERT OR IGNORE INTO sessions (token, member_name, expires_at, created_at) VALUES (?, ?, ?, ?)');
       for (const s of existingSessions) {
@@ -1314,6 +1314,8 @@ function openDatabase(options) {
 
     runInTransaction(() => {
       db.exec(
+        'DELETE FROM notifications; ' +
+        'DELETE FROM weekly_plan_comments; ' +
         'DELETE FROM competency_peer; ' +
         'DELETE FROM competency_self; ' +
         'DELETE FROM task_links; ' +
@@ -1347,6 +1349,7 @@ function openDatabase(options) {
       });
       const existingSessions = db.prepare('SELECT token, member_name, expires_at, created_at FROM sessions').all();
       db.exec(
+        'DELETE FROM notifications; DELETE FROM weekly_plan_comments; ' +
         'DELETE FROM competency_peer; DELETE FROM competency_self; DELETE FROM profiles; ' +
         'DELETE FROM task_links; DELETE FROM work_logs; DELETE FROM tasks; DELETE FROM weekly_plans; ' +
         'DELETE FROM yearly_goals; DELETE FROM work_schedules; DELETE FROM accounts; DELETE FROM members;'
@@ -1512,6 +1515,121 @@ function openDatabase(options) {
     return info.changes > 0;
   }
 
+  function listWeeklyPlanComments(planId) {
+    return db.prepare(
+      'SELECT id, plan_id, author, content, created_at FROM weekly_plan_comments WHERE plan_id = ? ORDER BY created_at ASC'
+    ).all(planId).map(c => ({
+      id: c.id,
+      planId: c.plan_id,
+      author: c.author,
+      content: c.content,
+      createdAt: c.created_at
+    }));
+  }
+
+  function getWeeklyPlanCommentById(id) {
+    const c = db.prepare('SELECT id, plan_id, author, content, created_at FROM weekly_plan_comments WHERE id = ?').get(id);
+    if (!c) return null;
+    return {
+      id: c.id,
+      planId: c.plan_id,
+      author: c.author,
+      content: c.content,
+      createdAt: c.created_at
+    };
+  }
+
+  function createWeeklyPlanComment(input) {
+    const planId = String((input && input.planId) || '').trim();
+    const author = String((input && input.author) || '').trim();
+    const content = String((input && input.content) || '').trim().slice(0, 1000);
+    if (!planId || !getWeeklyPlanById(planId)) throw new Error('대상 주간업무 항목을 찾을 수 없습니다.');
+    if (!author) throw new Error('작성자 정보가 없습니다.');
+    if (!content) throw new Error('댓글 내용을 입력해 주세요.');
+    const id = newId('wpc_');
+    const nowIso = new Date().toISOString();
+    db.prepare(
+      'INSERT INTO weekly_plan_comments (id, plan_id, author, content, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(id, planId, author, content, nowIso);
+    ensureDailyBackup();
+    return getWeeklyPlanCommentById(id);
+  }
+
+  function deleteWeeklyPlanComment(id) {
+    const info = db.prepare('DELETE FROM weekly_plan_comments WHERE id = ?').run(id);
+    if (info.changes > 0) ensureDailyBackup();
+    return info.changes > 0;
+  }
+
+  function createNotification(input) {
+    const recipient = String((input && input.recipient) || '').trim();
+    const sender = String((input && input.sender) || '').trim();
+    if (!recipient || !sender) return null;
+    const member = db.prepare('SELECT name FROM members WHERE name = ? AND active = 1').get(recipient);
+    if (!member) return null;
+    const id = newId('ntf_');
+    const nowIso = new Date().toISOString();
+    const kind = String((input && input.kind) || 'info').trim().slice(0, 30);
+    const title = String((input && input.title) || '').trim().slice(0, 200);
+    const message = String((input && input.message) || '').trim().slice(0, 500);
+    const targetMember = String((input && input.targetMember) || '').trim().slice(0, 60);
+    const targetDate = String((input && input.targetDate) || '').trim().slice(0, 20);
+    const targetPlanId = String((input && input.targetPlanId) || '').trim().slice(0, 60);
+    db.prepare(
+      `INSERT INTO notifications (id, recipient, sender, kind, title, message, target_member, target_date, target_plan_id, is_read, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+    ).run(id, recipient, sender, kind, title, message, targetMember, targetDate, targetPlanId, nowIso);
+    return {
+      id,
+      recipient,
+      sender,
+      kind,
+      title,
+      message,
+      targetMember,
+      targetDate,
+      targetPlanId,
+      isRead: false,
+      createdAt: nowIso
+    };
+  }
+
+  function listNotifications(recipient, limit) {
+    const maxRows = Math.min(100, Math.max(1, Number(limit) || 40));
+    const rows = db.prepare(
+      `SELECT id, recipient, sender, kind, title, message, target_member, target_date, target_plan_id, is_read, created_at
+       FROM notifications WHERE recipient = ? ORDER BY is_read ASC, created_at DESC LIMIT ?`
+    ).all(recipient, maxRows);
+    const unreadRow = db.prepare('SELECT COUNT(*) AS cnt FROM notifications WHERE recipient = ? AND is_read = 0').get(recipient);
+    return {
+      items: rows.map(r => ({
+        id: r.id,
+        recipient: r.recipient,
+        sender: r.sender,
+        kind: r.kind,
+        title: r.title,
+        message: r.message,
+        targetMember: r.target_member || '',
+        targetDate: r.target_date || '',
+        targetPlanId: r.target_plan_id || '',
+        isRead: r.is_read === 1,
+        createdAt: r.created_at
+      })),
+      unreadCount: (unreadRow && unreadRow.cnt) || 0
+    };
+  }
+
+  function markNotificationRead(id, recipient) {
+    const info = db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND recipient = ?').run(id, recipient);
+    const unreadRow = db.prepare('SELECT COUNT(*) AS cnt FROM notifications WHERE recipient = ? AND is_read = 0').get(recipient);
+    return { updated: info.changes > 0, unreadCount: (unreadRow && unreadRow.cnt) || 0 };
+  }
+
+  function markAllNotificationsRead(recipient) {
+    db.prepare('UPDATE notifications SET is_read = 1 WHERE recipient = ? AND is_read = 0').run(recipient);
+    return { ok: true, unreadCount: 0 };
+  }
+
   return {
     DB_FILE,
     BACKUP_DIR,
@@ -1555,6 +1673,14 @@ function openDatabase(options) {
     createWeeklyPlan,
     updateWeeklyPlan,
     deleteWeeklyPlan,
+    listWeeklyPlanComments,
+    getWeeklyPlanCommentById,
+    createWeeklyPlanComment,
+    deleteWeeklyPlanComment,
+    createNotification,
+    listNotifications,
+    markNotificationRead,
+    markAllNotificationsRead,
     exportPersonalData,
     restoreFromSnapshot,
     clearBusinessData,

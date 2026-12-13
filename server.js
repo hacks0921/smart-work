@@ -792,6 +792,18 @@ function createAppServer(options) {
             requestNote: String(b.requestNote || '').trim()
           });
           dbRepo.recordActivity(me, 'ASSIGN', 'weekly_plan', plan.id, `${me} -> ${plan.memberName} ${plan.planDate} 과제 지정 및 작성 요청: ${plan.title}`);
+          if (plan.memberName !== me) {
+            dbRepo.createNotification({
+              recipient: plan.memberName,
+              sender: me,
+              kind: 'assign',
+              title: `${me} PL이 주간 과제를 지정했습니다`,
+              message: plan.requestNote ? `${plan.title} — ${plan.requestNote}` : plan.title,
+              targetMember: plan.memberName,
+              targetDate: plan.planDate,
+              targetPlanId: plan.id
+            });
+          }
           return sendJSON(res, 200, { ok: true, plan });
         } catch (err) {
           return sendJSON(res, 400, { error: err.message });
@@ -820,6 +832,71 @@ function createAppServer(options) {
         } catch (err) {
           return sendJSON(res, 400, { error: err.message });
         }
+      }
+
+      const wpCommentDelMatch = /^\/api\/weekly-plans\/comments\/([a-zA-Z0-9_-]+)$/.exec(p);
+      if (wpCommentDelMatch && req.method === 'DELETE') {
+        const cid = wpCommentDelMatch[1];
+        const comment = dbRepo.getWeeklyPlanCommentById(cid);
+        if (!comment) return sendJSON(res, 404, { error: '댓글을 찾을 수 없습니다.' });
+        if (comment.author !== me && !isAdmin) {
+          return sendJSON(res, 403, { error: '댓글은 작성자 본인 또는 PL만 삭제할 수 있습니다.' });
+        }
+        dbRepo.deleteWeeklyPlanComment(cid);
+        dbRepo.recordActivity(me, 'DELETE', 'weekly_plan_comment', cid, `${me} 주간업무 댓글 삭제`);
+        return sendJSON(res, 200, { ok: true });
+      }
+
+      const wpCommentsMatch = /^\/api\/weekly-plans\/([a-zA-Z0-9_-]+)\/comments$/.exec(p);
+      if (wpCommentsMatch && (req.method === 'GET' || req.method === 'POST')) {
+        const planId = wpCommentsMatch[1];
+        const curPlan = dbRepo.getWeeklyPlanById(planId);
+        if (!curPlan) return sendJSON(res, 404, { error: '주간업무 계획 항목을 찾을 수 없습니다.' });
+        if (req.method === 'GET') {
+          return sendJSON(res, 200, { ok: true, comments: dbRepo.listWeeklyPlanComments(planId) });
+        }
+        const b = await readBody(req);
+        try {
+          const existingComments = dbRepo.listWeeklyPlanComments(planId);
+          const comment = dbRepo.createWeeklyPlanComment({ planId, author: me, content: b.content });
+          dbRepo.recordActivity(me, 'CREATE', 'weekly_plan_comment', comment.id, `${me} -> ${curPlan.memberName} 주간업무 댓글 작성: ${curPlan.title}`);
+          const recipients = new Set();
+          if (curPlan.memberName && curPlan.memberName !== me) recipients.add(curPlan.memberName);
+          if (curPlan.assignedBy && curPlan.assignedBy !== me) recipients.add(curPlan.assignedBy);
+          existingComments.forEach(c => {
+            if (c.author && c.author !== me) recipients.add(c.author);
+          });
+          recipients.forEach(rcp => {
+            dbRepo.createNotification({
+              recipient: rcp,
+              sender: me,
+              kind: 'comment',
+              title: `${me}님이 주간업무에 글을 남겼습니다`,
+              message: `[${curPlan.title}] ${comment.content}`,
+              targetMember: curPlan.memberName,
+              targetDate: curPlan.planDate,
+              targetPlanId: curPlan.id
+            });
+          });
+          return sendJSON(res, 200, { ok: true, comment });
+        } catch (err) {
+          return sendJSON(res, 400, { error: err.message });
+        }
+      }
+
+      if (p === '/api/notifications' && req.method === 'GET') {
+        const list = dbRepo.listNotifications(me, 40);
+        return sendJSON(res, 200, { ok: true, ...list });
+      }
+
+      if (p === '/api/notifications/read-all' && req.method === 'POST') {
+        return sendJSON(res, 200, dbRepo.markAllNotificationsRead(me));
+      }
+
+      const notifReadMatch = /^\/api\/notifications\/([a-zA-Z0-9_-]+)\/read$/.exec(p);
+      if (notifReadMatch && req.method === 'POST') {
+        const result = dbRepo.markNotificationRead(notifReadMatch[1], me);
+        return sendJSON(res, 200, { ok: true, ...result });
       }
 
       const wpMatch = /^\/api\/weekly-plans\/([a-zA-Z0-9_-]+)$/.exec(p);
