@@ -286,6 +286,11 @@
         return jsonRes(200, { type: 'smartwork-backup', version: 2, exportedAt: new Date().toISOString(), data: demoStore.app }, 'smart-work-backup-' + core.todayISO() + '.json');
       }
 
+      if (p === '/api/backups' && method === 'GET') {
+        if (!isAdmin) return jsonRes(403, { error: 'PL만 일별 백업 목록을 조회할 수 있습니다.' });
+        return jsonRes(200, { backups: [], keepDays: 30, demo: true });
+      }
+
       if (p === '/api/restore' && method === 'POST') {
         if (!isAdmin) return jsonRes(403, { error: 'PL만 백업을 복원할 수 있습니다.' });
         const v = core.validateBackupPayload(b);

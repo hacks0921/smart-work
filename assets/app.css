@@ -219,3 +219,19 @@ details.fold>summary{cursor:pointer;font-weight:800;font-size:14px;padding:4px 0
  .demo-badge{font-size:10px;padding:4px 8px}
  .user-chip{display:none}
 }
+
+.filter-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.filter-bar .field{min-width:170px;flex:1;max-width:260px}
+.backup-list{display:grid;gap:8px;margin-top:8px}
+.backup-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px;border:1px solid var(--line);border-radius:9px;background:#fbfcfe;font-size:12px}
+
+@media print{
+ @page{size:A4;margin:12mm}
+ body{background:#fff;font-size:12px}
+ .sidebar,.topbar,.btn,.toolbar,.filter-bar,.row-actions,.pr-actions,.ach-btns,.quick-plan,.toast-wrap,.modal-back,.lightbox,.login-back{display:none!important}
+ .app{display:block}
+ .content{padding:0;max-width:none}
+ .card{box-shadow:none;border:1px solid #d5dce8;break-inside:avoid;margin-bottom:12px}
+ .page-head{margin-bottom:12px}
+ .notice{border-color:#dcdcdc;background:#fafafa}
+}
