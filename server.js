@@ -650,16 +650,23 @@ function createAppServer(options) {
       // 근무계획 (일일 출근/FT/휴가/반차/재택/출장·교육)
       if (p === '/api/schedules' && req.method === 'GET') {
         const snap = dbRepo.getSnapshot();
-        const matrix = core.computeScheduleMatrix(snap, {
-          mode: url.searchParams.get('mode') || 'week',
-          anchorDate: url.searchParams.get('anchor') || core.todayISO(),
-          monthStr: url.searchParams.get('month') || ''
-        });
+        const mode = url.searchParams.get('mode') || 'week';
+        const anchorDate = url.searchParams.get('anchor') || core.todayISO();
+        const monthStr = url.searchParams.get('month') || '';
+        const matrix = core.computeScheduleMatrix(snap, { mode, anchorDate, monthStr });
+        const monthMatrix = mode === 'month'
+          ? matrix
+          : core.computeScheduleMatrix(snap, { mode: 'month', monthStr: matrix.monthStr });
         return sendJSON(res, 200, {
           me,
           admin,
           isAdmin,
           people,
+          monthlyStats: {
+            monthStr: monthMatrix.monthStr,
+            days: monthMatrix.days,
+            rows: monthMatrix.rows
+          },
           ...matrix
         });
       }

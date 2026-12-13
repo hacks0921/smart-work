@@ -1251,11 +1251,98 @@
       <td colspan="5" class="small-note right">기본 출근 08:30~17:30 (점심 12:00~13:00 제외 8h)</td>
     </tr>`;
 
-    const schChartMembers = rows.map(r => ({
-      name: r.name,
-      periodWorkHours: Number(r.totalWorkHours) || 0,
-      scheduleSummary: r.summary || {}
-    }));
+    const mStats = d.monthlyStats || { monthStr: d.monthStr, days, rows };
+    const mDays = mStats.days || [];
+    const mRows = mStats.rows || [];
+    const monthLabel = mStats.monthStr || d.monthStr || '';
+
+    const memberPerfStats = mRows.map(r => {
+      const cells = r.cells || [];
+      const workedCells = cells.filter(c => (Number(c.workHours) || 0) > 0);
+      const totalH = core.roundHours(Number(r.totalWorkHours) || 0);
+      const avgDailyH = workedCells.length ? core.roundHours(totalH / workedCells.length) : 0;
+      return { r, cells, totalH, workedDays: workedCells.length, avgDailyH };
+    });
+
+    const totalMonthlySum = memberPerfStats.reduce((s, x) => s + x.totalH, 0);
+    const partMonthlyAvg = memberPerfStats.length ? core.roundHours(totalMonthlySum / memberPerfStats.length) : 0;
+    const activeDailyAvgs = memberPerfStats.filter(x => x.workedDays > 0);
+    const partDailyAvg = activeDailyAvgs.length
+      ? core.roundHours(activeDailyAvgs.reduce((s, x) => s + x.avgDailyH, 0) / activeDailyAvgs.length)
+      : 0;
+
+    const renderPersonMonthlyBars = item => {
+      const { r, cells, totalH, workedDays, avgDailyH } = item;
+      const W = 380;
+      const H = 120;
+      const padL = 28;
+      const padR = 10;
+      const padT = 14;
+      const padB = 22;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const maxH = Math.max(10, ...cells.map(c => Number(c.workHours) || 0));
+      const yMax = Math.ceil(maxH / 2) * 2;
+      const n = Math.max(1, cells.length);
+      const stepW = plotW / n;
+      const barW = Math.max(4, stepW - 2);
+
+      let svg = '';
+      // 수평 기준선 (0h, 4h, 8h, yMax)
+      [0, 4, 8, yMax].filter((v, i, arr) => v <= yMax && arr.indexOf(v) === i).forEach(v => {
+        const y = padT + plotH - (v / yMax) * plotH;
+        const dash = v === 8 ? ' stroke-dasharray="3 2" stroke="#cbd5e1"' : ' stroke="#f0f2f7"';
+        svg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke-width="1"${dash}/>`;
+        svg += `<text x="${padL - 4}" y="${y + 3}" text-anchor="end" font-size="8.5" fill="#94a3b8">${v}h</text>`;
+      });
+
+      // 일별 막대 (1일 ~ 말일)
+      cells.forEach((c, idx) => {
+        const day = mDays[idx];
+        const hVal = Number(c.workHours) || 0;
+        const x = padL + idx * stepW + (stepW - barW) / 2;
+        const meta = core.SCHEDULE_META[c.workType];
+        const fill = meta ? meta.color : '#cbd5e1';
+        const tip = `${c.date}${day ? '(' + day.weekday + ')' : ''} · ${c.workType || '미입력'}${hVal ? ' · ' + hVal + 'h' : ''}${c.startTime && c.endTime ? ' (' + c.startTime + '~' + c.endTime + ')' : ''}`;
+        if (hVal > 0) {
+          const bh = Math.max(2, (hVal / yMax) * plotH);
+          const y = padT + plotH - bh;
+          svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${fill}"><title>${esc(tip)}</title></rect>`;
+        } else if (c.workType === '휴가') {
+          svg += `<rect x="${x.toFixed(1)}" y="${(padT + plotH - 3).toFixed(1)}" width="${barW.toFixed(1)}" height="3" rx="1" fill="#f28b96"><title>${esc(tip)}</title></rect>`;
+        }
+        const dayNum = day ? day.dayNum : (idx + 1);
+        if (dayNum === 1 || dayNum % 5 === 0 || idx === n - 1) {
+          svg += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="8.5" fill="#748096">${dayNum}</text>`;
+        }
+      });
+
+      // 개인 일 평균 근무시간 점선
+      if (avgDailyH > 0) {
+        const avgY = padT + plotH - (Math.min(yMax, avgDailyH) / yMax) * plotH;
+        svg += `<line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" stroke="#d88a18" stroke-width="1.5" stroke-dasharray="4 2"/>`;
+        svg += `<text x="${W - padR - 2}" y="${Math.max(10, avgY - 3).toFixed(1)}" text-anchor="end" font-size="8.5" font-weight="800" fill="#b45309">평균 ${avgDailyH}h</text>`;
+      }
+
+      const workCnt = (r.summary['출근'] || 0) + (r.summary['재택'] || 0) + (r.summary['출장/교육'] || 0);
+      const ftCnt = r.summary['FT'] || 0;
+      const vacCnt = (r.summary['휴가'] || 0) + (r.summary['반차'] || 0);
+
+      return `<div class="sch-perf-card">
+        <div class="sch-perf-head">
+          <div class="person">${memberAnimalBadge(r.name, true)}<b>${esc(r.name)}</b></div>
+          <div class="sch-perf-nums">
+            <span class="pill" style="background:#e8f7f1;color:#117a59">월 ${totalH}h</span>
+            <span class="pill" style="background:#fff4df;color:#a56a12">평균 ${avgDailyH}h/일</span>
+          </div>
+        </div>
+        <svg class="sch-perf-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(r.name)} ${esc(monthLabel)} 일별 근무시간">${svg}</svg>
+        <div class="sch-perf-foot">
+          <span>근무 ${workedDays}일</span>
+          <span>출근 ${workCnt} · FT ${ftCnt}${vacCnt ? ' · 휴/반 ' + vacCnt : ''}</span>
+        </div>
+      </div>`;
+    };
 
     return `
       <div class="card" style="margin-bottom:10px;padding:9px 14px">
@@ -1292,9 +1379,15 @@
 
       <div class="card">
         <div class="section-title">
-          <span>근무실적 <span class="section-meta">${esc(rangeLabel)} · 개인별 실근무(h)</span></span>
+          <span>월간 근무실적 (개인별 층별화) <span class="section-meta">${esc(monthLabel)} · 1일~말일 일별 근무시간(h) &amp; 평균선</span></span>
+          <div class="row-actions">
+            <span class="pill" style="background:#e8f7f1;color:#117a59">파트 월 평균 ${partMonthlyAvg}h</span>
+            <span class="pill" style="background:#fff4df;color:#a56a12">파트 일 평균 ${partDailyAvg}h</span>
+          </div>
         </div>
-        ${renderVerticalGroupedBarChart(schChartMembers, 'work', { height: 170 })}
+        <div class="sch-perf-grid">
+          ${memberPerfStats.map(renderPersonMonthlyBars).join('')}
+        </div>
       </div>`;
   }
 
