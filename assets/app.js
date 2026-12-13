@@ -493,10 +493,7 @@
 
   function dashboard() {
     setTimeout(loadDashboard, 0);
-    return pageHead('DASHBOARD', '대시보드', '27년 목표(A-Cost 저감)와 개인별 연간 업무 완료 잔디 현황을 한눈에 확인합니다.',
-      `<div class="dash-head-right">
-        ${formatTodayBadgeHtml()}
-      </div>`) +
+    return pageHead('DASHBOARD', '대시보드', '27년 목표(A-Cost 저감)와 개인별 연간 업무 완료 잔디 현황을 한눈에 확인합니다.', '') +
       `<div id="dashBody">${dashCache ? renderDashboardContent(dashCache) : '<div class="card"><div class="empty">불러오는 중…</div></div>'}</div>`;
   }
 
@@ -4182,6 +4179,7 @@
     };
     const pages = { dashboard, schedule, weekly, history, roadmap, graph, competency, settings };
     $('crumb').textContent = crumbs[page] || '대시보드';
+    if ($('topTodayBadge')) $('topTodayBadge').innerHTML = formatTodayBadgeHtml();
     $('appContent').innerHTML = (pages[page] || dashboard)();
   }
 
