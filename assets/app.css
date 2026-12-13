@@ -172,6 +172,29 @@ textarea{min-height:72px;resize:vertical}
 .sch-trip{background:#e6f7fa;color:#08728c;border:1px solid #b6e5ef}
 .sch-none{background:#f2f4f8;color:#8a95ab;border:1px dashed #d3dae8;font-weight:600}
 .sch-note-dot{display:block;font-size:10px;color:var(--muted);max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:3px auto 0}
+.sch-time-txt{display:block;font-size:10px;color:#475569;font-weight:700;margin-top:2px;white-space:nowrap}
+
+/* 대시보드 사람별 층별화 카드 */
+.person-filter-bar{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.person-chip-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:18px;border:1px solid var(--line);background:#fff;font-size:12.5px;font-weight:700;color:#475569;cursor:pointer}
+.person-chip-btn:hover{border-color:#b8c7ea;color:var(--blue)}
+.person-chip-btn.active{background:#edf2ff;border-color:#90adf7;color:var(--blue)}
+.person-layer-stack{display:grid;gap:16px;margin-bottom:16px}
+.person-layer-card{background:#fff;border:1px solid var(--line);border-radius:13px;box-shadow:var(--shadow);overflow:hidden}
+.person-layer-head{padding:14px 18px;background:#fbfcfe;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.person-layer-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.person-layer-kpis{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.stat-pill{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:9px;background:#f4f7fc;border:1px solid var(--line);font-size:12px;color:#33405a}
+.stat-pill b{color:var(--ink)}
+.delta-pos{color:#117a59;font-weight:800}
+.delta-neg{color:#b8323e;font-weight:800}
+.person-layer-body{padding:16px 18px;display:grid;grid-template-columns:1.35fr 1fr;gap:16px;align-items:start}
+.person-subhead{font-size:12.5px;font-weight:800;color:#33405a;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.person-log-list{display:grid;gap:8px;max-height:260px;overflow-y:auto;padding-right:2px}
+.person-log-item{border:1px solid var(--line);border-radius:9px;padding:9px 11px;background:#fbfcfe;font-size:12px}
+.person-log-top{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px}
+.person-log-title{font-weight:700;color:var(--ink)}
+.person-log-note{color:#5a657d;font-size:11.5px;line-height:1.45}
 .toast-wrap{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:80;max-width:min(360px,calc(100vw - 32px));pointer-events:none}
 .toast{background:#17233d;color:#fff;padding:11px 15px;border-radius:10px;font-size:12.5px;font-weight:600;box-shadow:0 12px 30px rgba(16,27,51,.25);border-left:4px solid #7ea1ff;pointer-events:auto}
 .toast.ok{border-left-color:var(--green)}
@@ -180,7 +203,7 @@ textarea{min-height:72px;resize:vertical}
 
 @media(max-width:1100px){
  .kpis{grid-template-columns:repeat(2,1fr)}
- .two-col,.equal-col,.graph-layout,.skill-layout{grid-template-columns:1fr}
+ .two-col,.equal-col,.graph-layout,.skill-layout,.person-layer-body{grid-template-columns:1fr}
  .content{padding:20px 18px}
 }
 @media(max-width:700px){

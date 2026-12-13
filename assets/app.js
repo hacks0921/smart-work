@@ -17,11 +17,11 @@
   let authToken = sessionStorage.getItem(STORAGE_TOKEN_KEY) || '';
 
   // 대시보드 상태
-  let dashGranularity = 'week'; // 'day' | 'week' | 'month'
+  let dashGranularity = 'day'; // 'day' | 'week' | 'month'
   let dashAnchor = core.todayISO();
   let dashYear = Number(core.todayISO().slice(0, 4));
   let dashMetric = 'hours'; // 'hours' | 'count'
-  let dashTimelineMember = 'all';
+  let dashPersonFilter = 'all';
   let dashCache = null;
 
   // 연간계획 · 세부과제 상태
@@ -174,8 +174,8 @@
 
     const seriesDefs = metric === 'hours'
       ? [
-          { key: 'periodHours', label: '선택 기간 투입(h)', color: '#3867e8', unit: 'h' },
-          { key: 'totalHours', label: '누적 투입(h)', color: '#169b72', unit: 'h' }
+          { key: 'periodWorkHours', label: '기간 실근무(h)', color: '#169b72', unit: 'h' },
+          { key: 'periodHours', label: '일지 투입(h)', color: '#3867e8', unit: 'h' }
         ]
       : [
           { key: 'doneTasks', label: '완료 과제', color: '#169b72', unit: '' },
@@ -232,28 +232,20 @@
     return legend + `<div class="vchart-wrap"><svg class="vchart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="사람 간 업무 상호 비교 세로 막대 그래프">${grid}${bars}</svg></div>`;
   }
 
-  function renderTimelineWorkloadChart(d, metric, memberFilter) {
-    const buckets = d.buckets || [];
-    const members = memberFilter === 'all' ? d.memberComparison : d.memberComparison.filter(m => m.name === memberFilter);
-    if (!buckets.length || !members.length) return '<div class="empty">표시할 시계열 데이터가 없습니다.</div>';
+  function renderPersonDailyChart(m, d) {
+    const buckets = m.buckets || [];
+    if (!buckets.length) return '<div class="empty">표시할 일자 데이터가 없습니다.</div>';
 
-    const getVal = (m, bIdx) => {
-      const b = m.buckets[bIdx];
-      if (!b) return 0;
-      return metric === 'hours' ? (Number(b.hours) || 0) : (Number(b.logCount) || 0);
-    };
+    const vals = buckets.flatMap(b => [Number(b.workHours) || 0, Number(b.hours) || 0]);
+    const yMax = Math.max(10, Math.ceil(Math.max(1, ...vals) / 2) * 2);
 
-    const allVals = [];
-    buckets.forEach((_, bIdx) => members.forEach(m => allVals.push(getVal(m, bIdx))));
-    const rawMax = Math.max(1, ...allVals);
-    const yMax = metric === 'hours' ? Math.ceil(rawMax / 4) * 4 || 4 : Math.max(4, Math.ceil(rawMax));
-
-    const W = Math.max(580, buckets.length * Math.max(66, members.length * 14 + 24) + 70);
-    const H = 260;
-    const padL = 44;
-    const padR = 16;
-    const padT = 24;
-    const padB = 40;
+    const isDay = d.granularity === 'day';
+    const W = Math.max(460, buckets.length * (isDay ? 72 : 58) + 64);
+    const H = isDay ? 236 : 214;
+    const padL = 38;
+    const padR = 14;
+    const padT = 26;
+    const padB = isDay ? 56 : 38;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
 
@@ -261,53 +253,135 @@
     for (let step = 0; step <= 4; step++) {
       const val = (yMax / 4) * step;
       const y = padT + plotH - (plotH * step / 4);
-      const label = metric === 'hours' ? (Number.isInteger(val) ? val + 'h' : val.toFixed(1) + 'h') : String(Math.round(val));
+      const lbl = Number.isInteger(val) ? val + 'h' : val.toFixed(1) + 'h';
       grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#edf0f5" stroke-width="1"/>`;
-      grid += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="10.5" fill="#8a95a8">${label}</text>`;
+      grid += `<text x="${padL - 6}" y="${y + 3.5}" text-anchor="end" font-size="10" fill="#8a95a8">${lbl}</text>`;
     }
 
     const groupW = plotW / buckets.length;
-    const barGap = 2;
-    const maxCluster = groupW * 0.78;
-    const barW = Math.max(6, Math.min(24, Math.floor((maxCluster - (members.length - 1) * barGap) / members.length)));
-    const clusterW = members.length * barW + (members.length - 1) * barGap;
+    const barW = Math.max(9, Math.min(18, Math.floor((groupW * 0.68 - 4) / 2)));
+    const pairW = barW * 2 + 4;
 
     let bars = '';
-    buckets.forEach((b, bIdx) => {
-      const gx = padL + bIdx * groupW + groupW / 2;
-      const startX = gx - clusterW / 2;
-      members.forEach((m, mIdx) => {
-        const val = getVal(m, bIdx);
-        const bh = Math.max(val > 0 ? 3 : 0, (val / yMax) * plotH);
-        const bx = startX + mIdx * (barW + barGap);
-        const by = padT + plotH - bh;
-        bars += `<rect x="${bx}" y="${by}" width="${barW}" height="${bh}" rx="3" fill="${m.color}"><title>${esc(b.label)} · ${esc(m.name)}: ${val}${metric === 'hours' ? 'h' : '건'}</title></rect>`;
-        if (val > 0 && (members.length <= 2 || barW >= 12)) {
-          bars += `<text x="${bx + barW / 2}" y="${by - 4}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#33405a">${val}</text>`;
+    buckets.forEach((b, idx) => {
+      const gx = padL + idx * groupW + groupW / 2;
+      const startX = gx - pairW / 2;
+      if (b.isToday) {
+        bars += `<rect x="${padL + idx * groupW + 2}" y="${padT}" width="${groupW - 4}" height="${plotH}" rx="6" fill="#eff4ff"/>`;
+      } else if (b.isWeekend) {
+        bars += `<rect x="${padL + idx * groupW + 2}" y="${padT}" width="${groupW - 4}" height="${plotH}" rx="6" fill="#fafbfd"/>`;
+      }
+
+      const wh = Number(b.workHours) || 0;
+      const lh = Number(b.hours) || 0;
+      const whMeta = b.workType ? core.SCHEDULE_META[b.workType] : null;
+      const whColor = whMeta ? whMeta.color : '#169b72';
+
+      const whBarH = wh > 0 ? Math.max(4, (wh / yMax) * plotH) : 0;
+      const lhBarH = lh > 0 ? Math.max(4, (lh / yMax) * plotH) : 0;
+      const whY = padT + plotH - whBarH;
+      const lhY = padT + plotH - lhBarH;
+
+      const timeNote = b.startTime && b.endTime ? ` (${b.startTime}~${b.endTime})` : '';
+      bars += `<rect x="${startX}" y="${whY}" width="${barW}" height="${whBarH}" rx="3" fill="${whColor}"><title>${esc(b.label)} 근무시간: ${wh}h (${esc(b.workType || '미입력')}${esc(timeNote)})</title></rect>`;
+      bars += `<rect x="${startX + barW + 4}" y="${lhY}" width="${barW}" height="${lhBarH}" rx="3" fill="#3867e8"><title>${esc(b.label)} 업무일지: ${lh}h (${b.logCount}건 · 과제 ${b.taskCount}건)</title></rect>`;
+
+      if (wh > 0) {
+        bars += `<text x="${startX + barW / 2}" y="${whY - 4}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${whColor}">${wh}h</text>`;
+      }
+      if (lh > 0) {
+        bars += `<text x="${startX + barW + 4 + barW / 2}" y="${lhY - 4}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#2850c8">${lh}h</text>`;
+      }
+      if (b.taskCount > 0) {
+        const badgeY = Math.min(wh > 0 ? whY : padT + plotH, lh > 0 ? lhY : padT + plotH) - 16;
+        bars += `<text x="${gx}" y="${Math.max(11, badgeY)}" text-anchor="middle" font-size="9" font-weight="800" fill="#64748b">${b.taskCount}과제</text>`;
+      }
+
+      bars += `<text x="${gx}" y="${padT + plotH + 15}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${b.isToday ? '#3867e8' : '#33405a'}">${esc(isDay ? `${b.start.slice(8)}(${b.shortLabel})` : b.shortLabel)}</text>`;
+      if (isDay) {
+        const schShort = b.workType ? (whMeta ? whMeta.short : b.workType) : (b.isWeekend ? '' : '미입력');
+        const schColor = whMeta ? whMeta.color : '#94a3b8';
+        if (schShort) {
+          bars += `<text x="${gx}" y="${padT + plotH + 30}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${schColor}">${esc(schShort)}</text>`;
         }
-      });
-      bars += `<text x="${gx}" y="${padT + plotH + 17}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#475569">${esc(b.shortLabel)}</text>`;
+        if (b.startTime && b.endTime) {
+          bars += `<text x="${gx}" y="${padT + plotH + 43}" text-anchor="middle" font-size="8.5" fill="#64748b">${esc(b.startTime + '~' + b.endTime)}</text>`;
+        }
+      } else if (b.ftDays || b.vacDays || b.halfDays) {
+        const tag = [b.ftDays ? `FT${b.ftDays}` : '', b.vacDays ? `휴${b.vacDays}` : '', b.halfDays ? `반${b.halfDays}` : ''].filter(Boolean).join('/');
+        bars += `<text x="${gx}" y="${padT + plotH + 29}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#3867e8">${esc(tag)}</text>`;
+      }
     });
 
-    const legend = `<div class="vchart-legend">${members.map(m => `<span><i style="background:${m.color}"></i>${esc(m.name)}</span>`).join('')}</div>`;
-    return legend + `<div class="vchart-wrap"><svg class="vchart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="기간별 개인 업무량 세로 막대 그래프">${grid}${bars}</svg></div>`;
+    const legend = `<div class="vchart-legend">
+      <span><i style="background:#169b72"></i>실근무시간(h · 점심 1h 제외)</span>
+      <span><i style="background:#3867e8"></i>업무일지 투입(h)</span>
+      <span class="muted">막대 상단 숫자 = 진행 과제 건수</span>
+    </div>`;
+    return legend + `<div class="vchart-wrap"><svg class="vchart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(m.name)} 일자별 근무시간 및 업무일지 차트">${grid}${bars}</svg></div>`;
+  }
+
+  function renderPersonLayerCard(m, d) {
+    const schSum = m.scheduleSummary || {};
+    const schTags = core.SCHEDULE_TYPES
+      .filter(t => (schSum[t] || 0) > 0)
+      .map(t => {
+        const meta = core.SCHEDULE_META[t];
+        return `<span class="sch-badge ${meta ? meta.cls : ''}">${esc(t)} ${schSum[t]}</span>`;
+      }).join(' ');
+    const delta = Number(m.workHoursDelta) || 0;
+    const deltaHtml = delta > 0
+      ? `<span class="delta-pos">(+${delta}h)</span>`
+      : (delta < 0 ? `<span class="delta-neg">(${delta}h)</span>` : '<span class="muted">(기준 충족)</span>');
+
+    const logs = Array.isArray(m.periodLogs) ? m.periodLogs : [];
+    const logsHtml = logs.length
+      ? `<div class="person-log-list">${logs.map(l => `<div class="person-log-item">
+          <div class="person-log-top">
+            <span><b>${esc(l.logDate)}</b> · <span class="status ${statusClass(l.statusSnapshot)}">${esc(l.statusSnapshot || '진행')}</span></span>
+            <b>${l.hours}h</b>
+          </div>
+          <div class="person-log-title">${esc(l.taskTitle)}</div>
+          ${l.note ? `<div class="person-log-note">${esc(l.note)}</div>` : ''}
+        </div>`).join('')}</div>`
+      : '<div class="empty" style="padding:26px 12px">이 기간에 작성된 업무일지가 없습니다.</div>';
+
+    return `<div class="person-layer-card" style="border-left:4px solid ${m.color}">
+      <div class="person-layer-head">
+        <div class="person-layer-title">
+          <span class="dot-color" style="background:${m.color}"></span>
+          <b style="font-size:16px">${esc(m.name)}</b>
+          <span class="pill">${esc(m.role)}</span>
+          <span class="small-note">과제 ${m.totalTasks}건 (진행 ${m.inProgressTasks} · 완료 ${m.doneTasks}${m.delayedTasks ? ` · 지연 ${m.delayedTasks}` : ''})</span>
+        </div>
+        <div class="person-layer-kpis">
+          <span class="stat-pill">근무 <b>${m.periodWorkHours}h</b> / ${m.expectedWorkHours}h ${deltaHtml}</span>
+          <span class="stat-pill">일지 <b>${m.periodHours}h</b> (${m.periodLogCount}건)</span>
+          ${schTags || '<span class="sch-badge sch-none">근무 미입력</span>'}
+        </div>
+      </div>
+      <div class="person-layer-body">
+        <div>
+          <div class="person-subhead">
+            <span>${d.granularity === 'day' ? '주간 일자별' : (d.granularity === 'month' ? '월별' : '최근 6주')} 근무시간 · 과제 투입 흐름</span>
+            <span class="small-note">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)}</span>
+          </div>
+          ${renderPersonDailyChart(m, d)}
+        </div>
+        <div>
+          <div class="person-subhead">
+            <span>기간 업무일지 내역 (${logs.length}건)</span>
+            <button class="btn light xs" onclick="setPage('roadmap')">과제·일지 관리</button>
+          </div>
+          ${logsHtml}
+        </div>
+      </div>
+    </div>`;
   }
 
   function renderDashboardContent(d) {
     const s = d.summary;
-    const granLabel = dashGranularity === 'day' ? '일별 (선택 주 월~일)' : (dashGranularity === 'month' ? `월별 (${d.year}년)` : '주별 (최근 6주)');
-
-    const workloadTable = `<div class="table-wrap" style="margin-top:14px"><table>
-      <thead><tr><th>구성원</th>${d.buckets.map(b => `<th class="right">${esc(b.shortLabel)}</th>`).join('')}<th class="right">기간 합계</th></tr></thead>
-      <tbody>${d.memberComparison.map(m => `<tr>
-        <td><div class="person"><span class="dot-color" style="background:${m.color}"></span>${esc(m.name)}</div></td>
-        ${m.buckets.map(b => {
-          const val = dashMetric === 'hours' ? b.hours : b.logCount;
-          return `<td class="right">${val ? `<b>${val}${dashMetric === 'hours' ? 'h' : '건'}</b>` : '<span class="muted">-</span>'}</td>`;
-        }).join('')}
-        <td class="right"><b>${dashMetric === 'hours' ? m.periodHours + 'h' : m.periodLogCount + '건'}</b></td>
-      </tr>`).join('')}</tbody>
-    </table></div>`;
+    const granLabel = dashGranularity === 'day' ? '이번 주 일자별 (월~일)' : (dashGranularity === 'month' ? `월별 (${d.year}년)` : '주별 (최근 6주)');
 
     const goalCards = d.goalProgress.length
       ? `<div class="grid equal-col">${d.goalProgress.map(g => `<div class="card" style="cursor:pointer;border-top:4px solid ${g.color}" onclick="openGoalInRoadmap('${esc(g.id)}')">
@@ -332,19 +406,34 @@
       const meta = core.SCHEDULE_META[item.workType];
       const badgeCls = meta ? meta.cls : 'sch-none';
       const label = item.workType || '미입력';
+      const timeTxt = item.workType && item.workType !== '휴가' && item.startTime
+        ? ` <small class="muted">${esc(item.startTime)}~${esc(item.endTime)} (${item.workHours}h)</small>`
+        : (item.workType === '휴가' ? ' <small class="muted">0h</small>' : '');
       return `<div class="today-sch-chip" title="${esc(item.note || '')}">
         <span class="dot-color" style="background:${item.color}"></span>
         <b>${esc(item.name)}</b>
-        <span class="sch-badge ${badgeCls}">${esc(label)}</span>
+        <span class="sch-badge ${badgeCls}">${esc(label)}</span>${timeTxt}
       </div>`;
     }).join('');
 
+    const visibleMembers = dashPersonFilter === 'all'
+      ? d.memberComparison
+      : d.memberComparison.filter(m => m.name === dashPersonFilter);
+
+    const personFilterHtml = `<div class="person-filter-bar">
+      <span class="small-note" style="font-weight:700">개인별 층별화 보기:</span>
+      <button class="person-chip-btn ${dashPersonFilter === 'all' ? 'active' : ''}" onclick="setDashPersonFilter('all')">전체 (${d.memberComparison.length}명)</button>
+      ${d.memberComparison.map(m => `<button class="person-chip-btn ${dashPersonFilter === m.name ? 'active' : ''}" onclick="setDashPersonFilter('${esc(m.name)}')">
+        <span class="dot-color" style="background:${m.color}"></span>${esc(m.name)} <small class="muted">${m.periodWorkHours}h</small>
+      </button>`).join('')}
+    </div>`;
+
     return `
       <div class="grid kpis">
-        ${kpi('1년 메인 계획', s.goalCount + '건', `${d.year}년 기준`)}
+        ${kpi('기간 평균 실근무', (s.avgWorkHours || 0) + 'h', `기준 <strong>${s.expectedWorkHours || 0}h</strong> · 파트 총 ${s.totalWorkHours || 0}h`)}
+        ${kpi('FT · 휴가 · 반차 누적', `${s.totalFtDays || 0} / ${s.totalVacDays || 0} / ${s.totalHalfDays || 0}일`, `${granLabel} 전체 합계`)}
         ${kpi('세부 과제 완료', `${s.doneCount} / ${s.taskCount}건`, `<strong>${s.completionPct}%</strong> 완료 · 지연 ${s.delayedCount}건`)}
-        ${kpi('기간 업무량', dashMetric === 'hours' ? s.periodHours + 'h' : s.periodLogs + '건', `${d.rangeStart} ~ ${d.rangeEnd}`)}
-        ${kpi('과제 연결 고리', s.totalLinks + '개', `타인 협업 연결 <strong>${s.crossMemberLinks}개</strong>`)}
+        ${kpi('기간 업무일지', `${s.periodLogs}건 (${s.periodHours}h)`, `과제 연결고리 <strong>${s.totalLinks}개</strong>`)}
       </div>
 
       <div class="card" style="margin-bottom:16px">
@@ -355,24 +444,17 @@
         <div class="today-sch-bar">${todaySchHtml || '<span class="small-note">구성원 정보가 없습니다.</span>'}</div>
       </div>
 
-      <div class="card" style="margin-bottom:16px">
-        <div class="section-title">
-          <span>파트원 간 업무 상호 비교 <span class="section-meta">${dashMetric === 'hours' ? '기간 투입(h) vs 누적 투입(h)' : '완료 · 진행/계획 · 지연 건수'}</span></span>
-          <span class="small-note">세로 막대 높이로 개인별 진행/부하를 바로 비교합니다</span>
-        </div>
-        ${renderVerticalGroupedBarChart(d.memberComparison, dashMetric)}
+      ${personFilterHtml}
+      <div class="person-layer-stack">
+        ${visibleMembers.map(m => renderPersonLayerCard(m, d)).join('') || '<div class="card"><div class="empty">표시할 구성원이 없습니다.</div></div>'}
       </div>
 
       <div class="card" style="margin-bottom:16px">
         <div class="section-title">
-          <span>${granLabel} 개인별 업무량 비교 <span class="section-meta">${d.rangeStart} ~ ${d.rangeEnd}</span></span>
-          <select onchange="setDashTimelineMember(this.value)" aria-label="대상 구성원">
-            <option value="all" ${dashTimelineMember === 'all' ? 'selected' : ''}>전체 구성원 비교</option>
-            ${d.people.map(n => `<option value="${esc(n)}" ${dashTimelineMember === n ? 'selected' : ''}>${esc(n)}만 보기</option>`).join('')}
-          </select>
+          <span>파트원 전체 요약 비교 <span class="section-meta">${dashMetric === 'hours' ? '기간 실근무(h) vs 일지 투입(h)' : '완료 · 진행/계획 · 지연 건수'}</span></span>
+          <span class="small-note">개인별 근무시간 및 업무 부하 요약 비교</span>
         </div>
-        ${renderTimelineWorkloadChart(d, dashMetric, dashTimelineMember)}
-        ${workloadTable}
+        ${renderVerticalGroupedBarChart(d.memberComparison, dashMetric)}
       </div>
 
       <div class="card">
@@ -411,17 +493,17 @@
          <button class="btn secondary small" onclick="shiftDashAnchor(7)">다음 주 →</button>
          <span class="pill">기준 ${esc(dashAnchor)}</span>`;
 
-    return pageHead('DASHBOARD', '파트 업무 대시보드', '사람 간 업무량과 일/주/월 투입 흐름을 세로 막대로 비교합니다.',
+    return pageHead('DASHBOARD', '파트 업무 대시보드', '개인별 일자 근무시간(출근 8h 기준)·FT/휴가 누적·과제 건수와 주간 업무일지를 한눈에 파악합니다.',
       `<div class="row-actions"><button class="btn secondary" onclick="printCurrentPage()">인쇄 / PDF</button><button class="btn" onclick="setPage('roadmap')">＋ 세부 과제 등록</button></div>`) +
       `<div class="toolbar">
         <div class="tabs">
-          <button class="tab ${dashGranularity === 'day' ? 'active' : ''}" onclick="setDashGranularity('day')">일별</button>
-          <button class="tab ${dashGranularity === 'week' ? 'active' : ''}" onclick="setDashGranularity('week')">주별</button>
+          <button class="tab ${dashGranularity === 'day' ? 'active' : ''}" onclick="setDashGranularity('day')">일별 (1주일)</button>
+          <button class="tab ${dashGranularity === 'week' ? 'active' : ''}" onclick="setDashGranularity('week')">주별 (6주)</button>
           <button class="tab ${dashGranularity === 'month' ? 'active' : ''}" onclick="setDashGranularity('month')">월별</button>
         </div>
         <div class="tabs">
-          <button class="tab ${dashMetric === 'hours' ? 'active' : ''}" onclick="setDashMetric('hours')">투입 시간(h)</button>
-          <button class="tab ${dashMetric === 'count' ? 'active' : ''}" onclick="setDashMetric('count')">업무 건수</button>
+          <button class="tab ${dashMetric === 'hours' ? 'active' : ''}" onclick="setDashMetric('hours')">근무·투입 시간(h)</button>
+          <button class="tab ${dashMetric === 'count' ? 'active' : ''}" onclick="setDashMetric('count')">과제 건수</button>
         </div>
         ${navControls}
       </div>
@@ -1031,7 +1113,7 @@
           <div class="toolbar">
             <button class="btn secondary small" onclick="openChangePasswordModal()">비밀번호 변경</button>
             <button class="btn light small" onclick="exportMine()">내 데이터 JSON</button>
-            ${isPL() ? '<button class="btn secondary small" onclick="exportData()">전체 백업 JSON</button><button class="btn light small" onclick="triggerRestoreFile()">JSON 복원</button><button class="btn danger small" onclick="clearBusinessDataAction()">업무 데이터 초기화</button><input type="file" id="restoreFileInput" accept="application/json,.json" class="hidden" onchange="handleRestoreFile(this)">' : ''}
+            ${isPL() ? '<button class="btn secondary small" onclick="exportData()">전체 백업 JSON</button><button class="btn light small" onclick="triggerRestoreFile()">JSON 복원</button><button class="btn light small" onclick="seedSampleDataAction()">예시 데이터 채우기</button><button class="btn danger small" onclick="clearBusinessDataAction()">업무 데이터 초기화</button><input type="file" id="restoreFileInput" accept="application/json,.json" class="hidden" onchange="handleRestoreFile(this)">' : ''}
           </div>
           ${isPL() ? `<h4 style="margin:14px 0 6px">파트원 계정 관리 (PL)</h4><div id="accountList" class="small-note">불러오는 중…</div>
             <div class="toolbar" style="margin-top:8px">
@@ -1082,6 +1164,7 @@
       <th class="right nowrap">FT</th>
       <th class="right nowrap">휴가·반차</th>
       <th class="right nowrap">재택·출장</th>
+      <th class="right nowrap">누적 근무(h)</th>
     </tr>`;
 
     const tbody = rows.map(r => {
@@ -1098,13 +1181,19 @@
             day && day.isToday ? 'is-today' : (day && day.isWeekend ? 'is-weekend' : '')
           ].filter(Boolean).join(' ');
           const clickAttr = editable ? ` onclick="openScheduleCellModal('${esc(r.name)}','${esc(c.date)}')"` : '';
+          const timeHtml = c.workType
+            ? (c.workType === '휴가'
+                ? '<span class="sch-time-txt muted">0h</span>'
+                : `<span class="sch-time-txt">${c.startTime ? esc(c.startTime + '~' + c.endTime) + ' · ' : ''}${c.workHours}h</span>`)
+            : '';
           const noteHtml = c.note ? `<span class="sch-note-dot" title="${esc(c.note)}">${esc(c.note)}</span>` : '';
-          return `<td class="${cls}"${clickAttr} title="${esc(c.note || (editable ? '클릭하여 수정' : ''))}">${scheduleBadgeHtml(c.workType)}${noteHtml}</td>`;
+          return `<td class="${cls}"${clickAttr} title="${esc(c.note || (editable ? '클릭하여 수정' : ''))}">${scheduleBadgeHtml(c.workType)}${timeHtml}${noteHtml}</td>`;
         }).join('')}
         <td class="right"><b>${r.summary['출근'] || 0}</b></td>
         <td class="right"><b style="color:var(--blue)">${r.summary['FT'] || 0}</b></td>
         <td class="right"><b style="color:var(--red)">${vacSum}</b></td>
         <td class="right"><b>${extSum}</b></td>
+        <td class="right nowrap"><b>${r.totalWorkHours || 0}h</b><br><small class="muted">/ ${r.expectedWorkHours || 0}h</small></td>
       </tr>`;
     }).join('');
 
@@ -1119,7 +1208,7 @@
           <b style="color:var(--red)">${vac}</b>
         </td>`;
       }).join('')}
-      <td colspan="4" class="small-note right">단위: 일수</td>
+      <td colspan="5" class="small-note right">기본 출근 08:30~17:30 (점심 12:00~13:00 제외 8h)</td>
     </tr>`;
 
     return `
@@ -1179,6 +1268,37 @@
       `<div id="schBody"><div class="card"><div class="empty">근무계획을 불러오는 중…</div></div></div>`;
   }
 
+  function onScheduleTimeInput() {
+    const wt = $('schType') ? $('schType').value : '';
+    const st = $('schStart') ? $('schStart').value : '';
+    const en = $('schEnd') ? $('schEnd').value : '';
+    const box = $('schCalcHours');
+    if (!box) return;
+    if (!wt) {
+      box.textContent = '미입력 (0h · 기존 기록 삭제)';
+      return;
+    }
+    const hrs = core.calcWorkHours(wt, st, en);
+    box.innerHTML = wt === '휴가'
+      ? '<b>0h</b> (휴가)'
+      : `<b>${hrs}h</b> (점심 12:00~13:00 겹침 시간 자동 제외)`;
+  }
+
+  function onScheduleTypeChange() {
+    const wt = $('schType') ? $('schType').value : '';
+    const meta = core.SCHEDULE_META[wt];
+    const disableTime = !wt || wt === '휴가';
+    if ($('schStart')) {
+      $('schStart').value = meta ? meta.defaultStart : '';
+      $('schStart').disabled = disableTime;
+    }
+    if ($('schEnd')) {
+      $('schEnd').value = meta ? meta.defaultEnd : '';
+      $('schEnd').disabled = disableTime;
+    }
+    onScheduleTimeInput();
+  }
+
   function openScheduleCellModal(memberName, workDate) {
     const targetName = memberName || myDisplayName();
     if (!isPL() && targetName !== myDisplayName()) {
@@ -1186,12 +1306,23 @@
       return;
     }
     const targetDate = workDate || core.todayISO();
-    let existing = { workType: '출근', note: '' };
+    let existing = { workType: '출근', startTime: core.DEFAULT_WORK_START, endTime: core.DEFAULT_WORK_END, note: '' };
     if (schCache && Array.isArray(schCache.rows)) {
       const row = schCache.rows.find(r => r.name === targetName);
       const cell = row && row.cells.find(c => c.date === targetDate);
-      if (cell) existing = { workType: cell.workType || '', note: cell.note || '' };
+      if (cell) {
+        const initWt = cell.workType || '출근';
+        const meta = core.SCHEDULE_META[initWt] || {};
+        existing = {
+          workType: cell.workType || '',
+          startTime: cell.workType ? (cell.startTime || '') : (meta.defaultStart || core.DEFAULT_WORK_START),
+          endTime: cell.workType ? (cell.endTime || '') : (meta.defaultEnd || core.DEFAULT_WORK_END),
+          note: cell.note || ''
+        };
+      }
     }
+    const selType = existing.workType || '출근';
+    const disableTime = !selType || selType === '휴가';
     const members = (schCache && schCache.people) || loginPeople;
 
     openModal('근무계획 입력 · 수정', `<div class="form-grid">
@@ -1202,17 +1333,25 @@
       </div>
       <div class="form-item"><label>날짜</label><input id="schDate" type="date" class="field" value="${esc(targetDate)}" /></div>
       <div class="form-item"><label>근무 유형</label>
-        <select id="schType" class="field">
-          ${core.SCHEDULE_TYPES.map(t => `<option value="${esc(t)}" ${(existing.workType || '출근') === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
-          <option value="" ${existing.workType === '' ? '' : ''}>미입력 (기록 삭제)</option>
+        <select id="schType" class="field" onchange="onScheduleTypeChange()">
+          ${core.SCHEDULE_TYPES.map(t => `<option value="${esc(t)}" ${selType === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+          <option value="">미입력 (기록 삭제)</option>
         </select>
       </div>
-      <div class="form-item"><label>메모 (선택)</label><input id="schNote" class="field" value="${esc(existing.note)}" placeholder="예: 오전 반차, 유연근무, 외부 교육" /></div>
+      <div class="form-item"><label>예상 실근무시간</label>
+        <div id="schCalcHours" class="notice" style="margin:0;padding:8px 10px"></div>
+      </div>
+      <div class="form-item"><label>출근 시각 (기본 08:30)</label><input id="schStart" type="time" class="field" value="${esc(existing.startTime)}" ${disableTime ? 'disabled' : ''} oninput="onScheduleTimeInput()" /></div>
+      <div class="form-item"><label>퇴근 시각 (기본 17:30)</label><input id="schEnd" type="time" class="field" value="${esc(existing.endTime)}" ${disableTime ? 'disabled' : ''} oninput="onScheduleTimeInput()" /></div>
+      <div class="form-item full"><label>메모 (선택)</label><input id="schNote" class="field" value="${esc(existing.note)}" placeholder="예: 오전 반차, 유연근무(FT), 외부 교육" /></div>
     </div>`, () => {
+      const wt = $('schType').value;
       const body = {
         memberName: $('schMember').value,
         workDate: $('schDate').value,
-        workType: $('schType').value,
+        workType: wt,
+        startTime: wt && wt !== '휴가' ? $('schStart').value : '',
+        endTime: wt && wt !== '휴가' ? $('schEnd').value : '',
         note: $('schNote').value.trim()
       };
       if (!body.workDate) {
@@ -1228,6 +1367,7 @@
       });
       return true;
     });
+    onScheduleTimeInput();
   }
 
   function openScheduleModal() {
@@ -1246,7 +1386,14 @@
 
     const entries = schCache.days
       .filter(day => !day.isWeekend && !existingMap[day.date])
-      .map(day => ({ memberName: meName, workDate: day.date, workType: '출근', note: '' }));
+      .map(day => ({
+        memberName: meName,
+        workDate: day.date,
+        workType: '출근',
+        startTime: core.DEFAULT_WORK_START,
+        endTime: core.DEFAULT_WORK_END,
+        note: ''
+      }));
 
     if (!entries.length) {
       showToast('비어 있는 평일이 없습니다. 기존 입력값은 유지됩니다.', 'warn');
@@ -1257,17 +1404,22 @@
     if (!r.ok) { showToast(j.error || '일괄 입력 실패', 'err'); return; }
     invalidateAllCaches();
     render();
-    showToast(`${meName} 님의 비어 있는 평일 ${entries.length}일에 '출근'을 반영했습니다.`, 'ok');
+    showToast(`${meName} 님의 비어 있는 평일 ${entries.length}일에 '출근(08:30~17:30 · 8h)'을 반영했습니다.`, 'ok');
   }
 
   function exportScheduleCsv() {
     if (!schCache) return;
     const days = schCache.days || [];
-    const headers = ['구성원', ...days.map(d => `${d.date}(${d.weekday})`), ...core.SCHEDULE_TYPES];
+    const headers = ['구성원', ...days.map(d => `${d.date}(${d.weekday})`), ...core.SCHEDULE_TYPES, '누적근무시간(h)'];
     const rows = (schCache.rows || []).map(r => [
       r.name,
-      ...r.cells.map(c => c.note ? `${c.workType || '미입력'}(${c.note})` : (c.workType || '')),
-      ...core.SCHEDULE_TYPES.map(t => r.summary[t] || 0)
+      ...r.cells.map(c => {
+        if (!c.workType) return '';
+        const t = c.startTime && c.endTime ? `${c.workType} ${c.startTime}~${c.endTime}(${c.workHours}h)` : `${c.workType}(${c.workHours}h)`;
+        return c.note ? `${t} - ${c.note}` : t;
+      }),
+      ...core.SCHEDULE_TYPES.map(t => r.summary[t] || 0),
+      r.totalWorkHours || 0
     ]);
     downloadCsv(`근무계획_${schCache.mode === 'month' ? schCache.monthStr : schCache.anchorDate}.csv`, headers, rows);
   }
@@ -1643,6 +1795,20 @@
     showToast('업무 데이터를 깨끗하게 초기화했습니다. (구성원·계정 유지)', 'ok');
   }
 
+  async function seedSampleDataAction() {
+    if (!isPL()) return;
+    if (!confirm('6명(서종학, 박정수, 이정식, 이지민, 정영석, 최은혁)의 임의 예시 데이터(목표·과제·업무일지·근무계획·연결망·역량평가)를 채울까요?\n실행 전 backups/ 폴더에 pre-seed 백업이 자동 저장됩니다.')) return;
+    const r = await api('/api/admin/seed-sample-data', { method: 'POST', body: {} });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { showToast(j.error || '예시 데이터 채우기 실패', 'err'); return; }
+    if (Array.isArray(loginPeople)) {
+      loginPeople = [core.DEFAULT_ADMIN, ...core.DEFAULT_MEMBERS];
+    }
+    invalidateAllCaches();
+    render();
+    showToast('6명의 예시 업무·근무계획 데이터를 생성했습니다.', 'ok');
+  }
+
   function triggerRestoreFile() {
     if ($('restoreFileInput')) $('restoreFileInput').click();
   }
@@ -1973,7 +2139,7 @@
     printCurrentPage,
     setDashGranularity: g => { dashGranularity = g; dashCache = null; render(); },
     setDashMetric: m => { dashMetric = m; if (dashCache && $('dashBody')) $('dashBody').innerHTML = renderDashboardContent(dashCache); else render(); },
-    setDashTimelineMember: m => { dashTimelineMember = m; if (dashCache && $('dashBody')) $('dashBody').innerHTML = renderDashboardContent(dashCache); },
+    setDashPersonFilter: p => { dashPersonFilter = p; if (dashCache && $('dashBody')) $('dashBody').innerHTML = renderDashboardContent(dashCache); },
     shiftDashAnchor: days => { dashAnchor = core.addDaysISO(dashAnchor, days); dashYear = Number(dashAnchor.slice(0, 4)); dashCache = null; render(); },
     shiftDashYear: diff => { dashYear += diff; dashCache = null; render(); },
     resetDashToday: () => { dashAnchor = core.todayISO(); dashYear = Number(dashAnchor.slice(0, 4)); dashCache = null; render(); },
@@ -1983,6 +2149,8 @@
     setSchMonth: ym => { if (/^\d{4}-\d{2}$/.test(ym)) { schMonth = ym; schCache = null; render(); } },
     shiftSchWeek: days => { schAnchor = core.addDaysISO(schAnchor, days); schMonth = schAnchor.slice(0, 7); schCache = null; render(); },
     resetSchToday: () => { schAnchor = core.todayISO(); schMonth = schAnchor.slice(0, 7); schCache = null; render(); },
+    onScheduleTypeChange,
+    onScheduleTimeInput,
     openScheduleCellModal,
     openScheduleModal,
     bulkFillWeekdayWork,
@@ -2028,6 +2196,7 @@
     renameMemberPrompt,
     removeMemberPrompt,
     clearBusinessDataAction,
+    seedSampleDataAction,
     triggerRestoreFile,
     handleRestoreFile,
     exportMine,
