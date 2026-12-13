@@ -1059,7 +1059,10 @@
       <div class="table-wrap"><table><thead><tr><th style="width:140px">역량 항목</th><th>평가 기준</th></tr></thead>
         <tbody>${core.SKILL_GUIDES.map(g => `<tr><td><b>${esc(g.name)}</b></td><td style="white-space:normal;line-height:1.55">${esc(g.desc)}</td></tr>`).join('')}</tbody></table></div>
       <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th style="width:110px">등급</th><th>수준</th></tr></thead>
-        <tbody>${core.SCORE_GUIDE.map(x => `<tr><td><b>${esc(x[0])}</b></td><td style="white-space:normal">${esc(x[1])}</td></tr>`).join('')}</tbody></table></div>`;
+        <tbody>${core.SCORE_GUIDE.map(x => `<tr><td><b>${esc(x[0])}</b></td><td style="white-space:normal">${esc(x[1])}</td></tr>`).join('')}</tbody></table></div>
+      <div class="note" style="margin-top:12px">
+        <b>종합점수 산출 기준:</b> 6대 역량별 <b>자기평가 50% + 동료평가 평균 50%</b>로 합산합니다. (익명성 보호를 위해 동료평가 참여자가 <b>${core.MIN_PEER_DISCLOSURE_COUNT}명 미만</b>일 때는 동료 점수를 반영하지 않고 자기평가 100%로 표시됩니다.)
+      </div>`;
     openModal('역량 정의 및 1~5점 기준 가이드', bodyHtml, null, { hideSave: true });
   }
 
@@ -1227,6 +1230,11 @@
               <div class="comp-mini-box"><small>자기평균</small><b>${fmt(mean(self))}</b></div>
               <div class="comp-mini-box"><small>${peerReady ? '동료평균' : (targetMyVote ? '내 입력' : '동료평균')}</small><b>${peerReady ? fmt(mean(peer)) : (targetMyVote ? fmt(mean(targetMyVote.scores)) : '비공개')}</b></div>
               <div class="comp-mini-box" style="background:#edf2ff"><small>종합</small><b style="color:#315bd1">${fmt(mean(comp))}</b></div>
+            </div>
+            <div style="font-size:10.5px;color:var(--muted);background:#f8fafc;border:1px solid var(--line);border-radius:7px;padding:5px 8px;line-height:1.45">
+              ${peerReady
+                ? `<b>종합 산출:</b> 자기(50%) + 동료평균(50%) · <span style="color:var(--ink)">(${fmt(mean(self))} + ${fmt(mean(peer))}) ÷ 2 = <b>${fmt(mean(comp))}</b></span>`
+                : `<b>종합 산출:</b> 동료 ${core.MIN_PEER_DISCLOSURE_COUNT}명 이상 시 자기 50% + 동료 50% (현재 자기 100%)`}
             </div>
             <div class="comp-cert-strip">
               ${targetAcquired.map(c => `<span class="pill">${esc(c)}</span>`).join('')}
