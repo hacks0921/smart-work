@@ -141,6 +141,12 @@
 
   function setPage(p) {
     if (page !== p) destroyGraphIfAny();
+    // 연간계획에 새로 진입할 때는 이전 필터·검색어를 비워 목록이 바로 보이게 한다(메인 계획 필터는 대시보드 이동 용도로 유지).
+    if (p === 'roadmap' && page !== 'roadmap') {
+      roadOwnerFilter = '';
+      roadStatusFilter = '';
+      roadSearch = '';
+    }
     page = p;
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.page === p));
     render();
@@ -527,7 +533,7 @@
           <option value="">전체 상태</option>
           ${core.TASK_STATUSES.map(st => `<option value="${esc(st)}" ${roadStatusFilter === st ? 'selected' : ''}>${esc(st)}</option>`).join('')}
         </select>
-        <input class="field" id="roadSearchInput" autocomplete="off" value="${esc(roadSearch)}" placeholder="과제명·메모 검색..." oninput="onRoadSearchInput(this.value)">
+        <input class="field" id="roadSearchInput" type="search" name="road_task_query" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" value="${esc(roadSearch)}" placeholder="과제명·메모 검색..." oninput="onRoadSearchInput(this.value)">
         <button class="btn secondary small" onclick="resetRoadFilters()">초기화</button>
       </div>
       <div id="roadBody">${roadCache ? renderRoadmapContent(roadCache) : '<div class="card"><div class="empty">불러오는 중…</div></div>'}</div>`;

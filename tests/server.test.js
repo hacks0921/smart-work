@@ -926,6 +926,15 @@ test('test_클라이언트_전페이지렌더링스모크_오류없음', async (
     await waitUntil(() => getEl('roadBody').innerHTML.includes('goal-card'), '연간계획 로드');
     assert.equal(getEl('roadBody').innerHTML.includes('불러오지 못했습니다'), false);
 
+    // 브라우저 자동완성 등으로 검색어가 남아 있어도 연간계획 재진입 시 목록이 바로 보여야 함
+    sandbox.window.onRoadSearchInput('파트원');
+    assert.ok(getEl('roadBody').innerHTML.includes('조건에 맞는 세부 과제가 없습니다'), '검색어가 걸리면 빈 목록이어야 함(재현)');
+    sandbox.window.setPage('schedule');
+    sandbox.window.setPage('roadmap');
+    await waitUntil(() => !getEl('roadBody').innerHTML.includes('현재 필터가 적용 중입니다') && getEl('roadBody').innerHTML.includes('goal-card'), '연간계획 재진입 시 목록 즉시 표시');
+    assert.ok(getEl('roadBody').innerHTML.includes('AP4 DL Filtering 조건 개선'), '재진입 시 세부과제 행이 바로 보여야 함');
+    assert.equal(getEl('roadBody').innerHTML.includes('조건에 맞는 세부 과제가 없습니다'), false, '재진입 시 이전 검색 필터가 초기화되어야 함');
+
     // 4. 기술역량 페이지 렌더 검증
     sandbox.window.setPage('competency');
     await waitUntil(() => getEl('compBody').innerHTML.includes('comp-workspace'), '기술역량 로드');
