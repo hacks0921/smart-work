@@ -1015,10 +1015,22 @@
     return v ? Number(v).toFixed(2) : '—';
   }
 
-  function radarSvg(series) {
-    const cx = 210;
-    const cy = 185;
-    const R = 130;
+  const COMPACT_SKILL_LABELS = ['도메인', '설비', '시스템', '데이터', '자동화', 'AI/AX'];
+
+  /**
+   * 6개 기술역량 점수를 육각 방사형(레이더) SVG로 렌더링한다.
+   * @param {Array<{label:string, values:number[]}>} series
+   * @param {{compact?:boolean}} [options]
+   */
+  function radarSvg(series, options) {
+    const opts = options || {};
+    const compact = !!opts.compact;
+    const vw = compact ? 280 : 420;
+    const vh = compact ? 236 : 380;
+    const cx = compact ? 140 : 210;
+    const cy = compact ? 118 : 185;
+    const R = compact ? 74 : 130;
+    const labelFactor = compact ? 5.88 : 5.55;
     const n = core.SKILL_NAMES.length;
     const ang = i => -Math.PI / 2 + i * 2 * Math.PI / n;
     const pt = (i, v) => [cx + Math.cos(ang(i)) * R * (v / 5), cy + Math.sin(ang(i)) * R * (v / 5)];
@@ -1026,18 +1038,24 @@
     for (let level = 1; level <= 5; level++) {
       grid += `<polygon points="${core.SKILL_NAMES.map((_, i) => pt(i, level).join(',')).join(' ')}" fill="none" stroke="#e5eaf2" stroke-width="1"/>`;
     }
-    const axes = core.SKILL_NAMES.map((_, i) => {
+    const axes = core.SKILL_NAMES.map((fullName, i) => {
       const q = pt(i, 5);
-      const l = pt(i, 5.55);
-      return `<line x1="${cx}" y1="${cy}" x2="${q[0]}" y2="${q[1]}" stroke="#e5eaf2"/><text class="radar-label" x="${l[0]}" y="${l[1]}" text-anchor="middle" dominant-baseline="middle">${core.SKILL_NAMES[i]}</text>`;
+      const l = pt(i, labelFactor);
+      const text = compact ? (COMPACT_SKILL_LABELS[i] || fullName) : fullName;
+      return `<line x1="${cx}" y1="${cy}" x2="${q[0]}" y2="${q[1]}" stroke="#e5eaf2"/><text class="radar-label" x="${l[0]}" y="${l[1]}" text-anchor="middle" dominant-baseline="middle"><title>${esc(fullName)}</title>${esc(text)}</text>`;
     }).join('');
     const colors = ['#3867e8', '#e28a25'];
+    const strokeW = compact ? '2' : '2.5';
+    const dotR = compact ? 2.5 : 3;
     const shapes = series.map((s, k) => {
       const vals = s.values.map(v => Math.max(0, Math.min(5, v || 0)));
       if (!vals.some(v => v > 0)) return '';
-      return `<polygon points="${vals.map((v, i) => pt(i, v).join(',')).join(' ')}" fill="${colors[k]}" fill-opacity=".12" stroke="${colors[k]}" stroke-width="2.5" stroke-linejoin="round"/>`;
+      const pts = vals.map((v, i) => pt(i, v));
+      const poly = `<polygon points="${pts.map(p => p.join(',')).join(' ')}" fill="${colors[k]}" fill-opacity=".14" stroke="${colors[k]}" stroke-width="${strokeW}" stroke-linejoin="round"/>`;
+      const dots = pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="${dotR}" fill="${colors[k]}"/>`).join('');
+      return poly + dots;
     }).join('');
-    return `<svg class="radar-svg" viewBox="0 0 420 380" role="img" aria-label="기술역량 레이더 차트"><g>${grid}${axes}${shapes}</g></svg>`;
+    return `<svg class="radar-svg${compact ? ' compact' : ''}" viewBox="0 0 ${vw} ${vh}" role="img" aria-label="기술역량 레이더 차트"><g>${grid}${axes}${shapes}</g></svg>`;
   }
 
   function renderCompetencyContent(cData) {
@@ -1067,6 +1085,42 @@
     const comp = compositeFor(target);
     const profile = (cData.profiles && cData.profiles[target]) || core.createDefaultProfile();
     const canEditProfile = isPL() || target === myDisplayName();
+    const profileNorm = core.normalizeCertificationValues(profile.official, profile.certs);
+    const certCell = v => (v && v !== '미취득') ? `<span class="pill">${esc(v)}</span>` : '<span class="muted">미취득</span>';
+
+    const radarCardsHtml = people.map((personName, idx) => {
+      const pSelf = scoresFor(cData.self[personName]);
+      const pVotes = votesFor(personName);
+      const pReady = pVotes.length >= core.MIN_PEER_DISCLOSURE_COUNT;
+      const pPeer = pReady ? avgScores(disclosedFor(personName)) : core.SKILL_NAMES.map(() => 0);
+      const pComp = compositeFor(personName);
+      const pProfile = (cData.profiles && cData.profiles[personName]) || core.createDefaultProfile();
+      const pNorm = core.normalizeCertificationValues(pProfile.official, pProfile.certs);
+      const acquiredCerts = [pNorm.ax, pNorm.mas, pNorm.sixSigma].filter(v => v && v !== '미취득');
+      const color = core.MEMBER_COLORS[idx % core.MEMBER_COLORS.length];
+      const canEditCard = isPL() || personName === myDisplayName();
+      return `
+        <div class="radar-member-card${personName === target ? ' active' : ''}" onclick="setCompTarget('${esc(personName)}')">
+          <div class="radar-card-head">
+            <div class="radar-card-name">
+              <i class="radar-card-dot" style="background:${color}"></i>
+              <b>${esc(personName)}</b>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <span class="radar-card-score" title="종합 점수 (자기 50% · 동료 50%)">${fmt(mean(pComp))}</span>
+              ${canEditCard ? `<button type="button" class="btn light small" style="padding:3px 7px;font-size:11px" onclick="event.stopPropagation();openProfileEditor('${esc(personName)}')">자격</button>` : ''}
+            </div>
+          </div>
+          <div class="radar-card-certs">
+            ${acquiredCerts.length ? acquiredCerts.map(c => `<span class="pill">${esc(c)}</span>`).join('') : '<span class="muted">자격 미등록</span>'}
+          </div>
+          <div class="radar-card-chart">${radarSvg([{ label: '자기평가', values: pSelf }, { label: '동료평가', values: pPeer }], { compact: true })}</div>
+          <div class="radar-card-foot">
+            <span>자기 <b>${fmt(mean(pSelf))}</b></span>
+            <span>동료 <b>${pReady ? fmt(mean(pPeer)) : '비공개'}</b> (${pVotes.length}명)</span>
+          </div>
+        </div>`;
+    }).join('');
 
     setTimeout(syncEvalSliders, 0);
     return `
@@ -1077,37 +1131,52 @@
           <tbody>${core.SCORE_GUIDE.map(x => `<tr><td><b>${x[0]}</b></td><td style="white-space:normal">${x[1]}</td></tr>`).join('')}</tbody></table></div>
       </details></div>
 
-      <div class="toolbar">
-        <label><b>분석 대상</b></label>
-        <select id="skillTarget" onchange="setCompTarget(this.value)">${people.map(n => `<option ${n === target ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
-        <span class="pill">동료평가 ${votes.length}명${peerReady ? '' : ' · 3명 이상 공개'}</span>
-        ${canEditProfile ? `<button class="btn light small" onclick="openProfileEditor('${esc(target)}')">프로필 / 자격 편집</button>` : ''}
-      </div>
-
       <div class="card" style="margin-bottom:16px">
-        <div class="table-wrap"><table><thead><tr><th>AX Level</th><th>MAS</th><th>6시그마</th><th>기타 자격</th><th>상태</th></tr></thead>
-          <tbody>${(() => {
-            const norm = core.normalizeCertificationValues(profile.official, profile.certs);
-            const certCell = v => (v && v !== '미취득') ? `<span class="pill">${esc(v)}</span>` : '<span class="muted">미취득</span>';
-            return `<tr>
-              <td>${certCell(norm.ax)}</td>
-              <td>${certCell(norm.mas)}</td>
-              <td>${certCell(norm.sixSigma)}</td>
-              <td>${norm.otherCerts.length ? norm.otherCerts.map(c => `<span class="pill">${esc(c)}</span>`).join(' ') : '<span class="muted">없음</span>'}</td>
-              <td>${esc(profile.status || '')}</td>
-            </tr>`;
-          })()}</tbody></table></div>
+        <div class="radar-grid-head">
+          <div>
+            <h3 class="section-title" style="margin:0">파트원 전체 기술역량 레이더 (${people.length}명)</h3>
+            <div class="small-note" style="margin-top:3px">카드를 클릭하면 하단 상세 점수·자격 정보가 전환됩니다.</div>
+          </div>
+          <div class="legend" style="margin:0"><span><i style="background:#3867e8"></i>자기평가</span><span><i style="background:#e28a25"></i>동료평가 (3명 이상 공개)</span></div>
+        </div>
+        <div class="radar-grid">${radarCardsHtml}</div>
       </div>
 
       <div class="skill-layout">
-        <div class="card"><h3 class="section-title">${esc(target)} · 역량 레이더</h3>
-          <div class="radar-wrap">${radarSvg([{ label: '자기평가', values: self }, { label: '동료평가', values: peer }])}</div>
-          <div class="legend"><span><i style="background:#3867e8"></i>자기평가</span><span><i style="background:#e28a25"></i>동료평가 (3명 이상 공개)</span></div>
-          <div class="score-cards">
+        <div class="card">
+          <div class="toolbar" style="margin-bottom:12px">
+            <label><b>분석 대상</b></label>
+            <select id="skillTarget" onchange="setCompTarget(this.value)">${people.map(n => `<option ${n === target ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+            <span class="pill">동료평가 ${votes.length}명${peerReady ? '' : ' · 3명 이상 공개'}</span>
+            ${canEditProfile ? `<button class="btn light small" onclick="openProfileEditor('${esc(target)}')">프로필 / 자격 편집</button>` : ''}
+          </div>
+          <div class="table-wrap" style="margin-bottom:12px"><table><thead><tr><th>AX Level</th><th>MAS</th><th>6시그마</th><th>기타 자격</th><th>상태</th></tr></thead>
+            <tbody><tr>
+              <td>${certCell(profileNorm.ax)}</td>
+              <td>${certCell(profileNorm.mas)}</td>
+              <td>${certCell(profileNorm.sixSigma)}</td>
+              <td>${profileNorm.otherCerts.length ? profileNorm.otherCerts.map(c => `<span class="pill">${esc(c)}</span>`).join(' ') : '<span class="muted">없음</span>'}</td>
+              <td>${esc(profile.status || '')}</td>
+            </tr></tbody></table></div>
+          <div class="score-cards three">
             <div class="score-box"><small>자기평가 평균</small><b>${fmt(mean(self))}</b></div>
             <div class="score-box"><small>동료평가 평균</small><b>${peerReady ? fmt(mean(peer)) : '비공개'}</b></div>
+            <div class="score-box" style="background:#edf2ff"><small>종합 (자기50·동료50)</small><b style="color:#315bd1">${fmt(mean(comp))}</b></div>
           </div>
-          <div class="score-box" style="margin-top:10px;background:#edf2ff"><small>종합 점수 (자기 50% · 동료 50%)</small><b style="color:#315bd1;font-size:26px">${fmt(mean(comp))} <small style="display:inline;font-size:12px">/ 5.00</small></b></div>
+          <div class="skill-breakdown">
+            ${core.SKILL_NAMES.map((skillName, i) => {
+              const cv = comp[i] || 0;
+              const pct = Math.min(100, Math.max(0, (cv / 5) * 100));
+              return `
+                <div class="skill-bd-row">
+                  <div class="skill-bd-top">
+                    <b>${esc(skillName)}</b>
+                    <span>자기 ${fmt(self[i])} · 동료 ${peerReady ? fmt(peer[i]) : '비공개'} · <b>종합 ${fmt(cv)}</b></span>
+                  </div>
+                  <div class="skill-bd-bar"><i style="width:${pct.toFixed(0)}%"></i></div>
+                </div>`;
+            }).join('')}
+          </div>
         </div>
 
         <div class="card"><h3 class="section-title">평가 입력 <span class="pill" id="evalStatusBadge">불러오는 중</span></h3>
@@ -1125,7 +1194,7 @@
           <tbody>${people.map(n => {
             const a = compositeFor(n);
             const m = mean(a);
-            return `<tr><td><b>${esc(n)}</b></td>${a.map(v => `<td><span class="heat" style="background:${v >= 4 ? '#e2f5ed' : v >= 3 ? '#edf2ff' : v > 0 ? '#fff2dc' : '#f1f3f7'};color:${v >= 4 ? '#16845f' : v >= 3 ? '#315bd1' : v > 0 ? '#a56a12' : '#8993a5'}">${v ? v.toFixed(1) : '—'}</span></td>`).join('')}<td><b>${fmt(m)}</b></td></tr>`;
+            return `<tr style="cursor:pointer" onclick="setCompTarget('${esc(n)}')"><td><b>${esc(n)}</b></td>${a.map(v => `<td><span class="heat" style="background:${v >= 4 ? '#e2f5ed' : v >= 3 ? '#edf2ff' : v > 0 ? '#fff2dc' : '#f1f3f7'};color:${v >= 4 ? '#16845f' : v >= 3 ? '#315bd1' : v > 0 ? '#a56a12' : '#8993a5'}">${v ? v.toFixed(1) : '—'}</span></td>`).join('')}<td><b>${fmt(m)}</b></td></tr>`;
           }).join('')}</tbody>
         </table></div>
       </div>`;
