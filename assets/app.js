@@ -307,14 +307,6 @@
     const holidayBadge = d.todayHolidayName ? `<span class="holiday-tag" style="margin-left:6px">${esc(d.todayHolidayName)}</span>` : '';
     const hcSaving = Number(s.totalHeadcountSaving) || 0;
 
-    const goalRows = (d.goalProgress || []).length
-      ? d.goalProgress.map(g => `<div class="dash-goal" onclick="openGoalInRoadmap('${esc(g.id)}')" title="${esc(g.title)}">
-          <div class="dash-goal-top"><span>${esc(g.title)}</span><span>${g.completionPct}%</span></div>
-          <div class="dash-goal-bar"><i style="width:${Math.min(100, g.completionPct)}%;background:${esc(g.color || '#3867e8')}"></i></div>
-          <div class="small-note" style="margin-top:3px">완료 ${g.doneTasks}/${g.totalTasks}건${g.headcountSaving ? ` · 인원 효율화 <b>${g.headcountSaving}명</b>` : ''}</div>
-        </div>`).join('')
-      : '<div class="empty">등록된 27년 목표가 없습니다.</div>';
-
     return `
       <div class="dash-top">
         <div class="card">
@@ -337,14 +329,7 @@
             <span>근무실적 <span class="section-meta">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)} · 개인별 실근무(h)</span></span>
             <button class="btn light xs" onclick="setPage('schedule')">근무계획 ›</button>
           </div>
-          ${renderVerticalGroupedBarChart(members, 'work', { height: 175 })}
-        </div>
-        <div class="card">
-          <div class="section-title">
-            <span>27년 목표 진척 <span class="section-meta">인원 효율화 ${hcSaving}명</span></span>
-            <button class="btn light xs" onclick="setPage('roadmap')">관리</button>
-          </div>
-          ${goalRows}
+          ${renderVerticalGroupedBarChart(members, 'work', { height: 165 })}
         </div>
       </div>
 
@@ -354,7 +339,7 @@
             <span>주간 업무계획 현황 <span class="section-meta">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)} · 계획 vs 완료(건)</span></span>
             <button class="btn light xs" onclick="setPage('weekly')">주간업무 입력 ›</button>
           </div>
-          ${renderVerticalGroupedBarChart(members, 'plans', { height: 175 })}
+          ${renderVerticalGroupedBarChart(members, 'plans', { height: 165 })}
         </div>
       </div>`;
   }
