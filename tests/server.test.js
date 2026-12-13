@@ -1375,3 +1375,36 @@ test('test_주간업무댓글및개인알림API_댓글등록과PL지정시알림
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
   }
 });
+
+test('test_27년목표_인원효율화목표저장및대시보드Summary자동집계_정상동작', async () => {
+  const ctx = await startTestServer(null, { seedSample: false });
+  try {
+    const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
+    const adminToken = setup.json.token;
+    const yr = Number(core.todayISO().slice(0, 4));
+
+    const g1 = await apiReq(ctx.baseUrl, '/api/goals', {
+      method: 'POST',
+      token: adminToken,
+      body: { year: yr, title: '자동판정 고도화', category: '검사자동화', headcountSaving: 1.5 }
+    });
+    assert.equal(g1.status, 200);
+    assert.equal(g1.json.goal.headcountSaving, 1.5);
+
+    const g2 = await apiReq(ctx.baseUrl, '/api/goals', {
+      method: 'POST',
+      token: adminToken,
+      body: { year: yr, title: 'DL 필터링 확산', category: 'AI/DL 모델 개발', headcountSaving: 2.0 }
+    });
+    assert.equal(g2.status, 200);
+
+    const dash = await apiReq(ctx.baseUrl, `/api/dashboard?granularity=week&year=${yr}`, { token: adminToken });
+    assert.equal(dash.status, 200);
+    assert.equal(dash.json.summary.totalHeadcountSaving, 3.5);
+    assert.equal(dash.json.goalProgress.length, 2);
+    assert.equal(dash.json.goalProgress[0].headcountSaving, 1.5);
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(ctx.dataDir, { recursive: true, force: true });
+  }
+});

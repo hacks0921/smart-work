@@ -136,6 +136,18 @@ function openDatabase(options) {
     }
   }());
 
+  // 기존 DB의 yearly_goals 테이블에 인원 효율화 목표(headcount_saving) 컬럼이 없으면 자동 추가
+  (function ensureGoalColumns() {
+    try {
+      const cols = new Set(db.prepare('PRAGMA table_info(yearly_goals)').all().map(c => c.name));
+      if (!cols.has('headcount_saving')) {
+        db.exec('ALTER TABLE yearly_goals ADD COLUMN headcount_saving REAL NOT NULL DEFAULT 0;');
+      }
+    } catch (e) {
+      logger.warning('yearly_goals 인원 효율화 컬럼 자동 마이그레이션 실패', e);
+    }
+  }());
+
   let inTxDepth = 0;
   function runInTransaction(fn) {
     if (inTxDepth > 0) return fn();
@@ -234,13 +246,14 @@ function openDatabase(options) {
 
     const insGoal = db.prepare(
       `INSERT OR REPLACE INTO yearly_goals
-       (id, year, title, category, owner, description, target_metric, status, color, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       (id, year, title, category, owner, description, target_metric, headcount_saving, status, color, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
     const goalIds = new Set();
     (snap.goals || []).forEach((g, idx) => {
       if (!g || !g.id || !g.title) return;
       goalIds.add(g.id);
+      const hc = Math.max(0, Math.round((Number(g.headcountSaving) || 0) * 10) / 10);
       insGoal.run(
         g.id,
         Number(g.year) || Number(core.todayISO().slice(0, 4)),
@@ -249,6 +262,7 @@ function openDatabase(options) {
         g.owner || adminName,
         g.description || '',
         g.targetMetric || '',
+        hc,
         g.status || '진행',
         g.color || core.GOAL_COLORS[idx % core.GOAL_COLORS.length],
         g.sortOrder !== undefined ? g.sortOrder : idx + 1,
@@ -619,7 +633,7 @@ function openDatabase(options) {
   function getSnapshot() {
     const members = getMembers(false);
     const goals = db.prepare(
-      'SELECT id, year, title, category, owner, description, target_metric, status, color, sort_order, created_at, updated_at FROM yearly_goals ORDER BY year DESC, sort_order ASC, created_at ASC'
+      'SELECT id, year, title, category, owner, description, target_metric, headcount_saving, status, color, sort_order, created_at, updated_at FROM yearly_goals ORDER BY year DESC, sort_order ASC, created_at ASC'
     ).all().map(g => ({
       id: g.id,
       year: g.year,
@@ -628,6 +642,7 @@ function openDatabase(options) {
       owner: g.owner,
       description: g.description,
       targetMetric: g.target_metric,
+      headcountSaving: Math.max(0, Math.round((Number(g.headcount_saving) || 0) * 10) / 10),
       status: g.status,
       color: g.color,
       sortOrder: g.sort_order,
@@ -908,6 +923,7 @@ function openDatabase(options) {
       owner: ownerName,
       description: String(input.description || '').slice(0, core.MAX_MEMO_LEN),
       targetMetric: String(input.targetMetric || '').slice(0, 200),
+      headcountSaving: Math.max(0, Math.round((Number(input.headcountSaving) || 0) * 10) / 10),
       status: core.GOAL_STATUSES.includes(input.status) ? input.status : '진행',
       color: input.color || core.GOAL_COLORS[maxSort % core.GOAL_COLORS.length],
       sortOrder: maxSort + 1,
@@ -916,9 +932,9 @@ function openDatabase(options) {
     };
     db.prepare(
       `INSERT INTO yearly_goals
-       (id, year, title, category, owner, description, target_metric, status, color, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(goal.id, goal.year, goal.title, goal.category, goal.owner, goal.description, goal.targetMetric, goal.status, goal.color, goal.sortOrder, goal.createdAt, goal.updatedAt);
+       (id, year, title, category, owner, description, target_metric, headcount_saving, status, color, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(goal.id, goal.year, goal.title, goal.category, goal.owner, goal.description, goal.targetMetric, goal.headcountSaving, goal.status, goal.color, goal.sortOrder, goal.createdAt, goal.updatedAt);
     ensureDailyBackup();
     return goal;
   }
@@ -935,6 +951,9 @@ function openDatabase(options) {
       owner: cur.owner,
       description: input.description !== undefined ? String(input.description).slice(0, core.MAX_MEMO_LEN) : cur.description,
       targetMetric: input.targetMetric !== undefined ? String(input.targetMetric).slice(0, 200) : cur.target_metric,
+      headcountSaving: input.headcountSaving !== undefined
+        ? Math.max(0, Math.round((Number(input.headcountSaving) || 0) * 10) / 10)
+        : Math.max(0, Math.round((Number(cur.headcount_saving) || 0) * 10) / 10),
       status: input.status && core.GOAL_STATUSES.includes(input.status) ? input.status : cur.status,
       color: input.color || cur.color,
       sortOrder: cur.sort_order,
@@ -943,9 +962,9 @@ function openDatabase(options) {
     };
     db.prepare(
       `UPDATE yearly_goals
-       SET year=?, title=?, category=?, description=?, target_metric=?, status=?, color=?, updated_at=?
+       SET year=?, title=?, category=?, description=?, target_metric=?, headcount_saving=?, status=?, color=?, updated_at=?
        WHERE id=?`
-    ).run(next.year, next.title, next.category, next.description, next.targetMetric, next.status, next.color, next.updatedAt, id);
+    ).run(next.year, next.title, next.category, next.description, next.targetMetric, next.headcountSaving, next.status, next.color, next.updatedAt, id);
     ensureDailyBackup();
     return next;
   }

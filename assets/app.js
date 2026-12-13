@@ -214,20 +214,25 @@
           { key: 'periodPlanTotal', label: '계획 건수', color: '#3867e8', unit: '건' },
           { key: 'periodPlanDone', label: '완료 건수', color: '#169b72', unit: '건' }
         ]
-      : metric === 'hours'
+      : metric === 'work'
         ? [
-            { key: 'periodWorkHours', label: '기간 실근무(h)', color: '#169b72', unit: 'h' },
-            { key: 'periodHours', label: '일지 투입(h)', color: '#3867e8', unit: 'h' }
+            { key: 'periodWorkHours', label: '실근무(h)', color: '#169b72', unit: 'h' }
           ]
-        : [
-            { key: 'doneTasks', label: '완료 과제', color: '#169b72', unit: '' },
-            { key: 'inProgressTasks', label: '진행·계획', color: '#3867e8', unit: '' },
-            { key: 'delayedTasks', label: '지연 과제', color: '#d64d58', unit: '' }
-          ];
+        : metric === 'hours'
+          ? [
+              { key: 'periodWorkHours', label: '기간 실근무(h)', color: '#169b72', unit: 'h' },
+              { key: 'periodHours', label: '일지 투입(h)', color: '#3867e8', unit: 'h' }
+            ]
+          : [
+              { key: 'doneTasks', label: '완료 과제', color: '#169b72', unit: '' },
+              { key: 'inProgressTasks', label: '진행·계획', color: '#3867e8', unit: '' },
+              { key: 'delayedTasks', label: '지연 과제', color: '#d64d58', unit: '' }
+            ];
 
     const values = members.flatMap(m => seriesDefs.map(s => Number(m[s.key]) || 0));
     const rawMax = Math.max(1, ...values);
-    const yMax = metric === 'hours' ? Math.ceil(rawMax / 5) * 5 || 5 : Math.max(4, Math.ceil(rawMax));
+    const isHoursMetric = metric === 'hours' || metric === 'work';
+    const yMax = isHoursMetric ? Math.ceil(rawMax / 10) * 10 || 40 : Math.max(4, Math.ceil(rawMax));
 
     const W = Math.max(560, members.length * 110 + 90);
     const H = (opts && opts.height) || 270;
@@ -242,14 +247,14 @@
     for (let step = 0; step <= 4; step++) {
       const val = (yMax / 4) * step;
       const y = padT + plotH - (plotH * step / 4);
-      const label = metric === 'hours' ? (Number.isInteger(val) ? val + 'h' : val.toFixed(1) + 'h') : String(Math.round(val));
+      const label = isHoursMetric ? (Number.isInteger(val) ? val + 'h' : val.toFixed(1) + 'h') : String(Math.round(val));
       grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#edf0f5" stroke-width="1"/>`;
       grid += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="10.5" fill="#8a95a8">${label}</text>`;
     }
 
     const groupW = plotW / members.length;
-    const innerW = Math.min(groupW * 0.72, seriesDefs.length * 28);
-    const barW = Math.max(12, Math.floor((innerW - (seriesDefs.length - 1) * 4) / seriesDefs.length));
+    const innerW = Math.min(groupW * 0.72, seriesDefs.length === 1 ? 34 : seriesDefs.length * 28);
+    const barW = Math.max(14, Math.floor((innerW - (seriesDefs.length - 1) * 4) / seriesDefs.length));
     const totalBarsW = seriesDefs.length * barW + (seriesDefs.length - 1) * 4;
 
     let bars = '';
@@ -266,7 +271,16 @@
           bars += `<text x="${bx + barW / 2}" y="${by - 5}" text-anchor="middle" font-size="10" font-weight="700" fill="#33405a">${val}${s.unit}</text>`;
         }
       });
-      const subTxt = metric === 'plans' ? `달성률 ${m.periodPlanPct || 0}%` : `완료율 ${m.completionPct}%`;
+      let subTxt = `완료율 ${m.completionPct}%`;
+      if (metric === 'plans') {
+        subTxt = `달성률 ${m.periodPlanPct || 0}%`;
+      } else if (metric === 'work') {
+        const sc = m.scheduleSummary || {};
+        const workD = (sc['출근'] || 0) + (sc['재택'] || 0) + (sc['출장/교육'] || 0);
+        const ftD = sc['FT'] || 0;
+        const vacD = (sc['휴가'] || 0) + (sc['반차'] || 0);
+        subTxt = `출근 ${workD} · FT ${ftD}${vacD ? ' · 휴 ' + vacD : ''}`;
+      }
       bars += `<text x="${gx}" y="${padT + plotH + 18}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#172033">${esc(m.name)}</text>`;
       bars += `<text x="${gx}" y="${padT + plotH + 33}" text-anchor="middle" font-size="10" fill="#748096">${subTxt}</text>`;
     });
@@ -291,14 +305,15 @@
 
     const delayedCount = s.delayedCount || 0;
     const holidayBadge = d.todayHolidayName ? `<span class="holiday-tag" style="margin-left:6px">${esc(d.todayHolidayName)}</span>` : '';
+    const hcSaving = Number(s.totalHeadcountSaving) || 0;
 
     const goalRows = (d.goalProgress || []).length
       ? d.goalProgress.map(g => `<div class="dash-goal" onclick="openGoalInRoadmap('${esc(g.id)}')" title="${esc(g.title)}">
           <div class="dash-goal-top"><span>${esc(g.title)}</span><span>${g.completionPct}%</span></div>
           <div class="dash-goal-bar"><i style="width:${Math.min(100, g.completionPct)}%;background:${esc(g.color || '#3867e8')}"></i></div>
-          <div class="small-note" style="margin-top:4px">완료 ${g.doneTasks}/${g.totalTasks}건</div>
+          <div class="small-note" style="margin-top:3px">완료 ${g.doneTasks}/${g.totalTasks}건${g.headcountSaving ? ` · 인원 효율화 <b>${g.headcountSaving}명</b>` : ''}</div>
         </div>`).join('')
-      : '<div class="empty">등록된 연간 KPI가 없습니다.</div>';
+      : '<div class="empty">등록된 27년 목표가 없습니다.</div>';
 
     return `
       <div class="dash-top">
@@ -309,27 +324,37 @@
           </div>
           <div class="dash-today-chips">${todayChips || '<span class="small-note">구성원 정보가 없습니다.</span>'}</div>
         </div>
+        ${kpi('27년 목표', `${s.doneCount || 0} / ${s.taskCount || 0}건 <span class="status s-blue" style="vertical-align:middle;margin-left:4px">진행중</span>`,
+          `인원 효율화 <strong style="color:var(--blue)">${hcSaving}명</strong> · 완료율 <strong>${s.completionPct || 0}%</strong>${delayedCount ? ` · 지연 <strong style="color:var(--red)">${delayedCount}건</strong>` : ''}`,
+          '', delayedCount ? 'kpi-warn' : '')}
         ${kpi('이번 주 업무계획', `${s.periodPlanDone || 0} / ${s.periodPlanTotal || 0}건`,
           `달성률 <strong>${s.periodPlanPct || 0}%</strong> · 미완료 ${s.periodPlanPending || 0}건`)}
-        ${kpi('KPI 세부 과제', `${s.doneCount || 0} / ${s.taskCount || 0}건`,
-          `<strong>${s.completionPct || 0}%</strong> 완료 · 지연 <strong style="color:${delayedCount ? 'var(--red)' : 'inherit'}">${delayedCount}건</strong>`,
-          '', delayedCount ? 'kpi-warn' : '')}
       </div>
 
       <div class="dash-main">
         <div class="card">
           <div class="section-title">
-            <span>주간 업무계획 현황 <span class="section-meta">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)} · 계획 vs 완료(건)</span></span>
-            <button class="btn light xs" onclick="setPage('weekly')">주간업무 입력 ›</button>
+            <span>근무실적 <span class="section-meta">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)} · 개인별 실근무(h)</span></span>
+            <button class="btn light xs" onclick="setPage('schedule')">근무계획 ›</button>
           </div>
-          ${renderVerticalGroupedBarChart(members, 'plans', { height: 205 })}
+          ${renderVerticalGroupedBarChart(members, 'work', { height: 175 })}
         </div>
         <div class="card">
           <div class="section-title">
-            <span>${esc(d.year)}년 KPI 진척</span>
+            <span>27년 목표 진척 <span class="section-meta">인원 효율화 ${hcSaving}명</span></span>
             <button class="btn light xs" onclick="setPage('roadmap')">관리</button>
           </div>
           ${goalRows}
+        </div>
+      </div>
+
+      <div class="dash-bottom">
+        <div class="card">
+          <div class="section-title">
+            <span>주간 업무계획 현황 <span class="section-meta">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)} · 계획 vs 완료(건)</span></span>
+            <button class="btn light xs" onclick="setPage('weekly')">주간업무 입력 ›</button>
+          </div>
+          ${renderVerticalGroupedBarChart(members, 'plans', { height: 175 })}
         </div>
       </div>`;
   }
@@ -364,7 +389,7 @@
 
   function dashboard() {
     setTimeout(loadDashboard, 0);
-    return pageHead('DASHBOARD', '대시보드', '오늘 근무 · 이번 주 업무계획 달성 · 연간 KPI 진척을 한눈에 확인합니다.',
+    return pageHead('DASHBOARD', '대시보드', '오늘 근무 · 27년 목표 요약 · 근무실적 · 주간업무계획 현황을 한눈에 확인합니다.',
       `<div class="dash-head-right">
         ${formatTodayBadgeHtml()}
         <div class="row-actions">
@@ -445,7 +470,15 @@
     const filteredTasks = filterRoadTasks(dataObj.tasks || []);
     const allTasksCount = (dataObj.tasks || []).length;
     const hasTaskFilter = Boolean(roadGoalFilter || roadOwnerFilter || roadStatusFilter || roadSearch.trim());
-    let html = '';
+    const goalIdsInView = new Set(goals.map(g => g.id));
+    const viewGoalTasks = (dataObj.tasks || []).filter(t => !goals.length || (t.goalId && goalIdsInView.has(t.goalId)));
+    const sumDoneTasks = viewGoalTasks.filter(t => t.status === '완료').length;
+    const sumHeadcount = Math.round(goals.reduce((acc, g) => acc + (Number(g.headcountSaving) || 0), 0) * 10) / 10;
+    let html = `<div class="road-summary-bar">
+      <div class="road-summary-pill"><span>목표 건수</span><b>${goals.length}건</b></div>
+      <div class="road-summary-pill"><span>세부 과제</span><b>${sumDoneTasks} / ${viewGoalTasks.length}건 진행중</b></div>
+      <div class="road-summary-pill accent"><span>인원 효율화 목표</span><b>${sumHeadcount}명</b></div>
+    </div>`;
     if (hasTaskFilter && filteredTasks.length < allTasksCount) {
       html += `<div class="notice" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
         <span>현재 필터가 적용 중입니다 (전체 ${allTasksCount}건 중 ${filteredTasks.length}건 표시).</span>
@@ -466,6 +499,7 @@
             <div class="goal-title-row">
               <span class="pill">${esc(g.year)}년 · ${esc(g.category)}</span>
               <span class="status ${statusClass(g.status)}">${esc(g.status)}</span>
+              ${g.headcountSaving ? `<span class="pill" style="background:#e8f7f1;color:#117a59">인원 효율화 ${g.headcountSaving}명</span>` : ''}
               <b style="font-size:16px">${esc(g.title)}</b>
             </div>
             <div class="small-note" style="margin-top:6px">
@@ -491,7 +525,7 @@
       const orphans = filteredTasks.filter(t => !t.goalId || !(dataObj.goals || []).some(g => g.id === t.goalId));
       if (orphans.length) {
         html += `<div class="goal-card">
-          <div class="goal-head"><div><b>KPI 미연결 세부 과제</b> <span class="small-note">${orphans.length}건</span></div>
+          <div class="goal-head"><div><b>27년 목표 미연결 세부 과제</b> <span class="small-note">${orphans.length}건</span></div>
             <button class="btn light small" onclick="openTaskModal(null,'')">＋ 세부과제</button>
           </div>
           <div class="goal-body"><div class="table-wrap"><table>
@@ -502,7 +536,7 @@
       }
     }
 
-    return html || '<div class="card"><div class="empty">표시할 KPI 및 세부 과제가 없습니다.</div></div>';
+    return html || '<div class="card"><div class="empty">표시할 27년 목표 및 세부 과제가 없습니다.</div></div>';
   }
 
   function syncRoadmapFilterControls(dataObj) {
@@ -512,7 +546,7 @@
     }
     const goalSel = $('roadGoalFilterSel');
     if (goalSel) {
-      goalSel.innerHTML = `<option value="">전체 KPI</option>${goalsList.map(g => `<option value="${esc(g.id)}" ${roadGoalFilter === g.id ? 'selected' : ''}>[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}`;
+      goalSel.innerHTML = `<option value="">전체 목표</option>${goalsList.map(g => `<option value="${esc(g.id)}" ${roadGoalFilter === g.id ? 'selected' : ''}>[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}`;
       goalSel.value = roadGoalFilter || '';
     }
     if ($('roadYearSel')) $('roadYearSel').value = roadYear ? String(roadYear) : '';
@@ -560,12 +594,12 @@
     const years = [curYr - 1, curYr, curYr + 1];
     const goalsList = roadCache ? roadCache.goals : [];
 
-    return pageHead('ANNUAL KPI', 'KPI 관리', '연간 인사평가 목표(KPI)와 세부 실행 과제를 등록하고 진척 현황을 관리합니다.',
+    return pageHead('27 GOAL', '27년 목표', '27년 목표(과제 건수·인원 효율화 목표)와 하부 세부 실행 과제를 등록하고 진척 현황을 관리합니다.',
       `<div class="row-actions">
         <button class="btn secondary" onclick="printCurrentPage()">인쇄 / PDF</button>
-        <button class="btn light" onclick="exportRoadmapCsv()">KPI CSV</button>
+        <button class="btn light" onclick="exportRoadmapCsv()">목표 CSV</button>
         <button class="btn secondary" onclick="openTaskModal()">＋ 세부 과제 추가</button>
-        ${isPL() ? '<button class="btn" onclick="openGoalModal()">＋ KPI 추가</button>' : ''}
+        ${isPL() ? '<button class="btn" onclick="openGoalModal()">＋ 27년 목표 추가</button>' : ''}
       </div>`) +
       `<div class="filter-bar">
         <select id="roadYearSel" autocomplete="off" onchange="setRoadYear(this.value)">
@@ -573,7 +607,7 @@
           ${years.map(y => `<option value="${y}" ${String(roadYear) === String(y) ? 'selected' : ''}>${y}년</option>`).join('')}
         </select>
         <select id="roadGoalFilterSel" autocomplete="off" onchange="setRoadGoalFilter(this.value)">
-          <option value="">전체 KPI</option>
+          <option value="">전체 목표</option>
           ${goalsList.map(g => `<option value="${esc(g.id)}" ${roadGoalFilter === g.id ? 'selected' : ''}>[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}
         </select>
         <select id="roadOwnerFilterSel" autocomplete="off" onchange="setRoadOwnerFilter(this.value)">
@@ -2229,7 +2263,7 @@
     openModal('PL 과제 지정 · 주간계획 작성 요청', `<div class="form-grid">
       <div class="form-item"><label>담당 구성원 *</label><select id="wpAssignMember">${members.map(m => `<option value="${esc(m)}" ${m === initMember ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
       <div class="form-item"><label>작성 요청일 *</label><input class="field" type="date" id="wpAssignDate" value="${esc(initDate)}"></div>
-      <div class="form-item full"><label>연결 KPI</label><select id="wpAssignGoal"><option value="">KPI 미연결 (일반)</option>${goalsList.map(g => `<option value="${esc(g.id)}">[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}</select></div>
+      <div class="form-item full"><label>연결 27년 목표</label><select id="wpAssignGoal"><option value="">목표 미연결 (일반)</option>${goalsList.map(g => `<option value="${esc(g.id)}">[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}</select></div>
       <div class="form-item full"><label>지정 과제명 *</label><input class="field" id="wpAssignTitle" placeholder="예: AP4 검사 오검 재검증 및 기준안 도출"></div>
       <div class="form-item full"><label>PL 요청 메모 (선택)</label><textarea id="wpAssignNote" placeholder="계획/결과 작성 시 꼭 포함할 내용이나 기한 안내를 입력하세요."></textarea></div>
     </div>`, null);
@@ -2548,9 +2582,9 @@
 
       <div class="wp-meta-bar wp-meta-rows">
         <div class="wp-meta-row">
-          <label class="wp-meta-lbl" for="wpEditGoal">KPI :</label>
+          <label class="wp-meta-lbl" for="wpEditGoal">목표 :</label>
           <select id="wpEditGoal" ${!isOwner ? 'disabled' : ''}>
-            <option value="">KPI 미연결 (일반)</option>
+            <option value="">목표 미연결 (일반)</option>
             ${goalsList.map(g => `<option value="${esc(g.id)}" ${curGoalId === g.id ? 'selected' : ''}>[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}
           </select>
           <div class="wp-meta-actions">
@@ -2721,27 +2755,29 @@
   }
 
   async function openGoalModal(goalId) {
-    if (!isPL()) { showToast('KPI(연간 인사평가 목표)는 PL만 등록·수정할 수 있습니다.', 'warn'); return; }
+    if (!isPL()) { showToast('27년 목표는 PL만 등록·수정할 수 있습니다.', 'warn'); return; }
     const existing = goalId && roadCache ? roadCache.goals.find(g => g.id === goalId) : null;
-    openModal(existing ? 'KPI 수정' : 'KPI 등록', `<div class="form-grid">
+    openModal(existing ? '27년 목표 수정' : '27년 목표 등록', `<div class="form-grid">
       <div class="form-item"><label>연도</label><input class="field" type="number" id="gYear" value="${existing ? existing.year : (roadYear || Number(core.todayISO().slice(0, 4)))}"></div>
       <div class="form-item"><label>업무 유형</label><select id="gCat">${core.CATEGORIES.map(c => `<option ${existing && existing.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
-      <div class="form-item full"><label>KPI 목표명 *</label><input class="field" id="gTitle" value="${existing ? esc(existing.title) : ''}" placeholder="예: AI/DL 기반 검사 오검·미검 획기적 개선"></div>
-      <div class="form-item"><label>달성 기준 / 목표 지표(KPI)</label><input class="field" id="gMetric" value="${existing ? esc(existing.targetMetric || '') : ''}" placeholder="예: 재검률 30% 절감"></div>
+      <div class="form-item full"><label>목표명 *</label><input class="field" id="gTitle" value="${existing ? esc(existing.title) : ''}" placeholder="예: AI/DL 기반 검사 오검·미검 획기적 개선"></div>
+      <div class="form-item"><label>달성 기준 / 목표 지표</label><input class="field" id="gMetric" value="${existing ? esc(existing.targetMetric || '') : ''}" placeholder="예: 재검률 30% 절감"></div>
+      <div class="form-item"><label>인원 효율화 목표 (명)</label><input class="field" type="number" step="0.1" min="0" id="gHeadcount" value="${existing && existing.headcountSaving ? existing.headcountSaving : ''}" placeholder="예: 1.5"></div>
       <div class="form-item"><label>상태</label><select id="gStatus">${core.GOAL_STATUSES.map(s => `<option ${(existing ? existing.status : '진행') === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
-      <div class="form-item full"><label>평가 기준 및 추진 내용</label><textarea id="gDesc" placeholder="연간 인사평가 목표와 기대 효과">${existing ? esc(existing.description || '') : ''}</textarea></div>
+      <div class="form-item full"><label>평가 기준 및 추진 내용</label><textarea id="gDesc" placeholder="27년 목표와 기대 효과">${existing ? esc(existing.description || '') : ''}</textarea></div>
     </div>`, null);
 
     let saving = false;
     modalAction = () => {
       if (saving) return false;
       const title = $('gTitle').value.trim();
-      if (!title) { showToast('KPI 목표명을 입력해 주세요.', 'warn'); return false; }
+      if (!title) { showToast('목표명을 입력해 주세요.', 'warn'); return false; }
       const body = {
         year: Number($('gYear').value),
         category: $('gCat').value,
         title,
         targetMetric: $('gMetric').value.trim(),
+        headcountSaving: Number($('gHeadcount').value) || 0,
         status: $('gStatus').value,
         description: $('gDesc').value.trim()
       };
@@ -3225,9 +3261,9 @@
     initUser();
     const crumbs = {
       dashboard: '대시보드',
+      roadmap: '27년 목표',
       schedule: '근무계획',
-      weekly: '주간업무 계획',
-      roadmap: 'KPI',
+      weekly: '주간업무계획',
       graph: '과제 연결망',
       competency: '기술역량',
       settings: '설정'

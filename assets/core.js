@@ -697,6 +697,7 @@
         category: g.category || '기타',
         status: g.status || '진행',
         targetMetric: g.targetMetric || '',
+        headcountSaving: roundHours(Number(g.headcountSaving) || 0),
         color: g.color || GOAL_COLORS[idx % GOAL_COLORS.length],
         totalTasks: gTasks.length,
         doneTasks: done,
@@ -757,6 +758,8 @@
     const periodPlanDoneAll = memberComparison.reduce((s, m) => s + (m.periodPlanDone || 0), 0);
     const periodPlanPendingAll = Math.max(0, periodPlanTotalAll - periodPlanDoneAll);
     const periodPlanPctAll = periodPlanTotalAll ? Math.round(periodPlanDoneAll / periodPlanTotalAll * 100) : 0;
+    const totalHeadcountSaving = roundHours(goals.reduce((s, g) => s + (Number(g.headcountSaving) || 0), 0));
+    const achievedHeadcountSaving = roundHours(goals.filter(g => g.status === '완료').reduce((s, g) => s + (Number(g.headcountSaving) || 0), 0));
 
     return {
       granularity,
@@ -799,7 +802,9 @@
         periodPlanTotal: periodPlanTotalAll,
         periodPlanDone: periodPlanDoneAll,
         periodPlanPending: periodPlanPendingAll,
-        periodPlanPct: periodPlanPctAll
+        periodPlanPct: periodPlanPctAll,
+        totalHeadcountSaving,
+        achievedHeadcountSaving
       }
     };
   }
@@ -1278,6 +1283,7 @@
         owner: DEFAULT_ADMIN,
         description: 'AP4 DL Filtering 고도화 및 비결함(Non-killer) 판정 자동화로 재검률 축소',
         targetMetric: '재검률 30% 이상 절감',
+        headcountSaving: 1.5,
         status: '진행',
         color: GOAL_COLORS[0],
         sortOrder: 1
@@ -1290,6 +1296,7 @@
         owner: DEFAULT_ADMIN,
         description: 'PI 돌출 검사 자동판정 및 ADJ Recipe 최적화로 운영 공수 절감',
         targetMetric: '자동판정 적용율 85% 달성',
+        headcountSaving: 1.0,
         status: '진행',
         color: GOAL_COLORS[1],
         sortOrder: 2
@@ -1302,6 +1309,7 @@
         owner: DEFAULT_ADMIN,
         description: 'Spotfire 실시간 품질 모니터링 대시보드 구축 및 신규 인력 온보딩',
         targetMetric: '이슈 대응 리드타임 40% 단축',
+        headcountSaving: 0.5,
         status: '진행',
         color: GOAL_COLORS[2],
         sortOrder: 3

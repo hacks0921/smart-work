@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS yearly_goals (
   owner TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   target_metric TEXT NOT NULL DEFAULT '',
+  headcount_saving REAL NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT '진행',
   color TEXT NOT NULL DEFAULT '#3867e8',
   sort_order INTEGER NOT NULL DEFAULT 0,
