@@ -198,8 +198,8 @@ test('test_자격인증정규화_드롭박스옵션매핑및6시그마추출_정
     ['6시그마 MBB', 'Spotfire Expert']
   );
   assert.equal(n1.ax, 'AX Level 2');
-  assert.equal(n1.mas, 'MAS 익스퍼트');
-  assert.equal(n1.sixSigma, '6시그마 MBB');
+  assert.equal(n1.mas, 'MAS Expert');
+  assert.equal(n1.sixSigma, '6 Sigma MBB');
   assert.deepEqual(n1.otherCerts, ['Spotfire Expert']);
 
   const n2 = core.normalizeCertificationValues(
@@ -207,8 +207,8 @@ test('test_자격인증정규화_드롭박스옵션매핑및6시그마추출_정
     ['6시그마 BB']
   );
   assert.equal(n2.ax, '미취득');
-  assert.equal(n2.mas, 'MAS 베이직');
-  assert.equal(n2.sixSigma, '6시그마 BB');
+  assert.equal(n2.mas, 'MAS Basic');
+  assert.equal(n2.sixSigma, '6 Sigma BB');
   assert.deepEqual(n2.otherCerts, []);
 });
 

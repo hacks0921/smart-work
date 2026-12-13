@@ -3255,8 +3255,8 @@
       <div class="form-item"><label>상태 메모</label><input class="field" id="pfStatus" value="${esc(cur.status || '')}"></div>
       <div class="form-item"><label>AX Level</label><select class="field" id="pfAx">${selectOpts(core.AX_LEVEL_OPTIONS, norm.ax)}</select></div>
       <div class="form-item"><label>MAS</label><select class="field" id="pfMas">${selectOpts(core.MAS_LEVEL_OPTIONS, norm.mas)}</select></div>
-      <div class="form-item"><label>6시그마</label><select class="field" id="pfSixSigma">${selectOpts(core.SIX_SIGMA_OPTIONS, norm.sixSigma)}</select></div>
-      <div class="form-item"><label>기타 자격 / 인증 (쉼표로 구분)</label><input class="field" id="pfCerts" value="${esc(norm.otherCerts.join(', '))}" placeholder="예: Spotfire Expert, SQLD"></div>
+      <div class="form-item"><label>6 Sigma</label><select class="field" id="pfSixSigma">${selectOpts(core.SIX_SIGMA_OPTIONS, norm.sixSigma)}</select></div>
+      <div class="form-item"><label>기타 자격 / 인증 (쉼표로 구분)</label><input class="field" id="pfCerts" value="${esc(norm.otherCerts.join(', '))}" placeholder="예: 빅데이터분석기사, ADsP, SQLD"></div>
     </div>`, null);
 
     modalAction = () => {

@@ -101,8 +101,8 @@
   }
 
   const AX_LEVEL_OPTIONS = ['미취득', 'AX Level 1', 'AX Level 2', 'AX Level 3'];
-  const MAS_LEVEL_OPTIONS = ['미취득', 'MAS 베이직', 'MAS 익스퍼트'];
-  const SIX_SIGMA_OPTIONS = ['미취득', '6시그마 GB', '6시그마 BB', '6시그마 MBB'];
+  const MAS_LEVEL_OPTIONS = ['미취득', 'MAS Basic', 'MAS Expert'];
+  const SIX_SIGMA_OPTIONS = ['미취득', '6 Sigma GB', '6 Sigma BB', '6 Sigma MBB'];
 
   const SKILL_NAMES = [
     '검사 도메인 지식',
@@ -158,7 +158,7 @@
     '서종학': {
       role: 'PL',
       certs: ['Spotfire Expert'],
-      official: { ax: 'AX Level 2', mas: 'MAS 익스퍼트', sixSigma: '6시그마 MBB' },
+      official: { ax: 'AX Level 2', mas: 'MAS Expert', sixSigma: '6 Sigma MBB' },
       notes: {
         '검사 도메인 지식': 'Display 검사 업무·공정·불량 이해도 높은 편',
         '설비 이해도': '설비 이해도 높은 편',
@@ -172,7 +172,7 @@
     '박정수': {
       role: '파트원',
       certs: [],
-      official: { ax: 'AX Level 2', mas: 'MAS 베이직', sixSigma: '6시그마 GB' },
+      official: { ax: 'AX Level 2', mas: 'MAS Basic', sixSigma: '6 Sigma GB' },
       notes: {
         '검사 도메인 지식': '평가 필요',
         '설비 이해도': '설비 이해도 높은 편',
@@ -181,7 +181,7 @@
         '프로그래밍·자동화': '평가 필요',
         'AI / AX 역량': 'AI 활용·모델 적용 실무 수준 평가 필요'
       },
-      status: '초기 정보 입력 · 6시그마 등급 확인 필요'
+      status: '초기 정보 입력 · 6 Sigma 등급 확인 필요'
     },
     '이정식': {
       role: '파트원',
@@ -200,7 +200,7 @@
     '이지민': {
       role: '파트원',
       certs: [],
-      official: { ax: 'AX Level 1', mas: 'MAS 베이직', sixSigma: '6시그마 GB' },
+      official: { ax: 'AX Level 1', mas: 'MAS Basic', sixSigma: '6 Sigma GB' },
       notes: {
         '검사 도메인 지식': '평가 필요',
         '설비 이해도': '평가 필요',
@@ -324,13 +324,13 @@
     else if (/1/.test(axRaw)) ax = 'AX Level 1';
 
     let mas = '미취득';
-    if (/익스퍼트|expert/i.test(masRaw)) mas = 'MAS 익스퍼트';
-    else if (/베이직|basic/i.test(masRaw)) mas = 'MAS 베이직';
+    if (/익스퍼트|expert/i.test(masRaw)) mas = 'MAS Expert';
+    else if (/베이직|basic/i.test(masRaw)) mas = 'MAS Basic';
 
     const extractSix = s => {
-      if (/mbb/i.test(s)) return '6시그마 MBB';
-      if (/\bbb\b|6시그마\s*bb/i.test(s)) return '6시그마 BB';
-      if (/\bgb\b|6시그마\s*gb/i.test(s)) return '6시그마 GB';
+      if (/mbb/i.test(s)) return '6 Sigma MBB';
+      if (/\bbb\b|(?:6시그마|6\s*sigma)\s*bb/i.test(s)) return '6 Sigma BB';
+      if (/\bgb\b|(?:6시그마|6\s*sigma)\s*gb/i.test(s)) return '6 Sigma GB';
       return '';
     };
 
@@ -344,7 +344,7 @@
     const otherCerts = [];
     for (const c of list) {
       const matched = extractSix(c);
-      if (matched && /6시그마|six\s*sigma|\bgb\b|\bbb\b|\bmbb\b/i.test(c)) {
+      if (matched && /6\s*sigma|6시그마|six\s*sigma|\bgb\b|\bbb\b|\bmbb\b/i.test(c)) {
         if (sixSigma === '미취득') sixSigma = matched;
       } else {
         otherCerts.push(c);
