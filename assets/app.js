@@ -437,13 +437,17 @@
     const barCls = effStatus === '완료' ? 'is-done' : effStatus === '지연' ? 'is-delay' : effStatus === '계획' ? 'is-plan' : 'is-prog';
     const label = startM === endM ? `${startM}월` : `${startM}~${endM}월`;
     const todayIso = core.todayISO();
+    const nowYr = Number(todayIso.slice(0, 4));
     const nowM = Number(todayIso.slice(5, 7));
     const nowLinePct = ((nowM - 0.5) / 12) * 100;
+    const nowLineHtml = targetYr === nowYr
+      ? `<div class="gantt-now-line" style="left:${nowLinePct.toFixed(2)}%" title="현재월 (${nowYr}년 ${nowM}월)"></div>`
+      : '';
     const overdueTip = effStatus === '지연' && t.status !== '지연' ? ' · 기한 초과(지연)' : '';
     const tip = `${sDate} ~ ${eDate} (${label})${overdueTip}`;
     return `<div class="gantt-track" title="${esc(tip)}">
       <div class="gantt-grid-bg">${'<i></i>'.repeat(12)}</div>
-      <div class="gantt-now-line" style="left:${nowLinePct.toFixed(2)}%"></div>
+      ${nowLineHtml}
       <div class="gantt-bar ${barCls}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%"><span>${esc(label)}</span></div>
     </div>`;
   }
