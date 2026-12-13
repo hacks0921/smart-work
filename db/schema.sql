@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   due_date TEXT,
   completed_at TEXT,
   estimated_hours REAL NOT NULL DEFAULT 0,
+  headcount_saving REAL NOT NULL DEFAULT 0,
   memo TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL

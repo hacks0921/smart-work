@@ -1403,6 +1403,40 @@ test('test_27년목표_인원효율화목표저장및대시보드Summary자동�
     assert.equal(dash.json.summary.totalHeadcountSaving, 3.5);
     assert.equal(dash.json.goalProgress.length, 2);
     assert.equal(dash.json.goalProgress[0].headcountSaving, 1.5);
+
+    // 세부 과제별 인원 효율화 입력 시 과제 합계가 목표·대시보드 Summary에 자동 집계되어야 함
+    const t1 = await apiReq(ctx.baseUrl, '/api/tasks', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        goalId: g1.json.goal.id,
+        owner: '서종학',
+        title: 'AP4 DL 1차 효율화',
+        startDate: `${yr}-01-10`,
+        dueDate: `${yr}-05-30`,
+        headcountSaving: 65
+      }
+    });
+    assert.equal(t1.status, 200);
+    assert.equal(t1.json.task.headcountSaving, 65);
+
+    const t2 = await apiReq(ctx.baseUrl, '/api/tasks', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        goalId: g2.json.goal.id,
+        owner: '서종학',
+        title: '자동판정 2차 효율화',
+        startDate: `${yr}-04-01`,
+        dueDate: `${yr}-10-31`,
+        headcountSaving: 75
+      }
+    });
+    assert.equal(t2.status, 200);
+
+    const dash2 = await apiReq(ctx.baseUrl, `/api/dashboard?granularity=week&year=${yr}`, { token: adminToken });
+    assert.equal(dash2.status, 200);
+    assert.equal(dash2.json.summary.totalHeadcountSaving, 140);
   } finally {
     await ctx.appServer.close();
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });

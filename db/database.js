@@ -136,15 +136,19 @@ function openDatabase(options) {
     }
   }());
 
-  // 기존 DB의 yearly_goals 테이블에 인원 효율화 목표(headcount_saving) 컬럼이 없으면 자동 추가
+  // 기존 DB의 yearly_goals 및 tasks 테이블에 인원 효율화 목표(headcount_saving) 컬럼이 없으면 자동 추가
   (function ensureGoalColumns() {
     try {
-      const cols = new Set(db.prepare('PRAGMA table_info(yearly_goals)').all().map(c => c.name));
-      if (!cols.has('headcount_saving')) {
+      const gCols = new Set(db.prepare('PRAGMA table_info(yearly_goals)').all().map(c => c.name));
+      if (!gCols.has('headcount_saving')) {
         db.exec('ALTER TABLE yearly_goals ADD COLUMN headcount_saving REAL NOT NULL DEFAULT 0;');
       }
+      const tCols = new Set(db.prepare('PRAGMA table_info(tasks)').all().map(c => c.name));
+      if (!tCols.has('headcount_saving')) {
+        db.exec('ALTER TABLE tasks ADD COLUMN headcount_saving REAL NOT NULL DEFAULT 0;');
+      }
     } catch (e) {
-      logger.warning('yearly_goals 인원 효율화 컬럼 자동 마이그레이션 실패', e);
+      logger.warning('인원 효율화 컬럼 자동 마이그레이션 실패', e);
     }
   }());
 
@@ -273,8 +277,8 @@ function openDatabase(options) {
 
     const insTask = db.prepare(
       `INSERT OR REPLACE INTO tasks
-       (id, goal_id, owner, title, category, priority, status, start_date, due_date, completed_at, estimated_hours, memo, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       (id, goal_id, owner, title, category, priority, status, start_date, due_date, completed_at, estimated_hours, headcount_saving, memo, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
     const taskIds = new Set();
     (snap.tasks || []).forEach(t => {
@@ -285,6 +289,7 @@ function openDatabase(options) {
       }
       taskIds.add(t.id);
       const validGoalId = t.goalId && goalIds.has(t.goalId) ? t.goalId : null;
+      const taskHc = Math.max(0, Math.round((Number(t.headcountSaving) || 0) * 10) / 10);
       insTask.run(
         t.id,
         validGoalId,
@@ -297,6 +302,7 @@ function openDatabase(options) {
         t.dueDate || null,
         t.completedAt || null,
         Number(t.estimatedHours) || 0,
+        taskHc,
         t.memo || '',
         t.createdAt || nowIso,
         t.updatedAt || nowIso
@@ -651,7 +657,7 @@ function openDatabase(options) {
     }));
 
     const tasks = db.prepare(
-      'SELECT id, goal_id, owner, title, category, priority, status, start_date, due_date, completed_at, estimated_hours, memo, created_at, updated_at FROM tasks ORDER BY created_at DESC'
+      'SELECT id, goal_id, owner, title, category, priority, status, start_date, due_date, completed_at, estimated_hours, headcount_saving, memo, created_at, updated_at FROM tasks ORDER BY created_at DESC'
     ).all().map(t => ({
       id: t.id,
       goalId: t.goal_id,
@@ -664,6 +670,7 @@ function openDatabase(options) {
       dueDate: t.due_date,
       completedAt: t.completed_at,
       estimatedHours: t.estimated_hours,
+      headcountSaving: Math.max(0, Math.round((Number(t.headcount_saving) || 0) * 10) / 10),
       memo: t.memo,
       createdAt: t.created_at,
       updatedAt: t.updated_at
@@ -990,6 +997,7 @@ function openDatabase(options) {
       dueDate: t.due_date,
       completedAt: t.completed_at,
       estimatedHours: t.estimated_hours,
+      headcountSaving: Math.max(0, Math.round((Number(t.headcount_saving) || 0) * 10) / 10),
       memo: t.memo,
       createdAt: t.created_at,
       updatedAt: t.updated_at
@@ -1013,15 +1021,16 @@ function openDatabase(options) {
       dueDate: input.dueDate || null,
       completedAt: status === '완료' ? (input.completedAt || today) : null,
       estimatedHours: Math.max(0, Number(input.estimatedHours) || 0),
+      headcountSaving: Math.max(0, Math.round((Number(input.headcountSaving) || 0) * 10) / 10),
       memo: String(input.memo || '').slice(0, core.MAX_MEMO_LEN),
       createdAt: nowIso,
       updatedAt: nowIso
     };
     db.prepare(
       `INSERT INTO tasks
-       (id, goal_id, owner, title, category, priority, status, start_date, due_date, completed_at, estimated_hours, memo, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(task.id, task.goalId, task.owner, task.title, task.category, task.priority, task.status, task.startDate, task.dueDate, task.completedAt, task.estimatedHours, task.memo, task.createdAt, task.updatedAt);
+       (id, goal_id, owner, title, category, priority, status, start_date, due_date, completed_at, estimated_hours, headcount_saving, memo, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(task.id, task.goalId, task.owner, task.title, task.category, task.priority, task.status, task.startDate, task.dueDate, task.completedAt, task.estimatedHours, task.headcountSaving, task.memo, task.createdAt, task.updatedAt);
     ensureDailyBackup();
     return task;
   }
@@ -1047,15 +1056,18 @@ function openDatabase(options) {
       dueDate: input.dueDate !== undefined ? (input.dueDate || null) : cur.dueDate,
       completedAt,
       estimatedHours: input.estimatedHours !== undefined ? Math.max(0, Number(input.estimatedHours) || 0) : cur.estimatedHours,
+      headcountSaving: input.headcountSaving !== undefined
+        ? Math.max(0, Math.round((Number(input.headcountSaving) || 0) * 10) / 10)
+        : cur.headcountSaving,
       memo: input.memo !== undefined ? String(input.memo).slice(0, core.MAX_MEMO_LEN) : cur.memo,
       createdAt: cur.createdAt,
       updatedAt: nowIso
     };
     db.prepare(
       `UPDATE tasks
-       SET goal_id=?, owner=?, title=?, category=?, priority=?, status=?, start_date=?, due_date=?, completed_at=?, estimated_hours=?, memo=?, updated_at=?
+       SET goal_id=?, owner=?, title=?, category=?, priority=?, status=?, start_date=?, due_date=?, completed_at=?, estimated_hours=?, headcount_saving=?, memo=?, updated_at=?
        WHERE id=?`
-    ).run(next.goalId, next.owner, next.title, next.category, next.priority, next.status, next.startDate, next.dueDate, next.completedAt, next.estimatedHours, next.memo, next.updatedAt, id);
+    ).run(next.goalId, next.owner, next.title, next.category, next.priority, next.status, next.startDate, next.dueDate, next.completedAt, next.estimatedHours, next.headcountSaving, next.memo, next.updatedAt, id);
     ensureDailyBackup();
     return next;
   }

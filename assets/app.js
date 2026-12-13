@@ -383,11 +383,47 @@
     return isPL() || task.owner === myDisplayName();
   }
 
-  function renderTaskRow(t, dataObj) {
-    const hours = taskLoggedHours(t.id, dataObj.logs);
+  function renderTaskMonthlyGantt(t, chartYear) {
+    const startStr = t.startDate && /^\d{4}-\d{2}-\d{2}$/.test(t.startDate) ? t.startDate : '';
+    const dueStr = t.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(t.dueDate) ? t.dueDate : '';
+    if (!startStr && !dueStr) {
+      return '<div class="gantt-empty">일정 미정</div>';
+    }
+    const sDate = startStr || dueStr;
+    const eDate = dueStr && dueStr >= sDate ? dueStr : sDate;
+    const sYr = Number(sDate.slice(0, 4));
+    const eYr = Number(eDate.slice(0, 4));
+    const targetYr = Number(chartYear) || sYr;
+    let startM = Number(sDate.slice(5, 7));
+    let endM = Number(eDate.slice(5, 7));
+    if (sYr < targetYr) startM = 1;
+    if (eYr > targetYr) endM = 12;
+    if (eYr < targetYr || sYr > targetYr) {
+      // 조회 연도 밖의 일정이라도 원래 월 범위로 표시해 사용자가 일정을 확인·수정할 수 있게 함
+      startM = Number(sDate.slice(5, 7));
+      endM = Math.max(startM, Number(eDate.slice(5, 7)));
+    }
+    startM = Math.min(12, Math.max(1, startM));
+    endM = Math.min(12, Math.max(startM, endM));
+    const leftPct = ((startM - 1) / 12) * 100;
+    const widthPct = ((endM - startM + 1) / 12) * 100;
+    const barCls = t.status === '완료' ? 'is-done' : t.status === '지연' ? 'is-delay' : t.status === '계획' ? 'is-plan' : 'is-prog';
+    const label = startM === endM ? `${startM}월` : `${startM}~${endM}월`;
+    const todayIso = core.todayISO();
+    const nowM = Number(todayIso.slice(5, 7));
+    const nowLinePct = ((nowM - 0.5) / 12) * 100;
+    const tip = `${sDate} ~ ${eDate} (${label})`;
+    return `<div class="gantt-track" title="${esc(tip)}">
+      <div class="gantt-grid-bg">${'<i></i>'.repeat(12)}</div>
+      <div class="gantt-now-line" style="left:${nowLinePct.toFixed(2)}%"></div>
+      <div class="gantt-bar ${barCls}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%"><span>${esc(label)}</span></div>
+    </div>`;
+  }
+
+  function renderTaskRow(t, dataObj, chartYear) {
     const linkCnt = taskLinksCount(t.id, dataObj.links);
     const editable = canEditTask(t);
-    const mColor = core.memberColor(t.owner, dataObj.people);
+    const hc = Math.max(0, Math.round((Number(t.headcountSaving) || 0) * 10) / 10);
 
     const statusCell = editable
       ? `<select class="status-inline" onchange="quickChangeTaskStatus('${esc(t.id)}', this.value)" aria-label="과제 상태">
@@ -400,14 +436,13 @@
         <div style="font-weight:700">${esc(t.title)}</div>
         <div class="small-note">${esc(t.category)} · 중요도 ${esc(t.priority)}${t.memo ? ' · ' + esc(t.memo) : ''}</div>
       </td>
-      <td><div class="person">${memberAnimalBadge(t.owner, true)}${esc(t.owner)}</div></td>
-      <td class="nowrap">${esc(t.dueDate || '-')}</td>
+      <td class="nowrap"><div class="person">${memberAnimalBadge(t.owner, true)}${esc(t.owner)}</div></td>
+      <td class="nowrap">${hc > 0 ? `<span class="hc-pill">${hc}명</span>` : '<span class="muted">-</span>'}</td>
       <td>${statusCell}</td>
-      <td class="nowrap"><b>${hours}h</b> <span class="muted">/ ${Number(t.estimatedHours) || 0}h</span></td>
+      <td class="gantt-cell">${renderTaskMonthlyGantt(t, chartYear)}</td>
       <td><button class="link-pill" onclick="jumpToGraph('${esc(t.id)}')" title="과제 연결망에서 보기">🔗 ${linkCnt}</button></td>
       <td>
         <div class="row-actions">
-          ${editable ? `<button class="btn light xs" onclick="openWorkLogModal('${esc(t.id)}')">＋ 기록</button>` : ''}
           <button class="btn secondary xs" onclick="openLinkModal('${esc(t.id)}')">연결</button>
           ${editable ? `<button class="btn secondary xs" onclick="openTaskModal('${esc(t.id)}')">수정</button>` : ''}
           ${editable ? `<button class="btn danger xs" onclick="deleteTaskAction('${esc(t.id)}')">삭제</button>` : ''}
@@ -429,7 +464,16 @@
     const goalIdsInView = new Set(goals.map(g => g.id));
     const viewGoalTasks = (dataObj.tasks || []).filter(t => !goals.length || (t.goalId && goalIdsInView.has(t.goalId)));
     const sumDoneTasks = viewGoalTasks.filter(t => t.status === '완료').length;
-    const sumHeadcount = Math.round(goals.reduce((acc, g) => acc + (Number(g.headcountSaving) || 0), 0) * 10) / 10;
+    const sumGoalHc = goals.reduce((acc, g) => {
+      const gt = (dataObj.tasks || []).filter(t => t.goalId === g.id);
+      const tHc = gt.reduce((s, t) => s + (Number(t.headcountSaving) || 0), 0);
+      return acc + (tHc > 0 ? tHc : (Number(g.headcountSaving) || 0));
+    }, 0);
+    const orphanHc = !roadGoalFilter
+      ? (dataObj.tasks || []).filter(t => !t.goalId || !(dataObj.goals || []).some(g => g.id === t.goalId)).reduce((s, t) => s + (Number(t.headcountSaving) || 0), 0)
+      : 0;
+    const sumHeadcount = Math.round((sumGoalHc + orphanHc) * 10) / 10;
+    const ganttHeadMonths = `<div class="gantt-head-months">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(m => `<span>${m}</span>`).join('')}</div>`;
     let html = `<div class="road-summary-bar">
       <div class="road-summary-pill"><span>목표 건수</span><b>${goals.length}건</b></div>
       <div class="road-summary-pill"><span>세부 과제</span><b>${sumDoneTasks} / ${viewGoalTasks.length}건 진행중</b></div>
@@ -447,6 +491,8 @@
       const allGoalTasks = (dataObj.tasks || []).filter(t => t.goalId === g.id);
       const doneCnt = allGoalTasks.filter(t => t.status === '완료').length;
       const pct = allGoalTasks.length ? Math.round(doneCnt / allGoalTasks.length * 100) : 0;
+      const taskHcSum = Math.round(allGoalTasks.reduce((s, t) => s + (Number(t.headcountSaving) || 0), 0) * 10) / 10;
+      const goalHc = taskHcSum > 0 ? taskHcSum : (Number(g.headcountSaving) || 0);
 
       html += `<div class="goal-card">
         <div class="goal-bar-line" style="background:${esc(g.color || '#3867e8')}"></div>
@@ -455,7 +501,7 @@
             <div class="goal-title-row">
               <span class="pill">${esc(g.year)}년 · ${esc(g.category)}</span>
               <span class="status ${statusClass(g.status)}">${esc(g.status)}</span>
-              ${g.headcountSaving ? `<span class="pill" style="background:#e8f7f1;color:#117a59">인원 효율화 ${g.headcountSaving}명</span>` : ''}
+              ${goalHc ? `<span class="pill" style="background:#e8f7f1;color:#117a59">인원 효율화 ${goalHc}명</span>` : ''}
               <b style="font-size:16px">${esc(g.title)}</b>
             </div>
             <div class="small-note" style="margin-top:6px">
@@ -469,14 +515,14 @@
         </div>
         <div class="goal-body">
           <div class="table-wrap"><table>
-            <thead><tr><th>세부 과제</th><th>담당자</th><th>목표일</th><th>상태</th><th>투입 / 예상</th><th>연결</th><th>관리</th></tr></thead>
-            <tbody>${gTasks.length ? gTasks.map(t => renderTaskRow(t, dataObj)).join('') : '<tr><td colspan="7" class="empty">조건에 맞는 세부 과제가 없습니다.</td></tr>'}</tbody>
+            <thead><tr><th>세부 과제</th><th>담당자</th><th class="nowrap">인원 효율화</th><th>상태</th><th class="gantt-th">월별 일정 (1~12월)${ganttHeadMonths}</th><th>연결</th><th>관리</th></tr></thead>
+            <tbody>${gTasks.length ? gTasks.map(t => renderTaskRow(t, dataObj, g.year)).join('') : '<tr><td colspan="7" class="empty">조건에 맞는 세부 과제가 없습니다.</td></tr>'}</tbody>
           </table></div>
         </div>
       </div>`;
     }
 
-    // KPI 미지정 과제
+    // 목표 미연결 과제
     if (!roadGoalFilter) {
       const orphans = filteredTasks.filter(t => !t.goalId || !(dataObj.goals || []).some(g => g.id === t.goalId));
       if (orphans.length) {
@@ -485,8 +531,8 @@
             <button class="btn light small" onclick="openTaskModal(null,'')">＋ 세부과제</button>
           </div>
           <div class="goal-body"><div class="table-wrap"><table>
-            <thead><tr><th>세부 과제</th><th>담당자</th><th>목표일</th><th>상태</th><th>투입 / 예상</th><th>연결</th><th>관리</th></tr></thead>
-            <tbody>${orphans.map(t => renderTaskRow(t, dataObj)).join('')}</tbody>
+            <thead><tr><th>세부 과제</th><th>담당자</th><th class="nowrap">인원 효율화</th><th>상태</th><th class="gantt-th">월별 일정 (1~12월)${ganttHeadMonths}</th><th>연결</th><th>관리</th></tr></thead>
+            <tbody>${orphans.map(t => renderTaskRow(t, dataObj, roadYear || Number(core.todayISO().slice(0, 4)))).join('')}</tbody>
           </table></div></div>
         </div>`;
       }
@@ -2809,14 +2855,15 @@
     const selOwner = existing ? existing.owner : myDisplayName();
 
     openModal(existing ? '세부 과제 수정' : '세부 과제 등록', `<div class="form-grid">
-      <div class="form-item full"><label>상위 KPI (연간 인사평가 목표)</label><select id="tGoal"><option value="">미연결</option>${goalsList.map(g => `<option value="${esc(g.id)}" ${selGoal === g.id ? 'selected' : ''}>[${g.year}] ${esc(g.title)}</option>`).join('')}</select></div>
+      <div class="form-item full"><label>상위 27년 목표</label><select id="tGoal"><option value="">미연결</option>${goalsList.map(g => `<option value="${esc(g.id)}" ${selGoal === g.id ? 'selected' : ''}>[${g.year}] ${esc(g.title)}</option>`).join('')}</select></div>
       <div class="form-item full"><label>세부 과제명 *</label><input class="field" id="tTitle" value="${existing ? esc(existing.title) : ''}" placeholder="예: AP4 DL Filtering 조건 개선"></div>
       <div class="form-item"><label>담당자</label><select id="tOwner" ${!isPL() ? 'disabled' : ''}>${owners.map(n => `<option ${selOwner === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
       <div class="form-item"><label>업무 유형</label><select id="tCat">${core.CATEGORIES.map(c => `<option ${(existing ? existing.category : '기술개발') === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
       <div class="form-item"><label>중요도</label><select id="tPrio">${core.PRIORITIES.map(p => `<option ${(existing ? existing.priority : '중') === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
       <div class="form-item"><label>상태</label><select id="tStatus">${core.TASK_STATUSES.map(s => `<option ${(existing ? existing.status : '진행') === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
-      <div class="form-item"><label>목표 완료일</label><input class="field" type="date" id="tDue" value="${existing ? esc(existing.dueDate || '') : core.datePlus(7)}"></div>
-      <div class="form-item"><label>예상 투입시간(h)</label><input class="field" type="number" step="0.5" min="0" id="tEst" value="${existing ? (existing.estimatedHours || 0) : 8}"></div>
+      <div class="form-item"><label>시작일 (간트 시작)</label><input class="field" type="date" id="tStart" value="${existing ? esc(existing.startDate || '') : core.todayISO()}"></div>
+      <div class="form-item"><label>목표 완료일 (간트 종료)</label><input class="field" type="date" id="tDue" value="${existing ? esc(existing.dueDate || '') : core.datePlus(60)}"></div>
+      <div class="form-item full"><label>인원 효율화 (명)</label><input class="field" type="number" step="0.1" min="0" id="tHeadcount" value="${existing && existing.headcountSaving ? existing.headcountSaving : ''}" placeholder="예: 15"></div>
       <div class="form-item full"><label>세부 내용 / 메모</label><textarea id="tMemo" placeholder="수행 방법과 완료 기준">${existing ? esc(existing.memo || '') : ''}</textarea></div>
     </div>`, null);
 
@@ -2832,8 +2879,10 @@
         category: $('tCat').value,
         priority: $('tPrio').value,
         status: $('tStatus').value,
+        startDate: $('tStart') ? ($('tStart').value || null) : null,
         dueDate: $('tDue').value || null,
-        estimatedHours: Number($('tEst').value) || 0,
+        headcountSaving: $('tHeadcount') ? (Number($('tHeadcount').value) || 0) : 0,
+        estimatedHours: $('tEst') ? (Number($('tEst').value) || 0) : 0,
         memo: $('tMemo').value.trim()
       };
       saving = true;

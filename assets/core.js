@@ -690,6 +690,8 @@
       const estimatedMD = roundHours(estimatedHours / STANDARD_DAILY_HOURS);
       const actualMD = roundHours(gHours / STANDARD_DAILY_HOURS);
       const effortPct = estimatedHours > 0 ? Math.round(gHours / estimatedHours * 100) : 0;
+      const taskHeadcountSaving = roundHours(gTasks.reduce((s, t) => s + (Number(t.headcountSaving) || 0), 0));
+      const headcountSaving = taskHeadcountSaving > 0 ? taskHeadcountSaving : roundHours(Number(g.headcountSaving) || 0);
       return {
         id: g.id,
         year: g.year,
@@ -697,7 +699,7 @@
         category: g.category || '기타',
         status: g.status || '진행',
         targetMetric: g.targetMetric || '',
-        headcountSaving: roundHours(Number(g.headcountSaving) || 0),
+        headcountSaving,
         color: g.color || GOAL_COLORS[idx % GOAL_COLORS.length],
         totalTasks: gTasks.length,
         doneTasks: done,
@@ -758,8 +760,16 @@
     const periodPlanDoneAll = memberComparison.reduce((s, m) => s + (m.periodPlanDone || 0), 0);
     const periodPlanPendingAll = Math.max(0, periodPlanTotalAll - periodPlanDoneAll);
     const periodPlanPctAll = periodPlanTotalAll ? Math.round(periodPlanDoneAll / periodPlanTotalAll * 100) : 0;
-    const totalHeadcountSaving = roundHours(goals.reduce((s, g) => s + (Number(g.headcountSaving) || 0), 0));
-    const achievedHeadcountSaving = roundHours(goals.filter(g => g.status === '완료').reduce((s, g) => s + (Number(g.headcountSaving) || 0), 0));
+    const goalIdSet = new Set(goals.map(g => g.id));
+    const orphanHeadcountSaving = roundHours(
+      tasks.filter(t => !t.goalId || !goalIdSet.has(t.goalId)).reduce((s, t) => s + (Number(t.headcountSaving) || 0), 0)
+    );
+    const totalHeadcountSaving = roundHours(
+      goalProgress.reduce((s, g) => s + (Number(g.headcountSaving) || 0), 0) + orphanHeadcountSaving
+    );
+    const achievedHeadcountSaving = roundHours(
+      tasks.filter(t => t.status === '완료').reduce((s, t) => s + (Number(t.headcountSaving) || 0), 0)
+    );
 
     return {
       granularity,
@@ -1283,7 +1293,7 @@
         owner: DEFAULT_ADMIN,
         description: 'AP4 DL Filtering 고도화 및 비결함(Non-killer) 판정 자동화로 재검률 축소',
         targetMetric: '재검률 30% 이상 절감',
-        headcountSaving: 1.5,
+        headcountSaving: 60,
         status: '진행',
         color: GOAL_COLORS[0],
         sortOrder: 1
@@ -1296,7 +1306,7 @@
         owner: DEFAULT_ADMIN,
         description: 'PI 돌출 검사 자동판정 및 ADJ Recipe 최적화로 운영 공수 절감',
         targetMetric: '자동판정 적용율 85% 달성',
-        headcountSaving: 1.0,
+        headcountSaving: 55,
         status: '진행',
         color: GOAL_COLORS[1],
         sortOrder: 2
@@ -1309,7 +1319,7 @@
         owner: DEFAULT_ADMIN,
         description: 'Spotfire 실시간 품질 모니터링 대시보드 구축 및 신규 인력 온보딩',
         targetMetric: '이슈 대응 리드타임 40% 단축',
-        headcountSaving: 0.5,
+        headcountSaving: 25,
         status: '진행',
         color: GOAL_COLORS[2],
         sortOrder: 3
@@ -1317,18 +1327,18 @@
     ];
 
     const tasks = [
-      { id: 't1', goalId: 'g1', owner: '박정수', title: 'AP4 DL Filtering 조건 개선', category: 'AI/DL 모델 개발', priority: '상', status: '진행', startDate: pAt(0), dueDate: dAt(10), completedAt: null, estimatedHours: 24, memo: 'Non-killer 불량 재분류 조건 튜닝 및 양산 검증' },
-      { id: 't2', goalId: 'g1', owner: '최은혁', title: '신규 DL 모델 테스트 데이터셋 정제', category: 'AI/DL 모델 개발', priority: '중', status: '진행', startDate: pAt(1), dueDate: dAt(12), completedAt: null, estimatedHours: 16, memo: '라벨링 정합성 검수 및 성능 벤치마크' },
-      { id: 't3', goalId: 'g1', owner: '서종학', title: '연간 AI 과제 양산 적용 기준 수립', category: 'AI/DL 모델 개발', priority: '상', status: '완료', startDate: pAt(-7), dueDate: dAt(-1), completedAt: pAt(4), estimatedHours: 10, memo: '평가 지표 및 롤백 가이드 배포' },
-      { id: 't4', goalId: 'g2', owner: '이정식', title: 'PI 돌출 검사 자동판정 로직 개발', category: '검사자동화', priority: '상', status: '진행', startDate: pAt(0), dueDate: dAt(9), completedAt: null, estimatedHours: 28, memo: 'C# 설비 인터페이스 연동 및 예외 처리' },
-      { id: 't5', goalId: 'g2', owner: '이지민', title: 'ADJ Recipe 고정좌표 최적화', category: 'Recipe 개선', priority: '중', status: '완료', startDate: pAt(-4), dueDate: pAt(4), completedAt: pAt(4), estimatedHours: 14, memo: 'Recipe 조건 개선 후 수율 확인 완료' },
-      { id: 't6', goalId: 'g2', owner: '박정수', title: '자동판정 설비 광학계 편차 점검', category: '설비 이해도', priority: '중', status: '계획', startDate: dAt(1), dueDate: dAt(14), completedAt: null, estimatedHours: 12, memo: '설비 간 조명 편차 캘리브레이션' },
-      { id: 't7', goalId: 'g3', owner: '정영석', title: '반복 불량 패턴 Spotfire 대시보드', category: '운영 및 품질 대응', priority: '상', status: '진행', startDate: pAt(1), dueDate: dAt(7), completedAt: null, estimatedHours: 18, memo: '공정별 이상 알림 시각화 구축' },
-      { id: 't8', goalId: 'g3', owner: '이지민', title: '자동판정 결과 Spotfire 연동 검증', category: '데이터 분석·활용', priority: '중', status: '진행', startDate: pAt(3), dueDate: dAt(11), completedAt: null, estimatedHours: 12, memo: '데이터 정합성 점검' },
-      { id: 't9', goalId: 'g3', owner: '이정식', title: '설비 알람 로그 자동 파서 구현', category: '기술개발', priority: '하', status: '지연', startDate: pAt(-2), dueDate: dAt(-1), completedAt: null, estimatedHours: 10, memo: '예외 포맷 보완 필요' },
-      { id: 't10', goalId: 'g3', owner: '서종학', title: '분기별 파트 기술역량·업무 로드 밸런싱', category: '운영 및 품질 대응', priority: '중', status: '진행', startDate: dAt(0), dueDate: dAt(14), completedAt: null, estimatedHours: 8, memo: '주간 FT/휴가 반영한 과제 배분 조율' },
-      { id: 't11', goalId: 'g2', owner: '정영석', title: '주간 공정 품질 리포트 자동 생성 스크립트', category: '검사자동화', priority: '중', status: '진행', startDate: dAt(0), dueDate: dAt(8), completedAt: null, estimatedHours: 14, memo: 'Excel/Spotfire 집계 시간 단축' },
-      { id: 't12', goalId: 'g1', owner: '최은혁', title: '검사 광학계 결함 이미지 전처리 파이프라인', category: '기술개발', priority: '중', status: '계획', startDate: dAt(2), dueDate: dAt(16), completedAt: null, estimatedHours: 12, memo: '노이즈 제거 필터 비교 테스트' }
+      { id: 't1', goalId: 'g1', owner: '박정수', title: 'AP4 DL Filtering 조건 개선', category: 'AI/DL 모델 개발', priority: '상', status: '진행', startDate: pAt(0), dueDate: dAt(10), completedAt: null, estimatedHours: 24, headcountSaving: 25, memo: 'Non-killer 불량 재분류 조건 튜닝 및 양산 검증' },
+      { id: 't2', goalId: 'g1', owner: '최은혁', title: '신규 DL 모델 테스트 데이터셋 정제', category: 'AI/DL 모델 개발', priority: '중', status: '진행', startDate: pAt(1), dueDate: dAt(12), completedAt: null, estimatedHours: 16, headcountSaving: 12, memo: '라벨링 정합성 검수 및 성능 벤치마크' },
+      { id: 't3', goalId: 'g1', owner: '서종학', title: '연간 AI 과제 양산 적용 기준 수립', category: 'AI/DL 모델 개발', priority: '상', status: '완료', startDate: pAt(-7), dueDate: dAt(-1), completedAt: pAt(4), estimatedHours: 10, headcountSaving: 8, memo: '평가 지표 및 롤백 가이드 배포' },
+      { id: 't4', goalId: 'g2', owner: '이정식', title: 'PI 돌출 검사 자동판정 로직 개발', category: '검사자동화', priority: '상', status: '진행', startDate: pAt(0), dueDate: dAt(9), completedAt: null, estimatedHours: 28, headcountSaving: 22, memo: 'C# 설비 인터페이스 연동 및 예외 처리' },
+      { id: 't5', goalId: 'g2', owner: '이지민', title: 'ADJ Recipe 고정좌표 최적화', category: 'Recipe 개선', priority: '중', status: '완료', startDate: pAt(-4), dueDate: pAt(4), completedAt: pAt(4), estimatedHours: 14, headcountSaving: 14, memo: 'Recipe 조건 개선 후 수율 확인 완료' },
+      { id: 't6', goalId: 'g2', owner: '박정수', title: '자동판정 설비 광학계 편차 점검', category: '설비 이해도', priority: '중', status: '계획', startDate: dAt(1), dueDate: dAt(14), completedAt: null, estimatedHours: 12, headcountSaving: 10, memo: '설비 간 조명 편차 캘리브레이션' },
+      { id: 't7', goalId: 'g3', owner: '정영석', title: '반복 불량 패턴 Spotfire 대시보드', category: '운영 및 품질 대응', priority: '상', status: '진행', startDate: pAt(1), dueDate: dAt(7), completedAt: null, estimatedHours: 18, headcountSaving: 10, memo: '공정별 이상 알림 시각화 구축' },
+      { id: 't8', goalId: 'g3', owner: '이지민', title: '자동판정 결과 Spotfire 연동 검증', category: '데이터 분석·활용', priority: '중', status: '진행', startDate: pAt(3), dueDate: dAt(11), completedAt: null, estimatedHours: 12, headcountSaving: 7, memo: '데이터 정합성 점검' },
+      { id: 't9', goalId: 'g3', owner: '이정식', title: '설비 알람 로그 자동 파서 구현', category: '기술개발', priority: '하', status: '지연', startDate: pAt(-2), dueDate: dAt(-1), completedAt: null, estimatedHours: 10, headcountSaving: 5, memo: '예외 포맷 보완 필요' },
+      { id: 't10', goalId: 'g3', owner: '서종학', title: '분기별 파트 기술역량·업무 로드 밸런싱', category: '운영 및 품질 대응', priority: '중', status: '진행', startDate: dAt(0), dueDate: dAt(14), completedAt: null, estimatedHours: 8, headcountSaving: 3, memo: '주간 FT/휴가 반영한 과제 배분 조율' },
+      { id: 't11', goalId: 'g2', owner: '정영석', title: '주간 공정 품질 리포트 자동 생성 스크립트', category: '검사자동화', priority: '중', status: '진행', startDate: dAt(0), dueDate: dAt(8), completedAt: null, estimatedHours: 14, headcountSaving: 9, memo: 'Excel/Spotfire 집계 시간 단축' },
+      { id: 't12', goalId: 'g1', owner: '최은혁', title: '검사 광학계 결함 이미지 전처리 파이프라인', category: '기술개발', priority: '중', status: '계획', startDate: dAt(2), dueDate: dAt(16), completedAt: null, estimatedHours: 12, headcountSaving: 15, memo: '노이즈 제거 필터 비교 테스트' }
     ];
 
     const logs = [
