@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const net = require('node:net');
+const vm = require('vm');
 const { createAppServer, findAvailablePort } = require('../server');
 const core = require('../assets/core');
 
@@ -471,5 +472,126 @@ test('test_포트충돌감지_점유된포트우회하여빈포트반환_정상�
     assert.ok(selected > busyPort && selected <= busyPort + 10);
   } finally {
     await new Promise(resolve => blocker.close(resolve));
+  }
+});
+
+test('test_클라이언트스크립트_실행초기화및전역핸들러노출_오류없음', async () => {
+  const ctx = await startTestServer();
+  try {
+    const rootDir = path.resolve(__dirname, '..');
+    const htmlCode = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+    const coreCode = fs.readFileSync(path.join(rootDir, 'assets', 'core.js'), 'utf8');
+    const graphCode = fs.readFileSync(path.join(rootDir, 'assets', 'graph.js'), 'utf8');
+    const appCode = fs.readFileSync(path.join(rootDir, 'assets', 'app.js'), 'utf8');
+
+    const makeEl = (id, initialHidden) => {
+      const classes = new Set(initialHidden ? ['hidden'] : []);
+      return {
+        id,
+        value: '',
+        disabled: false,
+        innerHTML: '',
+        textContent: '',
+        dataset: {},
+        style: {},
+        children: [],
+        classList: {
+          add: (...cs) => cs.forEach(c => classes.add(c)),
+          remove: (...cs) => cs.forEach(c => classes.delete(c)),
+          contains: c => classes.has(c),
+          toggle: (c, force) => {
+            if (force === true) { classes.add(c); return true; }
+            if (force === false) { classes.delete(c); return false; }
+            if (classes.has(c)) { classes.delete(c); return false; }
+            classes.add(c);
+            return true;
+          }
+        },
+        addEventListener: () => {},
+        appendChild: child => child
+      };
+    };
+
+    const hiddenIds = new Set([
+      'serverOfflinePanel', 'loginUnregHint', 'loginSetWrap',
+      'registerPanel', 'regNewWrap', 'regCodeWrap', 'evalTargetWrap'
+    ]);
+    const elements = {};
+    const getEl = id => {
+      if (!elements[id]) elements[id] = makeEl(id, hiddenIds.has(id));
+      return elements[id];
+    };
+    hiddenIds.forEach(id => getEl(id));
+
+    const storageMap = new Map();
+    const sandbox = {
+      console,
+      Math,
+      Date,
+      JSON,
+      Array,
+      Object,
+      Set,
+      Map,
+      Number,
+      String,
+      Boolean,
+      RegExp,
+      Error,
+      Promise,
+      AbortController,
+      encodeURIComponent,
+      decodeURIComponent,
+      setTimeout,
+      clearTimeout,
+      sessionStorage: {
+        getItem: k => (storageMap.has(k) ? storageMap.get(k) : null),
+        setItem: (k, v) => storageMap.set(k, String(v)),
+        removeItem: k => storageMap.delete(k)
+      },
+      location: { protocol: 'http:', href: ctx.baseUrl + '/', reload: () => {} },
+      fetch: (reqPath, opts) => fetch(String(reqPath).startsWith('/') ? ctx.baseUrl + reqPath : reqPath, opts),
+      alert: () => {},
+      confirm: () => true,
+      prompt: () => '',
+      document: {
+        getElementById: getEl,
+        querySelectorAll: () => [],
+        createElement: tag => makeEl(tag, false),
+        addEventListener: () => {}
+      }
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+
+    vm.createContext(sandbox);
+    vm.runInContext(coreCode, sandbox, { filename: 'assets/core.js' });
+    vm.runInContext(graphCode, sandbox, { filename: 'assets/graph.js' });
+    vm.runInContext(appCode, sandbox, { filename: 'assets/app.js' });
+
+    // 비동기 initLogin()이 /api/status를 받아 초기 설정 상태를 반영할 때까지 대기
+    for (let i = 0; i < 40; i++) {
+      if (getEl('loginName').disabled === true && !getEl('loginSetWrap').classList.contains('hidden')) break;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+
+    assert.ok(getEl('loginName').innerHTML.includes('서(PL)'), '로그인 이름 선택 상자에 서(PL) 옵션이 렌더링되어야 함');
+    assert.equal(getEl('loginSetWrap').classList.contains('hidden'), false, '초기 설정 시 관리자 비밀번호 입력 영역이 보여야 함');
+    assert.equal(getEl('serverOfflinePanel').classList.contains('hidden'), true, '서버 연결 성공 시 오프라인 안내가 숨겨져야 함');
+
+    // index.html 및 assets/app.js의 모든 인라인 핸들러 함수가 window에 등록되었는지 검증
+    const fnNames = new Set();
+    const re = /\son(?:click|change|input)="([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/g;
+    for (const src of [htmlCode, appCode]) {
+      let m;
+      while ((m = re.exec(src)) !== null) fnNames.add(m[1]);
+    }
+    assert.ok(fnNames.size >= 30);
+    for (const fn of fnNames) {
+      assert.equal(typeof sandbox.window[fn], 'function', `전역 핸들러 누락: ${fn}`);
+    }
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(ctx.dataDir, { recursive: true, force: true });
   }
 });

@@ -1736,6 +1736,48 @@
     $('appContent').innerHTML = (pages[page] || dashboard)();
   }
 
+  let registeredNamesSet = new Set();
+  let unregisteredNamesList = [];
+  let authTab = 'login';
+
+  function renderAuthSelectors() {
+    const sel = $('loginName');
+    if (sel) {
+      sel.innerHTML = loginPeople.map(n => {
+        const regMark = registeredNamesSet.size ? (registeredNamesSet.has(n) ? '' : ' (미가입)') : '';
+        return `<option value="${esc(n)}">${esc(n + regMark)}</option>`;
+      }).join('');
+    }
+    const regSel = $('regExistingName');
+    if (regSel) {
+      if (unregisteredNamesList.length) {
+        regSel.innerHTML = unregisteredNamesList.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+      } else {
+        regSel.innerHTML = '<option value="">미가입 인원 없음 (새 이름으로 가입 선택)</option>';
+      }
+    }
+  }
+
+  function switchAuthTab(tab) {
+    authTab = tab === 'register' ? 'register' : 'login';
+    if ($('tabLogin')) $('tabLogin').classList.toggle('active', authTab === 'login');
+    if ($('tabRegister')) $('tabRegister').classList.toggle('active', authTab === 'register');
+    if ($('loginPanel')) $('loginPanel').classList.toggle('hidden', authTab !== 'login');
+    if ($('registerPanel')) $('registerPanel').classList.toggle('hidden', authTab !== 'register');
+    if ($('loginErr')) $('loginErr').textContent = '';
+    if (authTab === 'register') toggleRegMode();
+  }
+
+  function toggleRegMode() {
+    const mode = $('regMode') ? $('regMode').value : 'existing';
+    const useExisting = mode === 'existing' && unregisteredNamesList.length > 0;
+    if (mode === 'existing' && !unregisteredNamesList.length && $('regMode')) {
+      $('regMode').value = 'new';
+    }
+    if ($('regExistingWrap')) $('regExistingWrap').classList.toggle('hidden', !useExisting);
+    if ($('regNewWrap')) $('regNewWrap').classList.toggle('hidden', useExisting);
+  }
+
   function showServerOfflineGuide() {
     if ($('serverOfflinePanel')) $('serverOfflinePanel').classList.remove('hidden');
     if ($('authTabs')) $('authTabs').classList.add('hidden');
