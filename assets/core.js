@@ -952,6 +952,41 @@
   }
 
   /**
+   * 실운영 시작 시 사용할 깨끗한 초기 스냅샷(구성원 명단과 기본 프로필만 포함, 샘플 과제·기록 없음)을 생성한다.
+   * @param {Date|string|number} [now]
+   */
+  function buildEmptySnapshot(now) {
+    const ts = (now ? new Date(now) : new Date()).toISOString();
+    const members = [
+      { name: DEFAULT_ADMIN, role: 'PL', sortOrder: 0, isAdmin: true, active: 1 },
+      ...DEFAULT_MEMBERS.map((name, idx) => ({
+        name,
+        role: '파트원',
+        sortOrder: idx + 1,
+        isAdmin: false,
+        active: 1
+      }))
+    ];
+    const profiles = {};
+    members.forEach(m => {
+      profiles[m.name] = createDefaultProfile(m.role);
+    });
+    return {
+      version: 3,
+      createdAt: ts,
+      members,
+      goals: [],
+      tasks: [],
+      logs: [],
+      links: [],
+      schedules: [],
+      profiles,
+      competencySelf: {},
+      competencyPeer: []
+    };
+  }
+
+  /**
    * 객체/배열 트리를 순회하며 resolveName이 반환한 이름으로 키와 문자열 값을 교체한다.
    */
   function migrateNames(node, resolveName) {
@@ -1069,6 +1104,7 @@
     computeGraphData,
     maskPeerVotes,
     buildSeedSnapshot,
+    buildEmptySnapshot,
     migrateNames,
     validateV3BackupPayload,
     escapeCsvCell,

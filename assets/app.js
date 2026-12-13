@@ -2,7 +2,6 @@
   'use strict';
 
   const core = window.SmartWorkCore;
-  const demo = window.SmartWorkDemo.createDemoAdapter();
 
   const STORAGE_TOKEN_KEY = 'smartwork_token_v3';
   const STATUS_TIMEOUT_MS = 4000;
@@ -14,7 +13,6 @@
   let page = 'dashboard';
   let modalAction = null;
 
-  let demoMode = false;
   let needsSetup = false;
   let authToken = sessionStorage.getItem(STORAGE_TOKEN_KEY) || '';
 
@@ -104,7 +102,6 @@
 
   async function api(reqPath, opts) {
     const o = opts || {};
-    if (demoMode) return demo.api(reqPath, o);
 
     const headers = {};
     if (authToken) headers.Authorization = 'Bearer ' + authToken;
@@ -1025,7 +1022,7 @@
 
     setTimeout(() => { loadDbInfo(); if (isPL()) { loadAccounts(); loadDailyBackups(); } }, 0);
     return pageHead('SETTINGS', '관리 설정', 'SQLite DB 상태, 파트원, 계정 및 백업을 관리합니다.') +
-      `<div class="notice">현재 저장 엔진: <b>${demoMode ? '브라우저 테스트 모드 (localStorage)' : '실제 SQLite DB (smartwork.db · WAL 모드)'}</b></div>
+      `<div class="notice">현재 저장 엔진: <b>실제 SQLite DB (smartwork.db · WAL 모드)</b></div>
       <div class="grid equal-col">
         <div class="card"><h3 class="section-title">파트원 관리</h3>${memberHtml}
           <div class="note">이름 변경 시 SQLite 외래키(CASCADE)로 과거 과제·기록·역량평가가 자동 동기화됩니다.</div>
@@ -1034,7 +1031,7 @@
           <div class="toolbar">
             <button class="btn secondary small" onclick="openChangePasswordModal()">비밀번호 변경</button>
             <button class="btn light small" onclick="exportMine()">내 데이터 JSON</button>
-            ${isPL() ? '<button class="btn secondary small" onclick="exportData()">전체 백업 JSON</button><button class="btn light small" onclick="triggerRestoreFile()">JSON 복원</button><input type="file" id="restoreFileInput" accept="application/json,.json" class="hidden" onchange="handleRestoreFile(this)">' : ''}
+            ${isPL() ? '<button class="btn secondary small" onclick="exportData()">전체 백업 JSON</button><button class="btn light small" onclick="triggerRestoreFile()">JSON 복원</button><button class="btn danger small" onclick="clearBusinessDataAction()">업무 데이터 초기화</button><input type="file" id="restoreFileInput" accept="application/json,.json" class="hidden" onchange="handleRestoreFile(this)">' : ''}
           </div>
           ${isPL() ? `<h4 style="margin:14px 0 6px">파트원 계정 관리 (PL)</h4><div id="accountList" class="small-note">불러오는 중…</div>
             <div class="toolbar" style="margin-top:8px">
@@ -1048,7 +1045,7 @@
       <div class="card" style="margin-top:16px">
         <div class="section-title">
           <span>실제 DB 저장 현황 및 최근 기록 이력</span>
-          ${isPL() && !demoMode ? '<button class="btn light small" onclick="downloadLiveDb()">현재 SQLite DB(.db) 내려받기</button>' : ''}
+          ${isPL() ? '<button class="btn light small" onclick="downloadLiveDb()">현재 SQLite DB(.db) 내려받기</button>' : ''}
         </div>
         <div id="dbInfoBox" class="small-note">DB 상태를 불러오는 중…</div>
       </div>`;
@@ -1549,7 +1546,7 @@
         const r = await api('/api/change-password', { method: 'POST', body: { current: cur, next: p1 } });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) { showToast(j.error || '비밀번호 변경 실패', 'err'); return; }
-        if (j.token && !demoMode) {
+        if (j.token) {
           authToken = j.token;
           sessionStorage.setItem(STORAGE_TOKEN_KEY, authToken);
         }
@@ -1588,7 +1585,7 @@
     const j = await r.json();
     const list = j.backups || [];
     if (!list.length) {
-      box.textContent = j.demo ? '테스트 모드에서는 일별 .db 파일 백업을 생성하지 않습니다.' : '아직 생성된 일별 DB 백업이 없습니다.';
+      box.textContent = '아직 생성된 일별 DB 백업이 없습니다.';
       return;
     }
     box.innerHTML = `<div class="backup-list">${list.slice(0, 7).map(b => `<div class="backup-item">
@@ -1606,7 +1603,6 @@
     if (!r.ok) { showToast(j.error || '추가 실패', 'err'); return; }
     loginPeople = j.people;
     invalidateAllCaches();
-    refreshDemoSwitcher();
     render();
     showToast(`${name} 님을 추가했습니다.`, 'ok');
   }
@@ -1619,7 +1615,6 @@
     if (!r.ok) { showToast(j.error || '이름 변경 실패', 'err'); return; }
     loginPeople = j.people;
     invalidateAllCaches();
-    refreshDemoSwitcher();
     render();
     showToast(`'${newName.trim()}'(으)로 변경했습니다.`, 'ok');
   }
@@ -1632,9 +1627,20 @@
     if (!r.ok) { showToast(j.error || '제외 실패', 'err'); return; }
     loginPeople = j.people;
     invalidateAllCaches();
-    refreshDemoSwitcher();
     render();
     showToast(`${name} 님을 명단에서 제외했습니다.`, 'ok');
+  }
+
+  async function clearBusinessDataAction() {
+    if (!isPL()) return;
+    if (!confirm('등록된 모든 연간 목표, 세부 과제, 업무 기록, 연결 고리, 근무계획, 역량 평가 점수를 삭제할까요?\n(구성원 명단과 가입 계정은 유지되며, 삭제 전 자동 DB 백업이 저장됩니다)')) return;
+    if (!confirm('정말 깨끗한 실운영 상태로 초기화할까요? 이 작업은 실행 전 backups/ 폴더에 pre-reset 백업을 남깁니다.')) return;
+    const r = await api('/api/admin/clear-business-data', { method: 'POST', body: {} });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { showToast(j.error || '업무 데이터 초기화 실패', 'err'); return; }
+    invalidateAllCaches();
+    render();
+    showToast('업무 데이터를 깨끗하게 초기화했습니다. (구성원·계정 유지)', 'ok');
   }
 
   function triggerRestoreFile() {
@@ -1691,7 +1697,11 @@
     const c = d.counts || {};
     const sizeKb = Math.max(1, Math.round((Number(d.fileSize) || 0) / 1024));
     const logs = d.recentActivity || [];
+    const lanHtml = Array.isArray(d.lanUrls) && d.lanUrls.length
+      ? `<div style="margin:6px 0 10px">동료 PC 공유 주소: ${d.lanUrls.map(u => `<span class="lan-chip">${esc(u)}</span>`).join('')}</div>`
+      : '';
     box.innerHTML = `<div class="small-note">파일: <b>${esc(d.dbFile)}</b> (${sizeKb} KB) · 활성 세션 ${c.sessions || 0}건</div>
+      ${lanHtml}
       <div class="db-stats">
         <div class="db-stat-box"><small>구성원 / 가입계정</small><b>${c.members || 0} / ${c.accounts || 0}</b></div>
         <div class="db-stat-box"><small>1년 메인 계획</small><b>${c.goals || 0}건</b></div>
@@ -1726,84 +1736,27 @@
     $('appContent').innerHTML = (pages[page] || dashboard)();
   }
 
-  function refreshDemoSwitcher() {
-    if (!demoMode) return;
-    const sw = $('demoSwitch');
-    if (!sw) return;
-    const cur = myDisplayName();
-    sw.innerHTML = loginPeople.map(n => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
-  }
-
-  let registeredNamesSet = new Set();
-  let unregisteredNamesList = [];
-  let authTab = 'login';
-
-  function renderAuthSelectors() {
-    const sel = $('loginName');
-    if (sel) {
-      sel.innerHTML = loginPeople.map(n => {
-        const regMark = registeredNamesSet.size ? (registeredNamesSet.has(n) ? '' : ' (미가입)') : '';
-        return `<option value="${esc(n)}">${esc(n + regMark)}</option>`;
-      }).join('');
-    }
-    const regSel = $('regExistingName');
-    if (regSel) {
-      if (unregisteredNamesList.length) {
-        regSel.innerHTML = unregisteredNamesList.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
-      } else {
-        regSel.innerHTML = '<option value="">미가입 인원 없음 (새 이름으로 가입 선택)</option>';
-      }
-    }
-  }
-
-  function switchAuthTab(tab) {
-    authTab = tab === 'register' ? 'register' : 'login';
-    if ($('tabLogin')) $('tabLogin').classList.toggle('active', authTab === 'login');
-    if ($('tabRegister')) $('tabRegister').classList.toggle('active', authTab === 'register');
-    if ($('loginPanel')) $('loginPanel').classList.toggle('hidden', authTab !== 'login');
-    if ($('registerPanel')) $('registerPanel').classList.toggle('hidden', authTab !== 'register');
+  function showServerOfflineGuide() {
+    if ($('serverOfflinePanel')) $('serverOfflinePanel').classList.remove('hidden');
+    if ($('authTabs')) $('authTabs').classList.add('hidden');
+    if ($('loginPanel')) $('loginPanel').classList.add('hidden');
+    if ($('registerPanel')) $('registerPanel').classList.add('hidden');
     if ($('loginErr')) $('loginErr').textContent = '';
-    if (authTab === 'register') toggleRegMode();
-  }
-
-  function toggleRegMode() {
-    const mode = $('regMode') ? $('regMode').value : 'existing';
-    const useExisting = mode === 'existing' && unregisteredNamesList.length > 0;
-    if (mode === 'existing' && !unregisteredNamesList.length && $('regMode')) {
-      $('regMode').value = 'new';
+    const isLocalFile = typeof location !== 'undefined' && location.protocol === 'file:';
+    if ($('offlineMsg')) {
+      $('offlineMsg').innerHTML = isLocalFile
+        ? '<code>index.html</code> 파일을 직접 열면 SQLite DB에 저장할 수 없습니다.<br>폴더의 <code>start.bat</code> 또는 <code>start-bg.vbs</code>를 실행한 뒤 <code>http://localhost:3000</code> 으로 접속해 주세요.'
+        : 'PL PC에서 <code>start.bat</code> 또는 <code>start-bg.vbs</code> 서버가 실행 중인지 확인한 뒤 아래 버튼을 눌러 주세요.';
     }
-    if ($('regExistingWrap')) $('regExistingWrap').classList.toggle('hidden', !useExisting);
-    if ($('regNewWrap')) $('regNewWrap').classList.toggle('hidden', useExisting);
   }
 
-  function enterDemoLogin() {
-    demoMode = true;
-    needsSetup = false;
-    api('/api/status').then(r => r.json()).then(st => {
-      if (st && Array.isArray(st.people)) {
-        loginPeople = st.people;
-        adminUser = st.admin || core.DEFAULT_ADMIN;
-        registeredNamesSet = new Set(st.registeredNames || loginPeople);
-        unregisteredNamesList = st.unregisteredNames || [];
-        renderAuthSelectors();
-      }
-    }).catch(() => {});
-    $('loginDemoBadge').classList.remove('hidden');
-    $('demoResetBtn').classList.remove('hidden');
-    $('loginSub').textContent = '검사기술팀 검사운영 파트 · 이름만 고르고 바로 테스트하세요';
-    $('loginNote').textContent = '비밀번호 없이 이 브라우저(localStorage)에만 저장됩니다.';
-    refreshLoginForm();
+  function hideServerOfflineGuide() {
+    if ($('serverOfflinePanel')) $('serverOfflinePanel').classList.add('hidden');
+    if ($('authTabs')) $('authTabs').classList.remove('hidden');
+    switchAuthTab(authTab);
   }
 
   function refreshLoginForm() {
-    if (demoMode) {
-      $('loginPwWrap').classList.add('hidden');
-      $('loginSetWrap').classList.add('hidden');
-      if ($('loginUnregHint')) $('loginUnregHint').classList.add('hidden');
-      $('loginBtn').textContent = '테스트 모드로 시작 (비밀번호 없음)';
-      $('loginErr').textContent = '';
-      return;
-    }
     const selName = $('loginName') ? $('loginName').value : '';
     const isUnreg = !needsSetup && registeredNamesSet.size > 0 && !registeredNamesSet.has(selName);
     $('loginPwWrap').classList.toggle('hidden', needsSetup);
@@ -1817,24 +1770,24 @@
     currentUser = name === adminUser ? 'PL' : name;
     $('loginBack').style.display = 'none';
     page = 'dashboard';
-    if (demoMode) {
-      $('demoBadge').classList.remove('hidden');
-      $('demoSwitch').classList.remove('hidden');
-      refreshDemoSwitcher();
-    }
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.page === 'dashboard'));
     render();
   }
 
+  let loginEventsBound = false;
+
   async function initLogin() {
     renderAuthSelectors();
-    $('loginName').addEventListener('change', refreshLoginForm);
-    ['loginPw', 'loginPwNew', 'loginPwConfirm'].forEach(id =>
-      $(id).addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); })
-    );
-    ['regNewName', 'regPw', 'regPwConfirm', 'regCode'].forEach(id => {
-      if ($(id)) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') doRegister(); });
-    });
+    if (!loginEventsBound) {
+      loginEventsBound = true;
+      $('loginName').addEventListener('change', refreshLoginForm);
+      ['loginPw', 'loginPwNew', 'loginPwConfirm'].forEach(id =>
+        $(id).addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); })
+      );
+      ['regNewName', 'regPw', 'regPwConfirm', 'regCode'].forEach(id => {
+        if ($(id)) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') doRegister(); });
+      });
+    }
 
     let status = null;
     try {
@@ -1843,13 +1796,14 @@
       const r = await fetch('/api/status', { signal: ctl.signal });
       clearTimeout(timer);
       if (r.ok) status = await r.json();
-    } catch (e) { /* 오프라인 / GitHub Pages */ }
+    } catch (e) { /* 서버 미실행 또는 file:// 접속 */ }
 
     if (!status || typeof status.needsSetup !== 'boolean') {
-      enterDemoLogin();
+      showServerOfflineGuide();
       return;
     }
 
+    hideServerOfflineGuide();
     adminUser = status.admin || core.DEFAULT_ADMIN;
     if (Array.isArray(status.people) && status.people.length) {
       loginPeople = status.people;
@@ -1864,6 +1818,8 @@
     if (needsSetup) {
       $('loginName').value = adminUser;
       $('loginName').disabled = true;
+    } else {
+      $('loginName').disabled = false;
     }
     if (authToken && !needsSetup) {
       try {
@@ -1878,9 +1834,14 @@
       } catch (e) { /* 로그인 폼 */ }
     }
     refreshLoginForm();
-    if (!needsSetup && unregisteredNamesList.length && registeredNamesSet.size <= 1) {
-      // PL 외 미가입자가 많을 때도 로그인 탭에서 바로 가입 탭으로 전환 안내
+  }
+
+  function retryServerConnection() {
+    if (typeof location !== 'undefined' && location.protocol === 'file:') {
+      location.href = 'http://localhost:3000';
+      return;
     }
+    initLogin();
   }
 
   async function doRegister() {
@@ -1904,7 +1865,7 @@
       if (!r.ok) { $('loginErr').textContent = j.error || '회원가입 실패'; return; }
 
       authToken = j.token;
-      if (!demoMode) sessionStorage.setItem(STORAGE_TOKEN_KEY, authToken);
+      sessionStorage.setItem(STORAGE_TOKEN_KEY, authToken);
       if (!loginPeople.includes(j.name)) loginPeople.push(j.name);
       registeredNamesSet.add(j.name);
       unregisteredNamesList = unregisteredNamesList.filter(n => n !== j.name);
@@ -1918,13 +1879,6 @@
 
   async function doLogin() {
     try {
-      if (demoMode) {
-        const name = $('loginName').value;
-        demo.setCurrentUser(name);
-        authToken = 'demo';
-        enterApp(name);
-        return;
-      }
       if (needsSetup) {
         const p1 = $('loginPwNew').value;
         const p2 = $('loginPwConfirm').value;
@@ -1959,18 +1913,6 @@
   async function logout() {
     try { await api('/api/logout', { method: 'POST' }); } catch (e) { /* 무시 */ }
     sessionStorage.removeItem(STORAGE_TOKEN_KEY);
-    location.reload();
-  }
-
-  async function switchDemoUser(name) {
-    demo.setCurrentUser(name);
-    invalidateAllCaches();
-    enterApp(name);
-  }
-
-  function resetDemoData() {
-    if (!confirm('테스트 데이터를 처음 상태로 초기화할까요?')) return;
-    demo.resetStore();
     location.reload();
   }
 
@@ -2043,6 +1985,7 @@
     addMemberAction,
     renameMemberPrompt,
     removeMemberPrompt,
+    clearBusinessDataAction,
     triggerRestoreFile,
     handleRestoreFile,
     exportMine,
@@ -2050,13 +1993,12 @@
     downloadDailyBackup,
     downloadLiveDb,
 
+    retryServerConnection,
     switchAuthTab,
     toggleRegMode,
     doRegister,
     doLogin,
-    logout,
-    switchDemoUser,
-    resetDemoData
+    logout
   });
 
   initLogin();

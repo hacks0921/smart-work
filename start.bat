@@ -9,7 +9,10 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo 서버를 시작합니다. 이 창을 닫으면 서버가 종료됩니다.
+echo 서버를 시작합니다. 잠시 후 http://localhost:3000 이 자동으로 열립니다.
+echo (index.html 파일을 직접 열지 말고 반드시 이 창으로 서버를 켠 뒤 접속하세요)
+echo 이 창을 닫거나 stop.bat 을 실행하면 서버가 종료됩니다.
 echo.
+start "" /b cmd /c "timeout /t 2 /nobreak >nul & start "" http://localhost:3000"
 node server.js %*
 pause

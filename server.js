@@ -36,10 +36,26 @@ const HASH_RENAME_MAP = {
 const STATIC_ASSETS = {
   'app.css': 'text/css; charset=utf-8',
   'core.js': 'application/javascript; charset=utf-8',
-  'demo.js': 'application/javascript; charset=utf-8',
   'graph.js': 'application/javascript; charset=utf-8',
   'app.js': 'application/javascript; charset=utf-8'
 };
+
+/**
+ * 사내 동료 PC 접속 안내용 사설/내부 IPv4 URL 목록을 생성한다.
+ * @param {number} activePort
+ */
+function getLanUrls(activePort) {
+  const urls = [];
+  try {
+    const nets = os.networkInterfaces();
+    Object.values(nets).flat().forEach(n => {
+      if (n && n.family === 'IPv4' && !n.internal && n.address) {
+        urls.push(`http://${n.address}:${activePort}`);
+      }
+    });
+  } catch (e) { /* 네트워크 조회 실패 무시 */ }
+  return urls;
+}
 
 function loadDotEnv(envPath) {
   try {
@@ -187,7 +203,8 @@ function createAppServer(options) {
     schemaPath: path.join(rootDir, 'db', 'schema.sql'),
     logger,
     resolveLegacyName: createNameResolver(rootDir, logger),
-    dailyBackupDays
+    dailyBackupDays,
+    seedSample: opts.seedSample === true || process.env.SEED_SAMPLE_DATA === '1'
   });
 
   // ===== 비밀번호 / 세션 / 로그인 보호 =====
@@ -685,9 +702,23 @@ function createAppServer(options) {
         return sendJSON(res, 200, { ok: true });
       }
 
-      // DB 저장 현황 및 최근 기록 이력 / 라이브 DB 내려받기
+      // DB 저장 현황 및 최근 기록 이력 / 라이브 DB 내려받기 / 업무 데이터 초기화
       if (p === '/api/db-info' && req.method === 'GET') {
-        return sendJSON(res, 200, dbRepo.getDbStats());
+        const addr = server.address();
+        const activePort = (addr && typeof addr === 'object' && addr.port) ? addr.port : port;
+        return sendJSON(res, 200, {
+          ...dbRepo.getDbStats(),
+          localUrl: `http://localhost:${activePort}`,
+          lanUrls: getLanUrls(activePort)
+        });
+      }
+
+      if (p === '/api/admin/clear-business-data' && req.method === 'POST') {
+        if (!isAdmin) return sendJSON(res, 403, { error: 'PL만 업무 데이터를 초기화할 수 있습니다.' });
+        dbRepo.clearBusinessData();
+        dbRepo.recordActivity(me, 'RESET', 'workspace', 'all', 'PL이 업무 데이터 전체 초기화(구성원·계정 유지)');
+        logger.info(`PL(${me})이 업무 데이터 전체를 초기화했습니다.`);
+        return sendJSON(res, 200, { ok: true });
       }
 
       if (p === '/api/db-download' && req.method === 'GET') {

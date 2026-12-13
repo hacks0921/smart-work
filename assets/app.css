@@ -140,8 +140,13 @@ textarea{min-height:72px;resize:vertical}
 .login-card .btn{width:100%;margin-top:18px;padding:12px}
 .login-err{color:var(--red);font-size:12px;margin-top:10px;min-height:16px}
 .user-chip{font-weight:700;font-size:13px;color:#34405a}
-.demo-badge{background:#fff4df;color:#a56a12;border:1px solid #ecd29a;border-radius:16px;padding:5px 10px;font-size:11px;font-weight:800;white-space:nowrap}
-.login-demo-badge{background:#fff4df;border:1px solid #ecd29a;color:#a56a12;border-radius:9px;padding:10px 12px;font-size:12px;font-weight:700;line-height:1.6;margin-bottom:6px}
+.offline-box{background:#fff5f5;border:1px solid #f4c2c7;border-radius:11px;padding:16px;margin:10px 0 4px}
+.offline-title{font-size:15px;font-weight:800;color:#b8323e;margin-bottom:8px}
+.offline-msg{font-size:12.5px;color:#4a252a;line-height:1.65}
+.offline-msg code{background:#fbe4e6;padding:1px 6px;border-radius:5px;font-weight:700}
+.lan-chip{display:inline-block;background:#edf2ff;color:#2850c8;border:1px solid #c6d6ff;border-radius:7px;padding:2px 8px;font-size:12px;font-weight:700;margin-right:6px}
+.btn.danger{background:var(--red);color:#fff}
+.btn.danger:hover{filter:brightness(.94)}
 .backup-list{display:grid;gap:8px;margin-top:8px}
 .backup-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px;border:1px solid var(--line);border-radius:9px;background:#fbfcfe;font-size:12px}
 .db-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:12px 0}

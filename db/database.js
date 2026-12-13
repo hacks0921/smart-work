@@ -26,6 +26,7 @@ function openDatabase(options) {
   };
   const resolveLegacyName = opts.resolveLegacyName || (() => null);
   const keepDailyDays = Number(opts.dailyBackupDays) > 0 ? Math.floor(Number(opts.dailyBackupDays)) : DEFAULT_DAILY_BACKUP_DAYS;
+  const seedSample = opts.seedSample === true;
 
   const DB_FILE = path.join(dataDir, 'smartwork.db');
   const LEGACY_JSON_FILE = path.join(dataDir, 'data.json');
@@ -394,11 +395,13 @@ function openDatabase(options) {
           logger.warning('기존 data.json 이관 실패로 기본 시드 데이터를 생성합니다.', e);
         }
       }
-      const seed = core.buildSeedSnapshot();
-      insertSnapshotInternal(seed, {});
+      const initialSnap = seedSample ? core.buildSeedSnapshot() : core.buildEmptySnapshot();
+      insertSnapshotInternal(initialSnap, {});
       setMeta('schema_initialized', '1');
       setMeta('schema_version', '3');
-      logger.info('신규 SQLite DB(smartwork.db)에 초기 시드 데이터를 생성했습니다.');
+      logger.info(seedSample
+        ? '신규 SQLite DB(smartwork.db)에 샘플 시드 데이터를 생성했습니다.'
+        : '신규 SQLite DB(smartwork.db)를 실사용 초기 상태(구성원 명단만 포함)로 생성했습니다.');
     });
     ensureDailyBackup();
   }
@@ -1087,6 +1090,33 @@ function openDatabase(options) {
     ensureDailyBackup();
   }
 
+  /**
+   * 구성원 명단·가입 계정·세션·활동이력은 유지한 채 모든 업무 데이터(목표·과제·기록·연결·근무계획·역량평가)를 초기화한다.
+   */
+  function clearBusinessData() {
+    try {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const prePath = path.join(BACKUP_DIR, `pre-reset-${stamp}.db`).replace(/'/g, "''");
+      db.exec(`VACUUM INTO '${prePath}'`);
+    } catch (e) {
+      logger.warning('업무 데이터 초기화 전 안전 DB 백업 생성 실패', e);
+    }
+
+    runInTransaction(() => {
+      db.exec(
+        'DELETE FROM competency_peer; ' +
+        'DELETE FROM competency_self; ' +
+        'DELETE FROM task_links; ' +
+        'DELETE FROM work_logs; ' +
+        'DELETE FROM tasks; ' +
+        'DELETE FROM yearly_goals; ' +
+        'DELETE FROM work_schedules;'
+      );
+    });
+    ensureDailyBackup();
+    return { ok: true };
+  }
+
   function getDbStats() {
     try { db.exec('PRAGMA wal_checkpoint(PASSIVE);'); } catch (e) { /* 무시 */ }
     const fileSize = fs.existsSync(DB_FILE) ? fs.statSync(DB_FILE).size : 0;
@@ -1194,6 +1224,7 @@ function openDatabase(options) {
     upsertSchedules,
     exportPersonalData,
     restoreFromSnapshot,
+    clearBusinessData,
     listDailyBackups,
     ensureDailyBackup,
     close

@@ -24,8 +24,6 @@
     <header class="topbar">
       <div class="crumb" id="crumb">대시보드</div>
       <div class="top-actions">
-        <span class="demo-badge hidden" id="demoBadge">테스트 모드 · 브라우저 저장</span>
-        <select class="role-select hidden" id="demoSwitch" onchange="switchDemoUser(this.value)" title="테스트 사용자 전환"></select>
         <span class="user-chip" id="userChip"></span>
         <button class="btn light small" onclick="exportMine()">내 데이터</button>
         <button class="btn secondary small" onclick="logout()">로그아웃</button>
@@ -40,7 +38,11 @@
   <div class="login-card">
     <h1>검사운영 <span style="color:#3867e8">파트</span></h1>
     <div class="sub" id="loginSub">검사기술팀 검사운영 파트 업무관리 · 로그인 또는 개인 회원가입</div>
-    <div class="login-demo-badge hidden" id="loginDemoBadge">테스트 모드입니다. 서버 없이 이 브라우저에만 저장돼요.</div>
+    <div id="serverOfflinePanel" class="offline-box hidden">
+      <div class="offline-title">업무관리 서버가 실행 중이 아닙니다</div>
+      <div id="offlineMsg" class="offline-msg"></div>
+      <button class="btn" id="retryServerBtn" onclick="retryServerConnection()">서버 다시 연결</button>
+    </div>
     <div class="tabs" id="authTabs" style="margin-bottom:14px">
       <button class="tab active" id="tabLogin" style="flex:1" onclick="switchAuthTab('login')">로그인</button>
       <button class="tab" id="tabRegister" style="flex:1" onclick="switchAuthTab('register')">개인 회원가입</button>
@@ -92,7 +94,6 @@
     </div>
     <div class="login-err" id="loginErr"></div>
     <div class="small-note" id="loginNote">데이터는 PL PC SQLite DB(smartwork.db)에 영구 저장됩니다.</div>
-    <button class="btn secondary hidden" id="demoResetBtn" style="margin-top:12px" onclick="resetDemoData()">테스트 데이터 초기화</button>
   </div>
 </div>
 
@@ -113,7 +114,6 @@
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
 <script src="./assets/core.js"></script>
-<script src="./assets/demo.js"></script>
 <script src="./assets/graph.js"></script>
 <script src="./assets/app.js"></script>
 </body>
