@@ -725,12 +725,21 @@ function createAppServer(options) {
           anchorDate: url.searchParams.get('anchor') || core.todayISO(),
           monthStr: url.searchParams.get('month') || ''
         });
+        const goalTitleById = new Map((snap.goals || []).map(g => [g.id, g.title]));
+        const myAssignedRequests = (snap.weeklyPlans || [])
+          .filter(wp => wp.memberName === me && wp.assignedBy && !wp.isDone)
+          .sort((a, b) => String(a.planDate || '').localeCompare(String(b.planDate || '')))
+          .map(wp => ({
+            ...wp,
+            goalTitle: wp.goalId ? (goalTitleById.get(wp.goalId) || '') : ''
+          }));
         return sendJSON(res, 200, {
           me,
           admin,
           isAdmin,
           people,
           goals: snap.goals,
+          myAssignedRequests,
           ...matrix
         });
       }
@@ -764,6 +773,31 @@ function createAppServer(options) {
         return sendJSON(res, 200, { ok: true, prevStart, prevEnd, items, olderPending });
       }
 
+      if (p === '/api/weekly-plans/assign' && req.method === 'POST') {
+        if (!isAdmin) {
+          return sendJSON(res, 403, { error: '과제 지정 및 작성 요청은 PL만 할 수 있습니다.' });
+        }
+        const b = await readBody(req);
+        try {
+          const plan = dbRepo.createWeeklyPlan({
+            memberName: b.memberName,
+            planDate: b.planDate,
+            title: b.title,
+            goalId: b.goalId || null,
+            isDone: false,
+            resultNote: '',
+            planHtml: '',
+            resultHtml: '',
+            assignedBy: me,
+            requestNote: String(b.requestNote || '').trim()
+          });
+          dbRepo.recordActivity(me, 'ASSIGN', 'weekly_plan', plan.id, `${me} -> ${plan.memberName} ${plan.planDate} 과제 지정 및 작성 요청: ${plan.title}`);
+          return sendJSON(res, 200, { ok: true, plan });
+        } catch (err) {
+          return sendJSON(res, 400, { error: err.message });
+        }
+      }
+
       if (p === '/api/weekly-plans' && req.method === 'POST') {
         const b = await readBody(req);
         const memberName = String(b.memberName || me).trim();
@@ -793,12 +827,17 @@ function createAppServer(options) {
         const id = wpMatch[1];
         const cur = dbRepo.getWeeklyPlanById(id);
         if (!cur) return sendJSON(res, 404, { error: '주간업무 계획 항목을 찾을 수 없습니다.' });
-        if (cur.memberName !== me) {
+        const canPlCancelUnstarted = req.method === 'DELETE' && isAdmin && cur.assignedBy === me &&
+          !cur.isDone && !cur.planHtml && !cur.resultHtml && !cur.resultNote;
+        if (cur.memberName !== me && !canPlCancelUnstarted) {
           return sendJSON(res, 403, { error: '주간업무 계획은 본인 항목만 수정/삭제할 수 있습니다.' });
         }
         if (req.method === 'DELETE') {
           dbRepo.deleteWeeklyPlan(id);
-          dbRepo.recordActivity(me, 'DELETE', 'weekly_plan', id, `${cur.memberName} ${cur.planDate} 주간업무 삭제: ${cur.title}`);
+          const logMsg = cur.memberName !== me
+            ? `${me} PL 지정 요청 취소 (${cur.memberName} ${cur.planDate}): ${cur.title}`
+            : `${cur.memberName} ${cur.planDate} 주간업무 삭제: ${cur.title}`;
+          dbRepo.recordActivity(me, 'DELETE', 'weekly_plan', id, logMsg);
           return sendJSON(res, 200, { ok: true });
         }
         const b = await readBody(req);

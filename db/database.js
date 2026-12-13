@@ -125,6 +125,12 @@ function openDatabase(options) {
       if (!cols.has('result_html')) {
         db.exec("ALTER TABLE weekly_plans ADD COLUMN result_html TEXT NOT NULL DEFAULT '';");
       }
+      if (!cols.has('assigned_by')) {
+        db.exec("ALTER TABLE weekly_plans ADD COLUMN assigned_by TEXT NOT NULL DEFAULT '';");
+      }
+      if (!cols.has('request_note')) {
+        db.exec("ALTER TABLE weekly_plans ADD COLUMN request_note TEXT NOT NULL DEFAULT '';");
+      }
     } catch (e) {
       logger.warning('weekly_plans 자유양식 컬럼 자동 마이그레이션 실패', e);
     }
@@ -389,8 +395,8 @@ function openDatabase(options) {
     }
 
     const insWeekly = db.prepare(
-      `INSERT OR REPLACE INTO weekly_plans (id, member_name, plan_date, title, goal_id, is_done, result_note, plan_html, result_html, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT OR REPLACE INTO weekly_plans (id, member_name, plan_date, title, goal_id, is_done, result_note, plan_html, result_html, assigned_by, request_note, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
     for (const p of snap.weeklyPlans || []) {
       if (!p || !p.id || !memberSet.has(p.memberName) || !/^\d{4}-\d{2}-\d{2}$/.test(String(p.planDate || ''))) continue;
@@ -409,6 +415,8 @@ function openDatabase(options) {
         note.slice(0, 500),
         planHtml,
         resultHtml,
+        String(p.assignedBy || '').trim().slice(0, 60),
+        String(p.requestNote || '').trim().slice(0, 500),
         p.createdAt || nowIso,
         p.updatedAt || nowIso
       );
@@ -714,7 +722,7 @@ function openDatabase(options) {
     }));
 
     const weeklyPlans = db.prepare(
-      'SELECT id, member_name, plan_date, title, goal_id, is_done, result_note, plan_html, result_html, created_at, updated_at FROM weekly_plans ORDER BY plan_date ASC, created_at ASC'
+      'SELECT id, member_name, plan_date, title, goal_id, is_done, result_note, plan_html, result_html, assigned_by, request_note, created_at, updated_at FROM weekly_plans ORDER BY plan_date ASC, created_at ASC'
     ).all().map(p => ({
       id: p.id,
       memberName: p.member_name,
@@ -725,6 +733,8 @@ function openDatabase(options) {
       resultNote: p.result_note || '',
       planHtml: p.plan_html || '',
       resultHtml: p.result_html || '',
+      assignedBy: p.assigned_by || '',
+      requestNote: p.request_note || '',
       createdAt: p.created_at,
       updatedAt: p.updated_at
     }));
@@ -1432,6 +1442,8 @@ function openDatabase(options) {
       resultNote: p.result_note || '',
       planHtml: p.plan_html || '',
       resultHtml: p.result_html || '',
+      assignedBy: p.assigned_by || '',
+      requestNote: p.request_note || '',
       createdAt: p.created_at,
       updatedAt: p.updated_at
     };
@@ -1455,10 +1467,12 @@ function openDatabase(options) {
     const resultHtml = core.sanitizeRichHtml((input && input.resultHtml) || '');
     const rawNote = String((input && input.resultNote) || '').trim();
     const resultNote = (rawNote || (resultHtml ? core.stripHtmlText(resultHtml).slice(0, 200) : '')).slice(0, 500);
+    const assignedBy = String((input && input.assignedBy) || '').trim().slice(0, 60);
+    const requestNote = String((input && input.requestNote) || '').trim().slice(0, 500);
     db.prepare(
-      `INSERT INTO weekly_plans (id, member_name, plan_date, title, goal_id, is_done, result_note, plan_html, result_html, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(id, memberName, planDate, title, validGoalId, isDone, resultNote, planHtml, resultHtml, nowIso, nowIso);
+      `INSERT INTO weekly_plans (id, member_name, plan_date, title, goal_id, is_done, result_note, plan_html, result_html, assigned_by, request_note, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(id, memberName, planDate, title, validGoalId, isDone, resultNote, planHtml, resultHtml, assignedBy, requestNote, nowIso, nowIso);
     ensureDailyBackup();
     return getWeeklyPlanById(id);
   }

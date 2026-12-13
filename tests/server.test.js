@@ -1177,3 +1177,106 @@ test('test_주간업무계획_지난주불러오기API_본인항목만조회및�
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
   }
 });
+
+test('test_주간업무계획_PL과제지정및작성요청_파트원작성완료와권한제어_정상동작', async () => {
+  const ctx = await startTestServer(null, { seedSample: false });
+  try {
+    const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
+    assert.equal(setup.status, 200);
+    const adminToken = setup.json.token;
+
+    const regPark = await apiReq(ctx.baseUrl, '/api/register', {
+      method: 'POST',
+      body: { name: '박정수', password: 'pw-park' }
+    });
+    assert.equal(regPark.status, 200);
+    const parkToken = regPark.json.token;
+
+    const gRes = await apiReq(ctx.baseUrl, '/api/goals', {
+      method: 'POST',
+      token: adminToken,
+      body: { year: 2026, title: 'PL 지정 테스트 KPI', category: '기술개발' }
+    });
+    assert.equal(gRes.status, 200);
+    const goalId = gRes.json.goal.id;
+    const today = core.todayISO();
+
+    // 1. 일반 파트원이 과제 지정 API 호출 시 403 거부
+    const denyAssign = await apiReq(ctx.baseUrl, '/api/weekly-plans/assign', {
+      method: 'POST',
+      token: parkToken,
+      body: { memberName: '이정식', planDate: today, title: '무단 지정' }
+    });
+    assert.equal(denyAssign.status, 403);
+
+    // 2. PL이 박정수에게 2건 과제 지정·작성 요청
+    const req1 = await apiReq(ctx.baseUrl, '/api/weekly-plans/assign', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        memberName: '박정수',
+        planDate: today,
+        title: 'PL 지정 오검 검증 과제',
+        goalId,
+        requestNote: '금요일까지 1차 결과 표로 정리해 주세요.'
+      }
+    });
+    assert.equal(req1.status, 200);
+    assert.equal(req1.json.plan.assignedBy, '서종학');
+    assert.equal(req1.json.plan.requestNote, '금요일까지 1차 결과 표로 정리해 주세요.');
+    assert.equal(req1.json.plan.isDone, false);
+
+    const req2 = await apiReq(ctx.baseUrl, '/api/weekly-plans/assign', {
+      method: 'POST',
+      token: adminToken,
+      body: { memberName: '박정수', planDate: today, title: 'PL 지정 취소용 과제' }
+    });
+    assert.equal(req2.status, 200);
+
+    // 3. 박정수의 주간업무 조회 시 myAssignedRequests 및 셀 assignedPending 반영 확인
+    const wpPark = await apiReq(ctx.baseUrl, `/api/weekly-plans?mode=week&anchor=${today}`, { token: parkToken });
+    assert.equal(wpPark.status, 200);
+    assert.equal(wpPark.json.myAssignedRequests.length, 2);
+    assert.equal(wpPark.json.myAssignedRequests[0].goalTitle, 'PL 지정 테스트 KPI');
+    const parkRow = wpPark.json.rows.find(r => r.name === '박정수');
+    const todayCell = parkRow.cells.find(c => c.date === today);
+    assert.equal(todayCell.assignedPending, 2);
+
+    // 4. 박정수가 지정 과제 계획·결과 작성 후 완료 처리
+    const writeRes = await apiReq(ctx.baseUrl, '/api/weekly-plans/' + req1.json.plan.id, {
+      method: 'PUT',
+      token: parkToken,
+      body: {
+        planHtml: '<p>샘플 50장 검증 계획</p>',
+        resultHtml: '<table><tr><th>결과</th></tr><tr><td>오검 2건 감소</td></tr></table>',
+        isDone: true
+      }
+    });
+    assert.equal(writeRes.status, 200);
+    assert.equal(writeRes.json.plan.isDone, true);
+    assert.equal(writeRes.json.plan.assignedBy, '서종학');
+
+    // 5. 완료 후 myAssignedRequests에서 해소됨 확인
+    const wpAfterWrite = await apiReq(ctx.baseUrl, `/api/weekly-plans?mode=week&anchor=${today}`, { token: parkToken });
+    assert.equal(wpAfterWrite.json.myAssignedRequests.length, 1);
+
+    // 6. 이미 작성·완료된 항목은 PL이라도 삭제 불가(403), 미착수 지정 요청은 PL 취소 가능(200)
+    const denyDelStarted = await apiReq(ctx.baseUrl, '/api/weekly-plans/' + req1.json.plan.id, {
+      method: 'DELETE',
+      token: adminToken
+    });
+    assert.equal(denyDelStarted.status, 403);
+
+    const cancelReq2 = await apiReq(ctx.baseUrl, '/api/weekly-plans/' + req2.json.plan.id, {
+      method: 'DELETE',
+      token: adminToken
+    });
+    assert.equal(cancelReq2.status, 200);
+
+    const wpFinal = await apiReq(ctx.baseUrl, `/api/weekly-plans?mode=week&anchor=${today}`, { token: parkToken });
+    assert.equal(wpFinal.json.myAssignedRequests.length, 0);
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(ctx.dataDir, { recursive: true, force: true });
+  }
+});

@@ -990,6 +990,8 @@
         resultNote: p.resultNote || '',
         planHtml: p.planHtml || '',
         resultHtml: p.resultHtml || '',
+        assignedBy: p.assignedBy || '',
+        requestNote: p.requestNote || '',
         createdAt: p.createdAt || '',
         updatedAt: p.updatedAt || ''
       });
@@ -1008,12 +1010,13 @@
         const total = items.length;
         const done = items.filter(x => x.isDone).length;
         const pending = Math.max(0, total - done);
+        const assignedPending = items.filter(x => x.assignedBy && !x.isDone).length;
         rowTotal += total;
         rowDone += done;
         dailySummary[d.date].total += total;
         dailySummary[d.date].done += done;
         dailySummary[d.date].pending += pending;
-        return { date: d.date, total, done, pending, items };
+        return { date: d.date, total, done, pending, assignedPending, items };
       });
       totalAll += rowTotal;
       doneAll += rowDone;

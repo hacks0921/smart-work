@@ -1421,6 +1421,7 @@
       <span class="sch-badge sch-half">미완료</span>
       <span class="sch-badge sch-none">미입력</span>
       <span class="sch-badge sch-vac">공휴일</span>
+      <span class="wp-req-badge-legend">PL</span><span class="small-note">PL 지정 요청</span>
       <span class="small-note" style="margin-left:auto">내 셀 클릭 시 작성·수정(좌: 계획 / 우: 결과 · 이미지·표 지원), 동료 셀 클릭 시 열람 전용으로 확인할 수 있습니다.</span>
     </div>`;
 
@@ -1469,12 +1470,15 @@
           const tipLines = [];
           if (day && day.holidayName) tipLines.push(day.holidayName);
           if (c.items && c.items.length) {
-            c.items.forEach(it => tipLines.push(`${it.isDone ? '[완료]' : '[미완료]'} ${it.title}`));
+            c.items.forEach(it => tipLines.push(`${it.isDone ? '[완료]' : '[미완료]'}${it.assignedBy ? '[PL요청]' : ''} ${it.title}`));
           } else {
             tipLines.push(editable ? '클릭하여 주간업무 작성' : '클릭하여 열람 (등록된 계획 없음)');
           }
+          const reqDot = c.assignedPending > 0
+            ? `<span class="wp-req-dot" title="PL 작성 요청 ${c.assignedPending}건">PL</span>`
+            : '';
           return `<td class="${cls}"${clickAttr} title="${esc(tipLines.join('\n'))}">
-            <div class="sch-tile ${tileCls}">${esc(tileText)}</div>
+            <div class="sch-tile ${tileCls}">${esc(tileText)}${reqDot}</div>
           </td>`;
         }).join('')}
         <td class="right sch-sum-cell">${r.totalCount || 0}건</td>
@@ -1494,6 +1498,23 @@
       }).join('')}
       <td colspan="3" class="small-note right">파트 합계 ${d.summary ? `${d.summary.doneCount}/${d.summary.totalCount}건 (${d.summary.completionPct}%)` : ''}</td>
     </tr>`;
+
+    const myReqs = Array.isArray(d.myAssignedRequests) ? d.myAssignedRequests : [];
+    const reqBannerHtml = myReqs.length
+      ? `<div class="wp-req-banner">
+          <div class="wp-req-banner-head">
+            <b>📌 나에게 요청된 PL 지정 과제 (${myReqs.length}건)</b>
+            <span class="small-note">항목을 클릭하면 바로 주간계획·결과를 작성할 수 있습니다.</span>
+          </div>
+          <div class="wp-req-chips">
+            ${myReqs.map(req => `<button type="button" class="wp-req-chip" onclick="openAssignedWeeklyItem('${esc(req.memberName)}','${esc(req.planDate)}','${esc(req.id)}')" title="${esc(req.requestNote || '클릭하여 계획/결과 작성')}">
+              <span class="pill" style="background:#dbeafe;color:#1d4ed8">${esc(String(req.planDate || '').slice(5))}</span>
+              <b>${esc(req.title)}</b>
+              ${req.goalTitle ? `<span class="small-note">[${esc(req.goalTitle)}]</span>` : ''}
+            </button>`).join('')}
+          </div>
+        </div>`
+      : '';
 
     return `
       <div class="card" style="margin-bottom:10px;padding:9px 14px">
@@ -1515,6 +1536,8 @@
           </div>
         </div>
       </div>
+
+      ${reqBannerHtml}
 
       <div class="card">
         ${legendHtml}
@@ -1550,8 +1573,11 @@
 
   function weekly() {
     setTimeout(() => loadWeeklyPlans(), 0);
+    const assignBtn = isPL()
+      ? `<button class="btn secondary" onclick="openAssignWeeklyModal()">📌 과제 지정·요청</button>`
+      : '';
     return pageHead('WEEKLY PLAN', '주간업무 계획', '구성원별 일자별 할 일 건수와 완료 여부를 근무계획표 형식으로 관리합니다.',
-      `<button class="btn" onclick="openWeeklyModal()">＋ 업무계획 등록</button>`) +
+      `<div class="row-actions">${assignBtn}<button class="btn" onclick="openWeeklyModal()">＋ 업무계획 등록</button></div>`) +
       `<div id="wpBody"><div class="card"><div class="empty">주간업무 계획을 불러오는 중…</div></div></div>`;
   }
 
@@ -2161,6 +2187,72 @@
     showToast(`지난주 미완료 업무 ${added}건을 가져왔습니다.`, 'ok');
   }
 
+  async function openAssignWeeklyModal(defaultMember, defaultDate) {
+    if (!isPL()) {
+      showToast('과제 지정 및 작성 요청은 PL만 할 수 있습니다.', 'warn');
+      return;
+    }
+    if (!wpCache) {
+      await loadWeeklyPlans();
+    }
+    const members = (wpCache && wpCache.people) || [];
+    const goalsList = (wpCache && wpCache.goals) || [];
+    const nonAdmin = members.find(m => m !== myDisplayName());
+    const initMember = defaultMember || nonAdmin || members[0] || myDisplayName();
+    const initDate = defaultDate || core.todayISO();
+
+    openModal('PL 과제 지정 · 주간계획 작성 요청', `<div class="form-grid">
+      <div class="form-item"><label>담당 구성원 *</label><select id="wpAssignMember">${members.map(m => `<option value="${esc(m)}" ${m === initMember ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
+      <div class="form-item"><label>작성 요청일 *</label><input class="field" type="date" id="wpAssignDate" value="${esc(initDate)}"></div>
+      <div class="form-item full"><label>연결 KPI</label><select id="wpAssignGoal"><option value="">KPI 미연결 (일반)</option>${goalsList.map(g => `<option value="${esc(g.id)}">[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}</select></div>
+      <div class="form-item full"><label>지정 과제명 *</label><input class="field" id="wpAssignTitle" placeholder="예: AP4 검사 오검 재검증 및 기준안 도출"></div>
+      <div class="form-item full"><label>PL 요청 메모 (선택)</label><textarea id="wpAssignNote" placeholder="계획/결과 작성 시 꼭 포함할 내용이나 기한 안내를 입력하세요."></textarea></div>
+    </div>`, null);
+
+    let saving = false;
+    modalAction = () => {
+      if (saving) return false;
+      const memberName = $('wpAssignMember') ? $('wpAssignMember').value : '';
+      const planDate = $('wpAssignDate') ? $('wpAssignDate').value : '';
+      const goalId = $('wpAssignGoal') ? ($('wpAssignGoal').value || null) : null;
+      const title = $('wpAssignTitle') ? $('wpAssignTitle').value.trim() : '';
+      const requestNote = $('wpAssignNote') ? $('wpAssignNote').value.trim() : '';
+      if (!memberName || !planDate || !title) {
+        showToast('담당 구성원, 요청일, 지정 과제명을 입력해 주세요.', 'warn');
+        return false;
+      }
+      saving = true;
+      api('/api/weekly-plans/assign', {
+        method: 'POST',
+        body: { memberName, planDate, goalId, title, requestNote }
+      }).then(async r => {
+        const j = await r.json().catch(() => ({}));
+        saving = false;
+        if (!r.ok) { showToast(j.error || '과제 지정 실패', 'err'); return; }
+        dashCache = null;
+        closeModal();
+        await loadWeeklyPlans();
+        showToast(`${memberName} 님에게 과제 작성을 요청했습니다.`, 'ok');
+      }).catch(() => {
+        saving = false;
+        showToast('요청 처리 중 오류가 발생했습니다.', 'err');
+      });
+      return false;
+    };
+  }
+
+  function openAssignedWeeklyItem(memberName, planDate, itemId) {
+    const inView = wpCache && (wpCache.days || []).some(d => d.date === planDate);
+    if (inView) {
+      openWeeklyCellModal(memberName, planDate, itemId);
+      return;
+    }
+    wpMode = 'week';
+    wpAnchor = planDate || core.todayISO();
+    wpMonth = wpAnchor.slice(0, 7);
+    loadWeeklyPlans({ memberName, planDate, activeItemId: itemId });
+  }
+
   function openWeeklyCellModal(memberName, planDate, activeItemId, draftPrefill) {
     const targetName = memberName || myDisplayName();
     const targetDate = planDate || core.todayISO();
@@ -2195,6 +2287,7 @@
       const active = selectedItem && selectedItem.id === it.id;
       return `<button type="button" class="wp-tab-btn${active ? ' active' : ''}" onclick="selectWeeklyPlanItem('${esc(targetName)}','${esc(targetDate)}','${esc(it.id)}')">
         <span>${it.isDone ? '☑' : '☐'}</span>
+        ${it.assignedBy ? '<span class="wp-tab-pl">PL</span>' : ''}
         <span>${esc(it.title)}</span>
       </button>`;
     }).join('');
@@ -2217,6 +2310,19 @@
     const hasResultContent = Boolean(core.stripHtmlText(curResultHtml) || /<img\b/i.test(curResultHtml) || (selectedItem && selectedItem.resultNote));
     wpViewMode = (isMonday || isDraftNew || !hasResultContent) ? 'plan' : 'split';
 
+    const plReqBannerHtml = selectedItem && selectedItem.assignedBy
+      ? `<div class="wp-pl-req-box">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span class="wp-tab-pl">PL 지정</span>
+            <b>${esc(selectedItem.assignedBy)} PL이 지정한 과제입니다 · 주간계획과 결과를 작성해 주세요.</b>
+          </div>
+          ${selectedItem.requestNote ? `<div class="wp-pl-req-note">요청 메모: ${esc(selectedItem.requestNote)}</div>` : ''}
+        </div>`
+      : '';
+    const canPlCancelSelected = !isOwner && isPL() && selectedItem &&
+      selectedItem.assignedBy === myDisplayName() &&
+      !selectedItem.isDone && !selectedItem.planHtml && !selectedItem.resultHtml && !selectedItem.resultNote;
+
     const bodyHtml = `
       <div class="wp-workspace-head">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -2233,6 +2339,7 @@
             <button type="button" class="wp-mode-btn${wpViewMode === 'result' ? ' active' : ''}" data-mode="result" onclick="setWpViewMode('result')">결과 크게</button>
           </div>
           <button type="button" id="wpFullBtn" class="btn secondary small" onclick="toggleWpModalFullscreen()" title="창 크기 최대로 확장">⛶ 크게 보기</button>
+          ${!isOwner && isPL() ? `<button type="button" class="btn small" onclick="openAssignWeeklyModal('${esc(targetName)}','${esc(targetDate)}')" title="이 날짜에 과제 지정 및 작성 요청">📌 이 날짜에 과제 지정</button>` : ''}
           ${isOwner ? `<button type="button" class="btn secondary small" onclick="toggleWpPrevDrawer('${esc(targetName)}','${esc(targetDate)}')" title="지난주에 작성하던 세부 업무 불러오기">↩ 지난주 불러오기</button>
           <button type="button" class="btn light small" onclick="selectWeeklyDraftNew('${esc(targetName)}','${esc(targetDate)}')">＋ 새 업무 항목</button>` : ''}
         </div>
@@ -2243,6 +2350,7 @@
         ${newTabBtn}
       </div>
       <div id="wpPrevDrawer" class="wp-prev-drawer hidden"></div>
+      ${plReqBannerHtml}
 
       <div class="wp-meta-bar wp-meta-rows">
         <div class="wp-meta-row">
@@ -2259,6 +2367,7 @@
             ${isOwner ? `
             <button type="button" class="btn small" onclick="saveWeeklyPlanDetail('${esc(targetName)}','${esc(targetDate)}','${esc(curId)}')">저장</button>
             ${selectedItem ? `<button type="button" class="btn danger small" onclick="deleteWeeklyPlanItem('${esc(curId)}','${esc(targetName)}','${esc(targetDate)}')">삭제</button>` : ''}` : ''}
+            ${canPlCancelSelected ? `<button type="button" class="btn danger small" onclick="deleteWeeklyPlanItem('${esc(curId)}','${esc(targetName)}','${esc(targetDate)}')">요청 취소</button>` : ''}
           </div>
         </div>
         <div class="wp-meta-row">
@@ -3172,6 +3281,8 @@
     resetWpToday: () => { wpAnchor = core.todayISO(); wpMonth = wpAnchor.slice(0, 7); wpCache = null; render(); },
     openWeeklyCellModal,
     openWeeklyModal,
+    openAssignWeeklyModal,
+    openAssignedWeeklyItem,
     setWpViewMode,
     toggleWpModalFullscreen,
     toggleWpPrevDrawer,
