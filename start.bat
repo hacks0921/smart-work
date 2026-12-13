@@ -11,5 +11,5 @@ if errorlevel 1 (
 )
 echo 서버를 시작합니다. 이 창을 닫으면 서버가 종료됩니다.
 echo.
-node server.js
+node server.js %*
 pause

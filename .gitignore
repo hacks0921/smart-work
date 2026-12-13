@@ -1,8 +1,11 @@
-# 실제 운영 데이터는 GitHub에 올리지 않음 (업무·평가·계정 해시 포함)
+# 실제 운영 데이터 및 로컬 설정은 GitHub에 올리지 않음
 data.json
 data.json.bak*
 data.json.tmp*
+data.json.pre-restore*
 smartwork_*.json
 smart-work-backup-*.json
+rename-map.json
+.env
 *.log
 uploads/
