@@ -299,7 +299,7 @@
             <span>주간 업무계획 현황 <span class="section-meta">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)} · 계획 vs 완료(건)</span></span>
             <button class="btn light xs" onclick="setPage('weekly')">주간업무 입력 ›</button>
           </div>
-          ${renderVerticalGroupedBarChart(members, 'plans', { height: 230 })}
+          ${renderVerticalGroupedBarChart(members, 'plans', { height: 205 })}
         </div>
         <div class="card">
           <div class="section-title">
@@ -1178,7 +1178,7 @@
     </tr>`;
 
     return `
-      <div class="card" style="margin-bottom:14px">
+      <div class="card" style="margin-bottom:10px;padding:9px 14px">
         <div class="toolbar">
           <div class="seg" role="group" aria-label="근무계획 보기 단위">
             <button class="${schMode === 'week' ? 'active' : ''}" onclick="setSchMode('week')">주간 보기</button>
@@ -1481,7 +1481,7 @@
     </tr>`;
 
     return `
-      <div class="card" style="margin-bottom:14px">
+      <div class="card" style="margin-bottom:10px;padding:9px 14px">
         <div class="toolbar">
           <div class="seg" role="group" aria-label="주간업무 계획 보기 단위">
             <button class="${wpMode === 'week' ? 'active' : ''}" onclick="setWpMode('week')">주간 보기</button>
