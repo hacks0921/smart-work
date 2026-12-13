@@ -1499,11 +1499,11 @@
           ${day.holidayName ? `<div><span class="holiday-tag">${esc(day.holidayName)}</span></div>` : ''}
         </th>`;
       }).join('')}
-      <th class="right nowrap">출근</th>
-      <th class="right nowrap">FT</th>
-      <th class="right nowrap">휴가·반차</th>
-      <th class="right nowrap">재택·출장</th>
-      <th class="right nowrap">누적 근무(h)</th>
+      <th class="sch-stat-col nowrap">출근</th>
+      <th class="sch-stat-col nowrap">FT</th>
+      <th class="sch-stat-col nowrap">휴가·반차</th>
+      <th class="sch-stat-col nowrap">재택·출장</th>
+      <th class="sch-hours-col nowrap">누적 근무(h)</th>
     </tr>`;
 
     const tbody = rows.map(r => {
@@ -1541,11 +1541,11 @@
             <div class="sch-tile ${tileCls}">${esc(tileText)}${hasDetail ? '<i class="sch-detail-dot"></i>' : ''}</div>
           </td>`;
         }).join('')}
-        <td class="right sch-sum-cell">${r.summary['출근'] || 0}</td>
-        <td class="right sch-sum-cell" style="color:var(--blue)">${r.summary['FT'] || 0}</td>
-        <td class="right sch-sum-cell" style="color:var(--red)">${vacSum}</td>
-        <td class="right sch-sum-cell">${extSum}</td>
-        <td class="right nowrap sch-sum-cell">${r.totalWorkHours || 0}h <small class="muted" style="font-weight:600">/ ${r.expectedWorkHours || 0}h</small></td>
+        <td class="sch-stat-col sch-sum-cell">${r.summary['출근'] || 0}</td>
+        <td class="sch-stat-col sch-sum-cell" style="color:var(--blue)">${r.summary['FT'] || 0}</td>
+        <td class="sch-stat-col sch-sum-cell" style="color:var(--red)">${vacSum}</td>
+        <td class="sch-stat-col sch-sum-cell">${extSum}</td>
+        <td class="sch-hours-col nowrap sch-sum-cell">${r.totalWorkHours || 0}h <small class="muted" style="font-weight:600">/ ${r.expectedWorkHours || 0}h</small></td>
       </tr>`;
     }).join('');
 
@@ -1982,8 +1982,8 @@
           ${day.holidayName ? `<div><span class="holiday-tag">${esc(day.holidayName)}</span></div>` : ''}
         </th>`;
       }).join('')}
-      ${isMonth ? '<th class="right nowrap">계획</th><th class="right nowrap">완료</th>' : ''}
-      <th class="right nowrap">달성률</th>
+      ${isMonth ? '<th class="sch-stat-col nowrap">계획</th><th class="sch-stat-col nowrap">완료</th>' : ''}
+      <th class="sch-stat-col nowrap">달성률</th>
     </tr>`;
 
     const tbody = rows.map(r => {
@@ -2051,8 +2051,8 @@
             <div class="sch-tile ${tileCls}">${esc(tileText)}</div>
           </td>`;
         }).join('')}
-        ${isMonth ? `<td class="right sch-sum-cell">${r.totalCount || 0}건</td><td class="right sch-sum-cell" style="color:var(--green)">${r.doneCount || 0}건</td>` : ''}
-        <td class="right nowrap sch-sum-cell" style="color:var(--blue)">${r.completionPct || 0}%</td>
+        ${isMonth ? `<td class="sch-stat-col sch-sum-cell">${r.totalCount || 0}건</td><td class="sch-stat-col sch-sum-cell" style="color:var(--green)">${r.doneCount || 0}건</td>` : ''}
+        <td class="sch-stat-col nowrap sch-sum-cell" style="color:var(--blue)">${r.completionPct || 0}%</td>
       </tr>`;
     }).join('');
 

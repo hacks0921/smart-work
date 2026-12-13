@@ -487,6 +487,8 @@ textarea{min-height:72px;resize:vertical}
 .wp-comment-time{font-size:10.5px;color:var(--muted)}
 .sch-detail-dot{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.55}
 .sch-sum-cell{font-size:13px;font-weight:800;padding:6px 5px}
+.sch-stat-col{width:68px;min-width:68px;text-align:center!important}
+.sch-hours-col{width:104px;min-width:104px;text-align:center!important}
 .sch-badge{display:inline-block;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;line-height:1.3;white-space:nowrap}
 .sch-work{background:#e8f7f1;color:#117a59;border:1px solid #bfe8d8}
 .sch-ft{background:#edf2ff;color:#2850c8;border:1px solid #c6d6ff}
