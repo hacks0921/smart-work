@@ -10,6 +10,13 @@ button{cursor:pointer;border:0}
 .brand-logo{width:28px;height:28px;border-radius:7px;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,.28)}
 .brand-accent{color:#7ea1ff}
 .kbd-chip{display:inline-block;padding:2px 7px;border-radius:6px;background:#f1f5f9;border:1px solid #cbd5e1;font-family:ui-monospace,Consolas,monospace;font-size:12px;font-weight:700;color:#1e293b;box-shadow:0 1px 0 #cbd5e1}
+.gh-wrap{display:grid;gap:6px}
+.gh-svg{width:100%;height:auto;max-height:132px;display:block}
+.gh-cell{cursor:pointer;transition:opacity .12s,stroke .12s}
+.gh-cell:hover{opacity:.82;stroke:#0f172a;stroke-width:1}
+.gh-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.gh-legend{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--muted)}
+.gh-legend i{width:11px;height:11px;border-radius:2px;display:inline-block}
 .tagline{color:#9cabc5;font-size:10.5px;padding:0 10px 16px}
 .nav-label{font-size:10px;color:#8797b5;padding:6px 10px 6px;letter-spacing:1.2px}
 .nav-btn{width:100%;text-align:left;color:#cbd5e7;background:transparent;padding:10px 11px;border-radius:9px;margin:2px 0;display:flex;gap:10px;align-items:center;font-weight:600;font-size:13.5px}

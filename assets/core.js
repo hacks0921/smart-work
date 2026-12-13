@@ -785,6 +785,61 @@
       };
     });
 
+    // 일간/주간/월간 완료 건수 요약 + GitHub 스타일 53주(1년) 잔디 히트맵 데이터
+    const todayMon = mondayOf(today);
+    const todaySun = addDaysISO(todayMon, 6);
+    const todayMonth = today.slice(0, 7);
+    const todayDateObj = new Date(today + 'T00:00:00');
+    const endDow = todayDateObj.getDay(); // 0(일)~6(토)
+    const heatStart = addDaysISO(today, -(52 * 7 + endDow)); // 53주 전 일요일
+
+    const planByDate = {};
+    weeklyPlans.forEach(p => {
+      if (!p || !p.planDate) return;
+      if (!planByDate[p.planDate]) planByDate[p.planDate] = { total: 0, done: 0 };
+      planByDate[p.planDate].total += 1;
+      if (p.isDone) planByDate[p.planDate].done += 1;
+    });
+
+    const heatmapDays = [];
+    let yearlyDone = 0;
+    let yearlyTotal = 0;
+    for (let d = heatStart; d <= today; d = addDaysISO(d, 1)) {
+      const rec = planByDate[d] || { total: 0, done: 0 };
+      yearlyDone += rec.done;
+      yearlyTotal += rec.total;
+      const level = rec.done <= 0 ? 0 : (rec.done === 1 ? 1 : (rec.done <= 3 ? 2 : (rec.done <= 5 ? 3 : 4)));
+      heatmapDays.push({ date: d, done: rec.done, total: rec.total, level });
+    }
+
+    const dailyRec = planByDate[today] || { total: 0, done: 0 };
+    let weeklyDone = 0;
+    let weeklyTotal = 0;
+    let monthlyDone = 0;
+    let monthlyTotal = 0;
+    weeklyPlans.forEach(p => {
+      if (!p || !p.planDate) return;
+      if (inRange(p.planDate, todayMon, todaySun)) {
+        weeklyTotal += 1;
+        if (p.isDone) weeklyDone += 1;
+      }
+      if (String(p.planDate).slice(0, 7) === todayMonth) {
+        monthlyTotal += 1;
+        if (p.isDone) monthlyDone += 1;
+      }
+    });
+
+    const completionSummary = {
+      dailyDone: dailyRec.done,
+      dailyTotal: dailyRec.total,
+      weeklyDone,
+      weeklyTotal,
+      monthlyDone,
+      monthlyTotal,
+      yearlyDone,
+      yearlyTotal
+    };
+
     return {
       granularity,
       anchorDate,
@@ -796,6 +851,14 @@
       people: allPeopleNames,
       buckets,
       planTrend,
+      completionSummary,
+      contributionHeatmap: {
+        startDate: heatStart,
+        endDate: today,
+        totalDone: yearlyDone,
+        totalPlans: yearlyTotal,
+        days: heatmapDays
+      },
       memberComparison,
       goalProgress,
       riskTasks,

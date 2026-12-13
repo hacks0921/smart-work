@@ -291,12 +291,81 @@
       periodPlanDone: b.planDone || 0,
       periodPlanPct: b.pct || 0
     }));
-    return renderVerticalGroupedBarChart(items, 'plans', { height: 225 });
+    return renderVerticalGroupedBarChart(items, 'plans', { height: 175 });
+  }
+
+  /**
+   * GitHub 잔디(Contribution Calendar) 스타일의 최근 1년 일별 업무 완료 히트맵 SVG를 렌더링한다.
+   * @param {{days:Array<{date:string, done:number, total:number, level:number}>, totalDone:number}} heatmap
+   * @returns {string}
+   */
+  function renderContributionHeatmap(heatmap) {
+    const days = (heatmap && Array.isArray(heatmap.days)) ? heatmap.days : [];
+    if (!days.length) return '<div class="empty">잔디 데이터가 없습니다.</div>';
+
+    const colors = ['#ebedf0', '#9be9a8', '#40c463', '#30a14e', '#216e39'];
+    const cell = 12;
+    const gap = 3;
+    const step = cell + gap;
+    const padL = 28;
+    const padT = 18;
+    const padR = 8;
+    const padB = 6;
+    const weeksCount = Math.ceil(days.length / 7);
+    const W = padL + weeksCount * step + padR;
+    const H = padT + 7 * step + padB;
+    const dowKo = ['일', '월', '화', '수', '목', '금', '토'];
+
+    let svg = '';
+    // 요일 라벨 (GitHub 동일: 월, 수, 금)
+    [1, 3, 5].forEach(r => {
+      const y = padT + r * step + cell - 2;
+      svg += `<text x="${padL - 6}" y="${y}" text-anchor="end" font-size="9.5" fill="#748096">${dowKo[r]}</text>`;
+    });
+
+    // 월 라벨 (각 월이 시작되는 첫 주 상단)
+    let lastMonth = '';
+    for (let w = 0; w < weeksCount; w++) {
+      const firstDay = days[w * 7];
+      if (!firstDay) continue;
+      const ym = firstDay.date.slice(0, 7);
+      const mNum = Number(firstDay.date.slice(5, 7));
+      if (ym !== lastMonth && (w === 0 || Number(firstDay.date.slice(8, 10)) <= 7)) {
+        lastMonth = ym;
+        const x = padL + w * step;
+        svg += `<text x="${x}" y="11" font-size="9.5" font-weight="600" fill="#64748b">${mNum}월</text>`;
+      }
+    }
+
+    // 일별 잔디 셀
+    days.forEach((item, idx) => {
+      const w = Math.floor(idx / 7);
+      const r = idx % 7;
+      const x = padL + w * step;
+      const y = padT + r * step;
+      const fill = colors[Math.min(4, Math.max(0, Number(item.level) || 0))];
+      const tip = `${item.date} (${dowKo[r]}) · 완료 ${item.done}건 / 계획 ${item.total}건`;
+      svg += `<rect class="gh-cell" x="${x}" y="${y}" width="${cell}" height="${cell}" rx="2.5" fill="${fill}" onclick="jumpToWeeklyDate('${esc(item.date)}')"><title>${esc(tip)}</title></rect>`;
+    });
+
+    return `<div class="gh-wrap">
+      <svg class="gh-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="최근 1년 업무 완료 잔디 히트맵">${svg}</svg>
+      <div class="gh-foot">
+        <span class="small-note">날짜 칸을 클릭하면 해당 주의 업무 계획/실적으로 이동합니다.</span>
+        <div class="gh-legend">
+          <span>적음</span>
+          ${colors.map(c => `<i style="background:${c}"></i>`).join('')}
+          <span>많음</span>
+        </div>
+      </div>
+    </div>`;
   }
 
   function renderDashboardContent(d) {
     const s = d.summary || {};
+    const cs = d.completionSummary || {};
     const trend = d.planTrend || [];
+    const heatmap = d.contributionHeatmap || { days: [], totalDone: 0 };
     const delayedCount = s.delayedCount || 0;
     const totalHc = Number(s.totalHeadcountSaving) || 0;
     const achievedHc = Number(s.achievedHeadcountSaving) || 0;
@@ -311,24 +380,43 @@
             <span style="color:var(--blue);font-weight:800">★ A-Cost 저감 목표 (핵심 KPI)</span>
             <span class="status s-good">${aCostPct}% 달성</span>
           </div>
-          <div class="kpi-value" style="font-size:26px;color:var(--ink)">${achievedHc}명 <span class="muted" style="font-size:16px;font-weight:700">/ ${totalHc}명</span></div>
+          <div class="kpi-value" style="font-size:25px;color:var(--ink)">${achievedHc}명 <span class="muted" style="font-size:15px;font-weight:700">/ ${totalHc}명</span></div>
           <div class="acost-bar"><i style="width:${Math.min(100, aCostPct)}%"></i></div>
-          <div class="kpi-foot" style="margin-top:5px">완료 과제 누적 저감 <strong style="color:var(--green)">${achievedHc}명</strong> · 잔여 <strong>${remainHc}명</strong></div>
+          <div class="kpi-foot" style="margin-top:4px">완료 과제 누적 저감 <strong style="color:var(--green)">${achievedHc}명</strong> · 잔여 <strong>${remainHc}명</strong></div>
         </div>
         ${kpi('27년 목표 과제', `${s.doneCount || 0} / ${s.taskCount || 0}건 <span class="status s-blue" style="vertical-align:middle;margin-left:4px">진행중</span>`,
           `완료율 <strong>${s.completionPct || 0}%</strong>${delayedCount ? ` · 지연 <strong style="color:var(--red)">${delayedCount}건</strong>` : ` · 잔여 ${Math.max(0, (s.taskCount || 0) - (s.doneCount || 0))}건`}`,
           '', delayedCount ? 'kpi-warn' : '')}
-        ${kpi(`${granLabel} 업무계획`, `${s.periodPlanDone || 0} / ${s.periodPlanTotal || 0}건`,
-          `달성률 <strong>${s.periodPlanPct || 0}%</strong> · 미완료 ${s.periodPlanPending || 0}건`)}
+        <div class="card" onclick="setPage('weekly')" style="cursor:pointer" title="업무 계획/실적으로 이동">
+          <div class="kpi-label">업무 완료 건수 (일 · 주 · 월)</div>
+          <div class="kpi-value" style="font-size:19px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:6px 0 4px">
+            <span><small class="muted" style="font-size:11px;font-weight:600">일간</small> <b style="color:var(--green)">${cs.dailyDone || 0}</b><small class="muted" style="font-size:11px">건</small></span>
+            <span><small class="muted" style="font-size:11px;font-weight:600">주간</small> <b style="color:var(--blue)">${cs.weeklyDone || 0}</b><small class="muted" style="font-size:11px">건</small></span>
+            <span><small class="muted" style="font-size:11px;font-weight:600">월간</small> <b style="color:var(--ink)">${cs.monthlyDone || 0}</b><small class="muted" style="font-size:11px">건</small></span>
+          </div>
+          <div class="kpi-foot">선택 기간(${granLabel}) 완료 <strong>${s.periodPlanDone || 0}/${s.periodPlanTotal || 0}건</strong> (${s.periodPlanPct || 0}%)</div>
+        </div>
       </div>
 
-      <div class="dash-main">
-        <div class="card">
-          <div class="section-title">
+      <div class="dash-main" style="display:grid;gap:12px">
+        <div class="card" style="padding:12px 16px">
+          <div class="section-title" style="margin-bottom:6px">
             <span>파트 업무계획 · 완료 추이 (${granLabel}) <span class="section-meta">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)} · 파트 합계 계획 vs 완료(건)</span></span>
             <button class="btn light xs" onclick="setPage('weekly')">업무 계획/실적 ›</button>
           </div>
           ${renderPlanTrendBarChart(trend)}
+        </div>
+
+        <div class="card" style="padding:12px 16px">
+          <div class="section-title" style="margin-bottom:6px">
+            <span>연간 업무 완료 현황 <span class="section-meta">최근 1년 누적 완료 <b style="color:var(--green)">${heatmap.totalDone || 0}건</b></span></span>
+            <div class="row-actions">
+              <span class="pill" style="background:#e8f7f1;color:#117a59">일간 ${cs.dailyDone || 0}건</span>
+              <span class="pill" style="background:#edf2ff;color:#2854d6">주간 ${cs.weeklyDone || 0}건</span>
+              <span class="pill" style="background:#f1f5f9;color:#334155">월간 ${cs.monthlyDone || 0}건</span>
+            </div>
+          </div>
+          ${renderContributionHeatmap(heatmap)}
         </div>
       </div>`;
   }
@@ -3853,6 +3941,7 @@
     render,
     printCurrentPage,
     setDashGranularity: g => { dashGranularity = ['day', 'week', 'month'].includes(g) ? g : 'day'; dashCache = null; render(); },
+    jumpToWeeklyDate: dateStr => { if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) { wpMode = 'week'; wpAnchor = dateStr; wpMonth = dateStr.slice(0, 7); wpCache = null; setPage('weekly'); } },
     shiftDashAnchor: days => { dashAnchor = core.addDaysISO(dashAnchor, days); dashCache = null; render(); },
     resetDashToday: () => { dashAnchor = core.todayISO(); dashCache = null; render(); },
     openGoalInRoadmap: goalId => { roadGoalFilter = goalId; setPage('roadmap'); },
