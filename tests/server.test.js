@@ -1100,3 +1100,80 @@ test('test_주간업무계획API_등록완료토글삭제권한제어및대시�
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
   }
 });
+
+test('test_주간업무계획_지난주불러오기API_본인항목만조회및미완료우선정렬_정상동작', async () => {
+  const ctx = await startTestServer(null, { seedSample: false });
+  try {
+    const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
+    assert.equal(setup.status, 200);
+    const adminToken = setup.json.token;
+
+    const regPark = await apiReq(ctx.baseUrl, '/api/register', {
+      method: 'POST',
+      body: { name: '박정수', password: 'pw-park' }
+    });
+    assert.equal(regPark.status, 200);
+    const parkToken = regPark.json.token;
+
+    const gRes = await apiReq(ctx.baseUrl, '/api/goals', {
+      method: 'POST',
+      token: adminToken,
+      body: { year: 2026, title: 'AP4 DL 고도화 KPI', category: 'AI/DL 모델 개발' }
+    });
+    assert.equal(gRes.status, 200);
+    const goalId = gRes.json.goal.id;
+
+    // 2026-12-14~2026-12-20 기준 지난주는 2026-12-07~2026-12-13
+    await apiReq(ctx.baseUrl, '/api/weekly-plans', {
+      method: 'POST',
+      token: parkToken,
+      body: { memberName: '박정수', planDate: '2026-12-08', title: '지난주 완료 업무', isDone: true, planHtml: '<p>완료계획</p>' }
+    });
+    await apiReq(ctx.baseUrl, '/api/weekly-plans', {
+      method: 'POST',
+      token: parkToken,
+      body: {
+        memberName: '박정수',
+        planDate: '2026-12-10',
+        title: '지난주 진행중 업무',
+        goalId,
+        isDone: false,
+        planHtml: '<table><tr><th>검증</th></tr></table>',
+        resultHtml: '<p>1차 검증 완료</p>'
+      }
+    });
+    await apiReq(ctx.baseUrl, '/api/weekly-plans', {
+      method: 'POST',
+      token: parkToken,
+      body: { memberName: '박정수', planDate: '2026-11-30', title: '2주 전 미완료 업무', isDone: false }
+    });
+    await apiReq(ctx.baseUrl, '/api/weekly-plans', {
+      method: 'POST',
+      token: parkToken,
+      body: { memberName: '박정수', planDate: '2026-12-01', title: '2주 전 완료 업무', isDone: true }
+    });
+    // 타인 항목은 조회 결과에 포함되지 않아야 한다
+    await apiReq(ctx.baseUrl, '/api/weekly-plans', {
+      method: 'POST',
+      token: adminToken,
+      body: { memberName: '서종학', planDate: '2026-12-10', title: '서종학 지난주 업무', isDone: false }
+    });
+
+    const prevRes = await apiReq(ctx.baseUrl, '/api/weekly-plans/previous?date=2026-12-16', { token: parkToken });
+    assert.equal(prevRes.status, 200);
+    assert.equal(prevRes.json.prevStart, '2026-12-07');
+    assert.equal(prevRes.json.prevEnd, '2026-12-13');
+    assert.equal(prevRes.json.items.length, 2);
+    assert.equal(prevRes.json.items[0].title, '지난주 진행중 업무');
+    assert.equal(prevRes.json.items[0].isDone, false);
+    assert.equal(prevRes.json.items[0].goalTitle, 'AP4 DL 고도화 KPI');
+    assert.ok(prevRes.json.items[0].planHtml.includes('<table>'));
+    assert.ok(prevRes.json.items[0].resultHtml.includes('1차 검증 완료'));
+    assert.equal(prevRes.json.items[1].title, '지난주 완료 업무');
+    assert.equal(prevRes.json.olderPending.length, 1);
+    assert.equal(prevRes.json.olderPending[0].title, '2주 전 미완료 업무');
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(ctx.dataDir, { recursive: true, force: true });
+  }
+});

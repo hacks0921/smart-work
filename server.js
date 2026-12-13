@@ -735,6 +735,35 @@ function createAppServer(options) {
         });
       }
 
+      if (p === '/api/weekly-plans/previous' && req.method === 'GET') {
+        const snap = dbRepo.getSnapshot();
+        const anchorDate = url.searchParams.get('date') || core.todayISO();
+        const thisMon = core.mondayOf(anchorDate);
+        const prevStart = core.addDaysISO(thisMon, -7);
+        const prevEnd = core.addDaysISO(thisMon, -1);
+        const goalTitleById = new Map((snap.goals || []).map(g => [g.id, g.title]));
+        const mapPrevItem = item => ({
+          ...item,
+          goalTitle: item.goalId ? (goalTitleById.get(item.goalId) || '') : ''
+        });
+        const sortPrev = (a, b) => {
+          if (Boolean(a.isDone) !== Boolean(b.isDone)) return a.isDone ? 1 : -1;
+          if (a.planDate !== b.planDate) return b.planDate.localeCompare(a.planDate);
+          return String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || ''));
+        };
+        const mine = (snap.weeklyPlans || []).filter(wp => wp.memberName === me);
+        const items = mine
+          .filter(wp => wp.planDate >= prevStart && wp.planDate <= prevEnd)
+          .sort(sortPrev)
+          .map(mapPrevItem);
+        const olderPending = mine
+          .filter(wp => wp.planDate < prevStart && !wp.isDone)
+          .sort(sortPrev)
+          .slice(0, 10)
+          .map(mapPrevItem);
+        return sendJSON(res, 200, { ok: true, prevStart, prevEnd, items, olderPending });
+      }
+
       if (p === '/api/weekly-plans' && req.method === 'POST') {
         const b = await readBody(req);
         const memberName = String(b.memberName || me).trim();

@@ -1558,6 +1558,7 @@
   let wpUploadTargetEditorId = 'wpPlanEditor';
   let wpActiveEditorId = 'wpPlanEditor';
   let wpViewMode = 'plan';
+  let wpPrevCache = null;
   let wpModalPasteBound = false;
   const WP_MAX_UPLOAD_IMAGE_BYTES = 4.5 * 1024 * 1024;
   const WP_MAX_IMAGE_WIDTH = 1920;
@@ -1992,7 +1993,175 @@
     if (btn) btn.textContent = isFull ? '❐ 기본 크기' : '⛶ 크게 보기';
   }
 
-  function openWeeklyCellModal(memberName, planDate, activeItemId) {
+  function getWeeklyCellItems(memberName, planDate) {
+    if (!wpCache) return [];
+    const row = (wpCache.rows || []).find(r => r.name === memberName);
+    const cell = row && row.cells.find(c => c.date === planDate);
+    return (cell && cell.items) || [];
+  }
+
+  function findPrevCachedItem(prevId) {
+    if (!wpPrevCache) return null;
+    return (wpPrevCache.items || []).find(i => i.id === prevId) ||
+      (wpPrevCache.olderPending || []).find(i => i.id === prevId) ||
+      null;
+  }
+
+  function buildPrevItemRowHtml(it) {
+    const mmdd = String(it.planDate || '').slice(5);
+    const summary = core.stripHtmlText(it.planHtml || '').slice(0, 70);
+    const hasImg = /<img\b/i.test(it.planHtml || '') || /<img\b/i.test(it.resultHtml || '');
+    const badgeCls = it.isDone ? 's-good' : 's-warn';
+    const badgeTxt = it.isDone ? '완료' : '미완료';
+    return `<div class="wp-prev-row">
+      <div class="wp-prev-info">
+        <div class="wp-prev-title">
+          <span class="status ${badgeCls}" style="padding:2px 7px;font-size:10px">${badgeTxt}</span>
+          <span class="pill" style="background:#eef2f8;color:#475569">${esc(mmdd)}</span>
+          <b>${esc(it.title)}</b>
+          ${it.goalTitle ? `<span class="pill" style="background:#edf2ff;color:#2850c8">${esc(it.goalTitle)}</span>` : ''}
+          ${hasImg ? '<span class="pill" style="background:#ecfdf5;color:#047857">이미지 포함</span>' : ''}
+        </div>
+        ${summary ? `<div class="wp-prev-summary">${esc(summary)}</div>` : ''}
+      </div>
+      <div class="row-actions" style="flex:none">
+        <button type="button" class="btn light small" onclick="applyWpPrevDraft('${esc(it.id)}')">이어서 작성</button>
+        <button type="button" class="btn small" onclick="copyWpPrevItem('${esc(it.id)}')">바로 추가</button>
+      </div>
+    </div>`;
+  }
+
+  function renderWpPrevDrawer(data, targetName, targetDate) {
+    const box = $('wpPrevDrawer');
+    if (!box) return;
+    const items = (data && data.items) || [];
+    const older = (data && data.olderPending) || [];
+    const pendingCnt = items.filter(i => !i.isDone).length;
+    box.innerHTML = `
+      <div class="wp-prev-head">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <b style="font-size:13px">지난주 업무 (${esc(data.prevStart)} ~ ${esc(data.prevEnd)})</b>
+          <span class="small-note">계획·표·캡처 이미지를 그대로 가져와 이어서 작성할 수 있습니다.</span>
+        </div>
+        <div class="row-actions">
+          ${pendingCnt ? `<button type="button" class="btn small" onclick="copyAllWpPrevPending()">미완료 일괄 복사 (${pendingCnt}건)</button>` : ''}
+          <button type="button" class="btn secondary small" onclick="toggleWpPrevDrawer('${esc(targetName)}','${esc(targetDate)}')">닫기</button>
+        </div>
+      </div>
+      <div class="wp-prev-list">
+        ${items.length ? items.map(buildPrevItemRowHtml).join('') : '<div class="small-note" style="padding:6px 2px">지난주에 작성한 업무 항목이 없습니다.</div>'}
+        ${older.length ? `<div class="wp-prev-section-lbl">이전 주 미완료 업무 (${older.length}건)</div>${older.map(buildPrevItemRowHtml).join('')}` : ''}
+      </div>`;
+  }
+
+  async function toggleWpPrevDrawer(targetName, targetDate) {
+    const box = $('wpPrevDrawer');
+    if (!box) return;
+    const isOpen = box.classList && !box.classList.contains('hidden');
+    if (isOpen) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+    if (box.classList) box.classList.remove('hidden');
+    box.innerHTML = '<div class="small-note" style="padding:6px 4px">지난주 업무를 불러오는 중…</div>';
+    try {
+      const r = await api(`/api/weekly-plans/previous?date=${encodeURIComponent(targetDate || core.todayISO())}`);
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        box.innerHTML = `<div class="small-note" style="color:var(--red)">${esc(j.error || '지난주 업무 조회 실패')}</div>`;
+        return;
+      }
+      wpPrevCache = {
+        targetName,
+        targetDate,
+        prevStart: j.prevStart,
+        prevEnd: j.prevEnd,
+        items: j.items || [],
+        olderPending: j.olderPending || []
+      };
+      renderWpPrevDrawer(wpPrevCache, targetName, targetDate);
+    } catch (e) {
+      box.innerHTML = '<div class="small-note" style="color:var(--red)">지난주 업무를 불러오지 못했습니다.</div>';
+    }
+  }
+
+  function applyWpPrevDraft(prevId) {
+    const item = findPrevCachedItem(prevId);
+    if (!item || !wpPrevCache) return;
+    openWeeklyCellModal(wpPrevCache.targetName, wpPrevCache.targetDate, '__new__', {
+      title: item.title || '',
+      goalId: item.goalId || '',
+      planHtml: item.planHtml || '',
+      resultHtml: item.resultHtml || ''
+    });
+    showToast('지난주 업무 내용을 불러왔습니다. 수정 후 [저장]을 눌러주세요.', 'ok');
+  }
+
+  async function copyWpPrevItem(prevId) {
+    const item = findPrevCachedItem(prevId);
+    if (!item || !wpPrevCache) return;
+    const { targetName, targetDate } = wpPrevCache;
+    const existingTitles = new Set(getWeeklyCellItems(targetName, targetDate).map(i => String(i.title || '').trim().toLowerCase()));
+    if (existingTitles.has(String(item.title || '').trim().toLowerCase())) {
+      showToast('오늘 항목에 이미 같은 제목의 업무가 있습니다.', 'warn');
+      return;
+    }
+    const r = await api('/api/weekly-plans', {
+      method: 'POST',
+      body: {
+        memberName: targetName,
+        planDate: targetDate,
+        title: item.title,
+        goalId: item.goalId || null,
+        isDone: false,
+        planHtml: item.planHtml || '',
+        resultHtml: item.resultHtml || ''
+      }
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { showToast(j.error || '업무 추가 실패', 'err'); return; }
+    dashCache = null;
+    await loadWeeklyPlans({ memberName: targetName, planDate: targetDate, activeItemId: j.plan && j.plan.id });
+    showToast('지난주 업무를 오늘 항목에 추가했습니다.', 'ok');
+  }
+
+  async function copyAllWpPrevPending() {
+    if (!wpPrevCache) return;
+    const { targetName, targetDate } = wpPrevCache;
+    const existingTitles = new Set(getWeeklyCellItems(targetName, targetDate).map(i => String(i.title || '').trim().toLowerCase()));
+    const targets = (wpPrevCache.items || []).filter(i => !i.isDone && !existingTitles.has(String(i.title || '').trim().toLowerCase()));
+    if (!targets.length) {
+      showToast('새로 가져올 미완료 업무가 없거나 이미 모두 추가되어 있습니다.', 'warn');
+      return;
+    }
+    let added = 0;
+    let lastId = null;
+    for (const item of targets) {
+      const r = await api('/api/weekly-plans', {
+        method: 'POST',
+        body: {
+          memberName: targetName,
+          planDate: targetDate,
+          title: item.title,
+          goalId: item.goalId || null,
+          isDone: false,
+          planHtml: item.planHtml || '',
+          resultHtml: item.resultHtml || ''
+        }
+      });
+      if (r.ok) {
+        const j = await r.json().catch(() => ({}));
+        lastId = (j.plan && j.plan.id) || lastId;
+        added += 1;
+      }
+    }
+    dashCache = null;
+    await loadWeeklyPlans({ memberName: targetName, planDate: targetDate, activeItemId: lastId });
+    showToast(`지난주 미완료 업무 ${added}건을 가져왔습니다.`, 'ok');
+  }
+
+  function openWeeklyCellModal(memberName, planDate, activeItemId, draftPrefill) {
     const targetName = memberName || myDisplayName();
     const targetDate = planDate || core.todayISO();
     const isOwner = targetName === myDisplayName();
@@ -2013,12 +2182,14 @@
       selectedItem = (activeItemId ? items.find(i => i.id === activeItemId) : null) || items[0] || null;
     }
 
+    const isDraftNew = !selectedItem;
+    const prefill = isDraftNew && draftPrefill ? draftPrefill : null;
     const curId = selectedItem ? selectedItem.id : '';
-    const curTitle = selectedItem ? selectedItem.title : '';
-    const curGoalId = selectedItem ? (selectedItem.goalId || '') : '';
+    const curTitle = selectedItem ? selectedItem.title : (prefill ? (prefill.title || '') : '');
+    const curGoalId = selectedItem ? (selectedItem.goalId || '') : (prefill ? (prefill.goalId || '') : '');
     const curDone = selectedItem ? !!selectedItem.isDone : false;
-    const curPlanHtml = selectedItem ? (selectedItem.planHtml || '') : '';
-    const curResultHtml = selectedItem ? (selectedItem.resultHtml || '') : '';
+    const curPlanHtml = selectedItem ? (selectedItem.planHtml || '') : (prefill ? (prefill.planHtml || '') : '');
+    const curResultHtml = selectedItem ? (selectedItem.resultHtml || '') : (prefill ? (prefill.resultHtml || '') : '');
 
     const tabsHtml = items.map(it => {
       const active = selectedItem && selectedItem.id === it.id;
@@ -2028,7 +2199,6 @@
       </button>`;
     }).join('');
 
-    const isDraftNew = !selectedItem;
     const newTabBtn = isOwner
       ? `<button type="button" class="wp-tab-btn${isDraftNew ? ' active' : ''}" onclick="selectWeeklyDraftNew('${esc(targetName)}','${esc(targetDate)}')">＋ 새 업무 작성</button>`
       : '';
@@ -2063,7 +2233,8 @@
             <button type="button" class="wp-mode-btn${wpViewMode === 'result' ? ' active' : ''}" data-mode="result" onclick="setWpViewMode('result')">결과 크게</button>
           </div>
           <button type="button" id="wpFullBtn" class="btn secondary small" onclick="toggleWpModalFullscreen()" title="창 크기 최대로 확장">⛶ 크게 보기</button>
-          ${isOwner ? `<button type="button" class="btn light small" onclick="selectWeeklyDraftNew('${esc(targetName)}','${esc(targetDate)}')">＋ 새 업무 항목</button>` : ''}
+          ${isOwner ? `<button type="button" class="btn secondary small" onclick="toggleWpPrevDrawer('${esc(targetName)}','${esc(targetDate)}')" title="지난주에 작성하던 세부 업무 불러오기">↩ 지난주 불러오기</button>
+          <button type="button" class="btn light small" onclick="selectWeeklyDraftNew('${esc(targetName)}','${esc(targetDate)}')">＋ 새 업무 항목</button>` : ''}
         </div>
       </div>
 
@@ -2071,6 +2242,7 @@
         ${tabsHtml || (!isOwner ? '<span class="small-note">등록된 업무 항목이 없습니다.</span>' : '')}
         ${newTabBtn}
       </div>
+      <div id="wpPrevDrawer" class="wp-prev-drawer hidden"></div>
 
       <div class="wp-meta-bar wp-meta-rows">
         <div class="wp-meta-row">
@@ -3002,6 +3174,10 @@
     openWeeklyModal,
     setWpViewMode,
     toggleWpModalFullscreen,
+    toggleWpPrevDrawer,
+    applyWpPrevDraft,
+    copyWpPrevItem,
+    copyAllWpPrevPending,
     selectWeeklyPlanItem,
     selectWeeklyDraftNew,
     saveWeeklyPlanDetail,
