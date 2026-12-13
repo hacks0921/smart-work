@@ -157,12 +157,34 @@ textarea{min-height:72px;resize:vertical}
 /* 근무계획 매트릭스 */
 .today-sch-bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .today-sch-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:#fbfcfe;font-size:12px}
-.sch-legend{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:12px;color:var(--muted)}
-.sch-table th.is-today,.sch-cell.is-today{background:#f0f5ff}
+.sch-legend{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;font-size:12px;color:var(--muted)}
+.sch-table{width:100%;border-collapse:separate;border-spacing:0}
+.sch-table th.sch-name-col{position:sticky;left:0;z-index:3;background:#f7f9fc;border-right:1.5px solid var(--line);min-width:120px}
+.sch-table td.sch-name-col{position:sticky;left:0;z-index:2;background:#fff;border-right:1.5px solid var(--line);min-width:120px;box-shadow:2px 0 6px rgba(23,32,51,.04)}
+.sch-table tfoot th.sch-name-col{position:sticky;left:0;z-index:2;background:#f7f9fc;border-right:1.5px solid var(--line)}
+.sch-name-col .dot-color{width:11px;height:11px}
+.sch-name-txt{font-size:15px;font-weight:800;color:var(--ink);letter-spacing:-.01em}
+.sch-table th.is-today{background:#e4edff;color:#1d4ed8;border-top:3px solid #2563eb;border-left:2px solid #3867e8;border-right:2px solid #3867e8}
 .sch-table th.is-weekend,.sch-cell.is-weekend{background:#fafbfd;color:var(--muted)}
-.sch-cell{text-align:center;min-width:74px;padding:7px 5px}
-.sch-cell.editable{cursor:pointer;transition:background .12s}
-.sch-cell.editable:hover{background:#eef3ff}
+.today-tag{display:inline-block;margin-top:3px;padding:1px 8px;border-radius:10px;background:#2563eb;color:#fff;font-size:10px;font-weight:800;letter-spacing:.02em}
+.sch-cell{text-align:center;min-width:84px;padding:5px;vertical-align:middle}
+.sch-cell.is-today{background:#edf3ff;border-left:2px solid #3867e8;border-right:2px solid #3867e8}
+.sch-table tfoot td.is-today{background:#e4edff;border-left:2px solid #3867e8;border-right:2px solid #3867e8;border-bottom:2px solid #3867e8}
+.sch-table.is-month .sch-cell{min-width:52px;padding:4px 3px}
+.sch-cell.editable{cursor:pointer}
+.sch-cell.editable:hover .sch-tile{filter:brightness(.95);transform:translateY(-1px)}
+.sch-tile{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;padding:4px 6px;border-radius:9px;font-size:14px;font-weight:800;letter-spacing:-.01em;transition:transform .1s,filter .12s;white-space:nowrap}
+.sch-table.is-month .sch-tile{min-height:34px;font-size:11.5px;border-radius:6px;padding:2px 3px}
+.sch-tile.sch-work{background:#d1f5e5;color:#0c6345;border:1.5px solid #6bd3ab}
+.sch-tile.sch-ft{background:#dbe6ff;color:#1d44b8;border:1.5px solid #7aa2ff}
+.sch-tile.sch-vac{background:#ffd9de;color:#a81f2d;border:1.5px solid #f28b96}
+.sch-tile.sch-half{background:#ffe8b8;color:#945706;border:1.5px solid #ebb24d}
+.sch-tile.sch-home{background:#e8dcff;color:#5b2bc4;border:1.5px solid #b592ff}
+.sch-tile.sch-trip{background:#cdeff6;color:#066178;border:1.5px solid #6ac7dc}
+.sch-tile.sch-none{background:#f5f7fb;color:#9aa5b8;border:1.5px dashed #d5dce8;font-size:12px;font-weight:600}
+.sch-tile.sch-weekend-empty{background:transparent;color:#cbd5e1;border:none;font-size:13px;font-weight:600}
+.sch-detail-dot{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.55}
+.sch-sum-cell{font-size:14px;font-weight:800}
 .sch-badge{display:inline-block;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;line-height:1.3;white-space:nowrap}
 .sch-work{background:#e8f7f1;color:#117a59;border:1px solid #bfe8d8}
 .sch-ft{background:#edf2ff;color:#2850c8;border:1px solid #c6d6ff}
@@ -171,8 +193,6 @@ textarea{min-height:72px;resize:vertical}
 .sch-home{background:#f3edff;color:#6c3fd1;border:1px solid #dac8ff}
 .sch-trip{background:#e6f7fa;color:#08728c;border:1px solid #b6e5ef}
 .sch-none{background:#f2f4f8;color:#8a95ab;border:1px dashed #d3dae8;font-weight:600}
-.sch-note-dot{display:block;font-size:10px;color:var(--muted);max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:3px auto 0}
-.sch-time-txt{display:block;font-size:10px;color:#475569;font-weight:700;margin-top:2px;white-space:nowrap}
 
 /* 대시보드 사람별 층별화 카드 */
 .person-filter-bar{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-bottom:14px}

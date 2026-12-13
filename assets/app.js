@@ -1156,14 +1156,16 @@
       <span>구분:</span>
       ${core.SCHEDULE_TYPES.map(t => scheduleBadgeHtml(t)).join('')}
       ${scheduleBadgeHtml('')}
-      <span class="small-note" style="margin-left:auto">${isPL() ? 'PL은 전 구성원 근무계획을 수정할 수 있습니다.' : '본인 행의 날짜 셀을 클릭해 근무 유형(FT/휴가 등)을 입력하세요.'}</span>
+      <span class="small-note" style="margin-left:auto">셀을 클릭하면 출퇴근 시간(기본 08:30~17:30 · 8h)과 메모를 상세 입력할 수 있습니다.</span>
     </div>`;
 
+    const isMonth = d.mode === 'month';
     const thead = `<tr>
-      <th class="nowrap">구성원</th>
+      <th class="sch-name-col nowrap">구성원</th>
       ${days.map(day => `<th class="${day.isToday ? 'is-today' : day.isWeekend ? 'is-weekend' : ''}" style="text-align:center">
-        <div>${esc(day.weekday)}</div>
-        <small class="muted">${esc(day.date.slice(5))}</small>
+        <div style="font-size:${isMonth ? '12px' : '14px'};font-weight:800">${esc(day.weekday)}</div>
+        <div class="${day.isToday ? '' : 'muted'}" style="font-size:11.5px;font-weight:${day.isToday ? '800' : '600'}">${esc(isMonth ? String(day.dayNum) : day.date.slice(5))}</div>
+        ${day.isToday ? '<div><span class="today-tag">오늘</span></div>' : ''}
       </th>`).join('')}
       <th class="right nowrap">출근</th>
       <th class="right nowrap">FT</th>
@@ -1177,37 +1179,50 @@
       const vacSum = (r.summary['휴가'] || 0) + (r.summary['반차'] || 0);
       const extSum = (r.summary['재택'] || 0) + (r.summary['출장/교육'] || 0);
       return `<tr>
-        <td class="nowrap"><div class="person"><span class="dot-color" style="background:${r.color}"></span><b>${esc(r.name)}</b></div></td>
+        <td class="sch-name-col nowrap"><div class="person"><span class="dot-color" style="background:${r.color}"></span><span class="sch-name-txt">${esc(r.name)}</span></div></td>
         ${r.cells.map((c, idx) => {
           const day = days[idx];
+          const isWknd = !!(day && day.isWeekend);
           const cls = [
             'sch-cell',
             editable ? 'editable' : '',
-            day && day.isToday ? 'is-today' : (day && day.isWeekend ? 'is-weekend' : '')
+            day && day.isToday ? 'is-today' : (isWknd ? 'is-weekend' : '')
           ].filter(Boolean).join(' ');
           const clickAttr = editable ? ` onclick="openScheduleCellModal('${esc(r.name)}','${esc(c.date)}')"` : '';
-          const timeHtml = c.workType
-            ? (c.workType === '휴가'
-                ? '<span class="sch-time-txt muted">0h</span>'
-                : `<span class="sch-time-txt">${c.startTime ? esc(c.startTime + '~' + c.endTime) + ' · ' : ''}${c.workHours}h</span>`)
-            : '';
-          const noteHtml = c.note ? `<span class="sch-note-dot" title="${esc(c.note)}">${esc(c.note)}</span>` : '';
-          return `<td class="${cls}"${clickAttr} title="${esc(c.note || (editable ? '클릭하여 수정' : ''))}">${scheduleBadgeHtml(c.workType)}${timeHtml}${noteHtml}</td>`;
+          const meta = core.SCHEDULE_META[c.workType];
+          const tileCls = meta ? meta.cls : (isWknd ? 'sch-weekend-empty' : 'sch-none');
+          const tileText = meta ? (isMonth ? meta.short : c.workType) : (isWknd ? '-' : '미입력');
+          const hasCustomTime = !!(meta && c.workType !== '휴가' && c.startTime && c.endTime &&
+            (c.startTime !== meta.defaultStart || c.endTime !== meta.defaultEnd));
+          const hasDetail = !!(c.note || hasCustomTime);
+          const tipParts = [];
+          if (c.workType) {
+            tipParts.push(c.workType);
+            if (c.workType === '휴가') tipParts.push('0h');
+            else if (c.startTime && c.endTime) tipParts.push(`${c.startTime}~${c.endTime} (${c.workHours}h)`);
+            if (c.note) tipParts.push(c.note);
+          } else {
+            tipParts.push(editable ? '클릭하여 근무계획 입력' : '미입력');
+          }
+          return `<td class="${cls}"${clickAttr} title="${esc(tipParts.join(' · '))}">
+            <div class="sch-tile ${tileCls}">${esc(tileText)}${hasDetail ? '<i class="sch-detail-dot"></i>' : ''}</div>
+          </td>`;
         }).join('')}
-        <td class="right"><b>${r.summary['출근'] || 0}</b></td>
-        <td class="right"><b style="color:var(--blue)">${r.summary['FT'] || 0}</b></td>
-        <td class="right"><b style="color:var(--red)">${vacSum}</b></td>
-        <td class="right"><b>${extSum}</b></td>
-        <td class="right nowrap"><b>${r.totalWorkHours || 0}h</b><br><small class="muted">/ ${r.expectedWorkHours || 0}h</small></td>
+        <td class="right sch-sum-cell">${r.summary['출근'] || 0}</td>
+        <td class="right sch-sum-cell" style="color:var(--blue)">${r.summary['FT'] || 0}</td>
+        <td class="right sch-sum-cell" style="color:var(--red)">${vacSum}</td>
+        <td class="right sch-sum-cell">${extSum}</td>
+        <td class="right nowrap sch-sum-cell">${r.totalWorkHours || 0}h<br><small class="muted" style="font-weight:600">/ ${r.expectedWorkHours || 0}h</small></td>
       </tr>`;
     }).join('');
 
     const tfoot = `<tr>
-      <th class="nowrap">일별 요약 (출근/FT/휴가)</th>
+      <th class="sch-name-col nowrap">일별 요약 (출근/FT/휴가)</th>
       ${days.map(day => {
         const ds = (d.dailySummary && d.dailySummary[day.date]) || {};
         const vac = (ds['휴가'] || 0) + (ds['반차'] || 0);
-        return `<td style="text-align:center;font-size:11px;color:var(--muted)">
+        const fCls = day.isToday ? 'is-today' : (day.isWeekend ? 'is-weekend' : '');
+        return `<td class="${fCls}" style="text-align:center;font-size:11.5px;color:var(--muted)">
           <b style="color:var(--green)">${ds['출근'] || 0}</b> /
           <b style="color:var(--blue)">${ds['FT'] || 0}</b> /
           <b style="color:var(--red)">${vac}</b>
@@ -1241,7 +1256,7 @@
       <div class="card">
         ${legendHtml}
         <div class="table-wrap">
-          <table class="sch-table">
+          <table class="sch-table ${isMonth ? 'is-month' : ''}">
             <thead>${thead}</thead>
             <tbody>${tbody || '<tr><td colspan="12" class="empty">표시할 구성원이 없습니다.</td></tr>'}</tbody>
             <tfoot>${tfoot}</tfoot>
