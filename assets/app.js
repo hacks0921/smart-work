@@ -293,13 +293,18 @@
     const s = d.summary || {};
     const members = d.memberComparison || [];
     const delayedCount = s.delayedCount || 0;
-    const hcSaving = Number(s.totalHeadcountSaving) || 0;
+    const totalHc = Number(s.totalHeadcountSaving) || 0;
+    const achievedHc = Number(s.achievedHeadcountSaving) || 0;
+    const remainHc = core.roundHours(Math.max(0, totalHc - achievedHc));
+    const aCostPct = totalHc > 0 ? Math.round(achievedHc / totalHc * 100) : 0;
 
     return `
       <div class="dash-top">
         ${kpi('27년 목표', `${s.doneCount || 0} / ${s.taskCount || 0}건 <span class="status s-blue" style="vertical-align:middle;margin-left:4px">진행중</span>`,
-          `인원 효율화 <strong style="color:var(--blue)">${hcSaving}명</strong> · 완료율 <strong>${s.completionPct || 0}%</strong>${delayedCount ? ` · 지연 <strong style="color:var(--red)">${delayedCount}건</strong>` : ''}`,
+          `완료율 <strong>${s.completionPct || 0}%</strong>${delayedCount ? ` · 지연 <strong style="color:var(--red)">${delayedCount}건</strong>` : ` · 잔여 ${Math.max(0, (s.taskCount || 0) - (s.doneCount || 0))}건`}`,
           '', delayedCount ? 'kpi-warn' : '')}
+        ${kpi('A-Cost 저감 목표', `${achievedHc}명 <span class="muted" style="font-size:17px;font-weight:700">/ ${totalHc}명</span>`,
+          `달성률 <strong style="color:var(--green)">${aCostPct}%</strong> · 잔여 <strong>${remainHc}명</strong>`)}
         ${kpi('이번 주 업무계획', `${s.periodPlanDone || 0} / ${s.periodPlanTotal || 0}건`,
           `달성률 <strong>${s.periodPlanPct || 0}%</strong> · 미완료 ${s.periodPlanPending || 0}건`)}
       </div>
