@@ -155,3 +155,18 @@ test('test_근무계획집계_주간월간매트릭스및유형별합계_정확�
   assert.ok(Array.isArray(dash.todaySchedules));
   assert.equal(dash.todayScheduleSummary['FT'], 1);
 });
+
+test('test_실운영빈스냅샷_구성원명단유지및예시데이터없음_정확한구조반환', () => {
+  const empty = core.buildEmptySnapshot(new Date('2026-04-15T09:00:00+09:00'));
+  assert.equal(empty.members.length, 6);
+  assert.equal(empty.members[0].name, core.DEFAULT_ADMIN);
+  assert.equal(empty.members[0].isAdmin, true);
+  assert.equal(empty.goals.length, 0);
+  assert.equal(empty.tasks.length, 0);
+  assert.equal(empty.logs.length, 0);
+  assert.equal(empty.links.length, 0);
+  assert.equal(empty.schedules.length, 0);
+  assert.equal(empty.competencyPeer.length, 0);
+  assert.deepEqual(empty.competencySelf, {});
+  assert.equal(empty.profiles['박 책임'].certs.length, 0);
+});

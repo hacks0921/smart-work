@@ -7,7 +7,6 @@ const path = require('node:path');
 const os = require('node:os');
 const net = require('node:net');
 const { createAppServer } = require('../server');
-const { createDemoAdapter } = require('../assets/demo');
 const core = require('../assets/core');
 
 function makeTempDir() {
@@ -169,33 +168,47 @@ test('test_과제연결망API_연결생성중복방지자가연결방지및협�
     const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
     const adminToken = setup.json.token;
 
+    // 깨끗한 실운영 DB에서 과제 2건 직접 생성
+    const tPark = await apiReq(ctx.baseUrl, '/api/tasks', {
+      method: 'POST',
+      token: adminToken,
+      body: { owner: '박 책임', title: '박 책임 과제' }
+    });
+    const tLee = await apiReq(ctx.baseUrl, '/api/tasks', {
+      method: 'POST',
+      token: adminToken,
+      body: { owner: '이 선임', title: '이 선임 과제' }
+    });
+    const idPark = tPark.json.task.id;
+    const idLee = tLee.json.task.id;
+
     // 동일 과제 연결(자가 연결) 거부 400
     const selfLink = await apiReq(ctx.baseUrl, '/api/links', {
       method: 'POST',
       token: adminToken,
-      body: { sourceTaskId: 't1', targetTaskId: 't1', relation: '협업' }
+      body: { sourceTaskId: idPark, targetTaskId: idPark, relation: '협업' }
     });
     assert.equal(selfLink.status, 400);
 
-    // 시드 중복 연결 거부 400 (t2 -> t1 데이터공유 이미 존재)
-    const dupLink = await apiReq(ctx.baseUrl, '/api/links', {
-      method: 'POST',
-      token: adminToken,
-      body: { sourceTaskId: 't2', targetTaskId: 't1', relation: '데이터공유' }
-    });
-    assert.equal(dupLink.status, 400);
-
-    // 새 연결 고리 생성(t5 이 선임 -> t1 박 책임) 후 그래프 협업 매트릭스 반영 확인
+    // 새 연결 고리 생성(이 선임 -> 박 책임) 후 그래프 협업 매트릭스 반영 확인
     const newLink = await apiReq(ctx.baseUrl, '/api/links', {
       method: 'POST',
       token: adminToken,
-      body: { sourceTaskId: 't5', targetTaskId: 't1', relation: '기술지원', note: '최적화 조건 전달' }
+      body: { sourceTaskId: idLee, targetTaskId: idPark, relation: '기술지원', note: '최적화 조건 전달' }
     });
     assert.equal(newLink.status, 200);
 
+    // 중복 연결 거부 400
+    const dupLink = await apiReq(ctx.baseUrl, '/api/links', {
+      method: 'POST',
+      token: adminToken,
+      body: { sourceTaskId: idLee, targetTaskId: idPark, relation: '기술지원' }
+    });
+    assert.equal(dupLink.status, 400);
+
     const gRes = await apiReq(ctx.baseUrl, '/api/graph', { token: adminToken });
     assert.equal(gRes.status, 200);
-    assert.equal(gRes.json.metrics.totalLinks, 7);
+    assert.equal(gRes.json.metrics.totalLinks, 1);
     assert.equal(gRes.json.metrics.pairMatrix.counts['이 선임']['박 책임'], 1);
 
     // 연결 해제 확인
@@ -251,26 +264,6 @@ test('test_파트원관리및일별DB백업과JSON복원_CASCADE이름변경및�
     await ctx.appServer.close();
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
   }
-});
-
-test('test_데모어댑터v3_로컬스토리지기반대시보드과제연결망_정상동작', async () => {
-  const memMap = new Map();
-  const mockStorage = {
-    getItem: k => (memMap.has(k) ? memMap.get(k) : null),
-    setItem: (k, v) => memMap.set(k, String(v)),
-    removeItem: k => memMap.delete(k)
-  };
-  const demo = createDemoAdapter(mockStorage);
-
-  const st = await (await demo.api('/api/status')).json();
-  assert.equal(st.demo, true);
-
-  await demo.api('/api/login', { method: 'POST', body: { name: '서(PL)' } });
-  const dash = await (await demo.api('/api/dashboard?granularity=week')).json();
-  assert.equal(dash.memberComparison.length, 6);
-
-  const gRes = await (await demo.api('/api/graph')).json();
-  assert.equal(gRes.metrics.totalLinks, 6);
 });
 
 test('test_개인회원가입및세션영속화_미가입자자체가입및중복차단과서버재시작세션유지_정상동작', async () => {
@@ -333,7 +326,16 @@ test('test_DB기록이력및DB상태조회_모든변경사항DB영구저장및�
     });
     const parkToken = regPark.json.token;
 
-    // 과제 등록 및 업무 기록 남기기
+    // 1. 최초 실행 시 예시(샘플) 과제·기록 없이 깨끗한 초기 DB 확인
+    const initInfo = await apiReq(ctx.baseUrl, '/api/db-info', { token: parkToken });
+    assert.equal(initInfo.status, 200);
+    assert.equal(initInfo.json.counts.goals, 0);
+    assert.equal(initInfo.json.counts.tasks, 0);
+    assert.equal(initInfo.json.counts.logs, 0);
+    assert.equal(initInfo.json.counts.schedules, 0);
+    assert.ok(Array.isArray(initInfo.json.lanUrls));
+
+    // 2. 과제 등록 및 업무 기록 남기기
     const tRes = await apiReq(ctx.baseUrl, '/api/tasks', {
       method: 'POST',
       token: parkToken,
@@ -345,16 +347,16 @@ test('test_DB기록이력및DB상태조회_모든변경사항DB영구저장및�
       body: { taskId: tRes.json.task.id, logDate: core.todayISO(), hours: 2.5, note: 'DB 영구 기록 확인' }
     });
 
-    // /api/db-info 로 테이블 카운트 및 activityLogs 이력 검증
+    // 3. /api/db-info 로 테이블 카운트 및 activityLogs 이력 검증
     const infoRes = await apiReq(ctx.baseUrl, '/api/db-info', { token: parkToken });
     assert.equal(infoRes.status, 200);
     assert.equal(infoRes.json.engine, 'sqlite');
-    assert.ok(infoRes.json.counts.tasks >= 10);
-    assert.ok(infoRes.json.counts.logs >= 13);
+    assert.equal(infoRes.json.counts.tasks, 1);
+    assert.equal(infoRes.json.counts.logs, 1);
     assert.ok(infoRes.json.counts.activityLogs >= 4);
     assert.ok(infoRes.json.recentActivity.some(a => a.summary.includes('DB 기록 테스트 과제')));
 
-    // PL은 라이브 .db 파일 다운로드 200 (SQLite 포맷 헤더 확인), 일반 파트원은 403 차단
+    // 4. PL은 라이브 .db 파일 다운로드 200 (SQLite 포맷 헤더 확인), 일반 파트원은 403 차단
     const parkDl = await fetch(ctx.baseUrl + '/api/db-download', { headers: { Authorization: 'Bearer ' + parkToken } });
     assert.equal(parkDl.status, 403);
 
@@ -362,6 +364,19 @@ test('test_DB기록이력및DB상태조회_모든변경사항DB영구저장및�
     assert.equal(adminDl.status, 200);
     const buf = Buffer.from(await adminDl.arrayBuffer());
     assert.ok(buf.subarray(0, 15).toString('utf8').startsWith('SQLite format 3'));
+
+    // 5. 업무 데이터 초기화 API: 일반 파트원 403, PL 200 (구성원·계정은 유지되고 과제·기록만 삭제)
+    const forbidReset = await apiReq(ctx.baseUrl, '/api/admin/clear-business-data', { method: 'POST', token: parkToken, body: {} });
+    assert.equal(forbidReset.status, 403);
+
+    const okReset = await apiReq(ctx.baseUrl, '/api/admin/clear-business-data', { method: 'POST', token: adminToken, body: {} });
+    assert.equal(okReset.status, 200);
+
+    const afterReset = await apiReq(ctx.baseUrl, '/api/db-info', { token: adminToken });
+    assert.equal(afterReset.json.counts.tasks, 0);
+    assert.equal(afterReset.json.counts.logs, 0);
+    assert.ok(afterReset.json.counts.members >= 6);
+    assert.ok(afterReset.json.counts.accounts >= 2);
   } finally {
     await ctx.appServer.close();
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });
