@@ -794,23 +794,59 @@
     const heatStart = addDaysISO(today, -(52 * 7 + endDow)); // 53주 전 일요일
 
     const planByDate = {};
+    const planByMemberDate = {};
     weeklyPlans.forEach(p => {
       if (!p || !p.planDate) return;
       if (!planByDate[p.planDate]) planByDate[p.planDate] = { total: 0, done: 0 };
       planByDate[p.planDate].total += 1;
       if (p.isDone) planByDate[p.planDate].done += 1;
+      if (p.memberName) {
+        const mk = `${p.memberName}|${p.planDate}`;
+        if (!planByMemberDate[mk]) planByMemberDate[mk] = { total: 0, done: 0 };
+        planByMemberDate[mk].total += 1;
+        if (p.isDone) planByMemberDate[mk].done += 1;
+      }
     });
+
+    const heatmapDateList = [];
+    for (let d = heatStart; d <= today; d = addDaysISO(d, 1)) heatmapDateList.push(d);
 
     const heatmapDays = [];
     let yearlyDone = 0;
     let yearlyTotal = 0;
-    for (let d = heatStart; d <= today; d = addDaysISO(d, 1)) {
+    for (const d of heatmapDateList) {
       const rec = planByDate[d] || { total: 0, done: 0 };
       yearlyDone += rec.done;
       yearlyTotal += rec.total;
       const level = rec.done <= 0 ? 0 : (rec.done === 1 ? 1 : (rec.done <= 3 ? 2 : (rec.done <= 5 ? 3 : 4)));
       heatmapDays.push({ date: d, done: rec.done, total: rec.total, level });
     }
+
+    const heatmapByMember = allPeopleNames.map(name => {
+      let mYearlyDone = 0;
+      let mYearlyTotal = 0;
+      let mWeeklyDone = 0;
+      let mMonthlyDone = 0;
+      const mDays = heatmapDateList.map(d => {
+        const rec = planByMemberDate[`${name}|${d}`] || { total: 0, done: 0 };
+        mYearlyDone += rec.done;
+        mYearlyTotal += rec.total;
+        if (inRange(d, todayMon, todaySun)) mWeeklyDone += rec.done;
+        if (d.slice(0, 7) === todayMonth) mMonthlyDone += rec.done;
+        const level = rec.done <= 0 ? 0 : (rec.done === 1 ? 1 : (rec.done === 2 ? 2 : (rec.done === 3 ? 3 : 4)));
+        return { date: d, done: rec.done, total: rec.total, level };
+      });
+      const mDailyRec = planByMemberDate[`${name}|${today}`] || { total: 0, done: 0 };
+      return {
+        name,
+        dailyDone: mDailyRec.done,
+        weeklyDone: mWeeklyDone,
+        monthlyDone: mMonthlyDone,
+        totalDone: mYearlyDone,
+        totalPlans: mYearlyTotal,
+        days: mDays
+      };
+    });
 
     const dailyRec = planByDate[today] || { total: 0, done: 0 };
     let weeklyDone = 0;
@@ -857,7 +893,8 @@
         endDate: today,
         totalDone: yearlyDone,
         totalPlans: yearlyTotal,
-        days: heatmapDays
+        days: heatmapDays,
+        byMember: heatmapByMember
       },
       memberComparison,
       goalProgress,

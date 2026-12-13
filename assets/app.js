@@ -19,6 +19,7 @@
   // 대시보드 상태
   const TARGET_GOAL_YEAR = 2027;
   let dashGranularity = 'day'; // 'day' | 'week' | 'month'
+  let dashHeatMode = 'member'; // 'member' (개인별 6인 비교) | 'part' (파트 합계)
   let dashAnchor = core.todayISO();
   let dashYear = TARGET_GOAL_YEAR;
   let dashCache = null;
@@ -297,33 +298,35 @@
   /**
    * GitHub 잔디(Contribution Calendar) 스타일의 최근 1년 일별 업무 완료 히트맵 SVG를 렌더링한다.
    * @param {{days:Array<{date:string, done:number, total:number, level:number}>, totalDone:number}} heatmap
+   * @param {{compact?:boolean, labelPrefix?:string}} [opts]
    * @returns {string}
    */
-  function renderContributionHeatmap(heatmap) {
+  function renderContributionHeatmap(heatmap, opts) {
+    const o = opts || {};
+    const compact = !!o.compact;
     const days = (heatmap && Array.isArray(heatmap.days)) ? heatmap.days : [];
     if (!days.length) return '<div class="empty">잔디 데이터가 없습니다.</div>';
 
     const colors = ['#ebedf0', '#9be9a8', '#40c463', '#30a14e', '#216e39'];
-    const cell = 12;
-    const gap = 3;
+    const cell = compact ? 10 : 12;
+    const gap = compact ? 2.5 : 3;
     const step = cell + gap;
-    const padL = 28;
-    const padT = 18;
-    const padR = 8;
-    const padB = 6;
+    const padL = compact ? 22 : 28;
+    const padT = compact ? 15 : 18;
+    const padR = 6;
+    const padB = 4;
     const weeksCount = Math.ceil(days.length / 7);
     const W = padL + weeksCount * step + padR;
     const H = padT + 7 * step + padB;
     const dowKo = ['일', '월', '화', '수', '목', '금', '토'];
+    const prefix = o.labelPrefix ? `${o.labelPrefix} · ` : '';
 
     let svg = '';
-    // 요일 라벨 (GitHub 동일: 월, 수, 금)
     [1, 3, 5].forEach(r => {
       const y = padT + r * step + cell - 2;
-      svg += `<text x="${padL - 6}" y="${y}" text-anchor="end" font-size="9.5" fill="#748096">${dowKo[r]}</text>`;
+      svg += `<text x="${padL - 5}" y="${y}" text-anchor="end" font-size="${compact ? '8.5' : '9.5'}" fill="#748096">${dowKo[r]}</text>`;
     });
 
-    // 월 라벨 (각 월이 시작되는 첫 주 상단)
     let lastMonth = '';
     for (let w = 0; w < weeksCount; w++) {
       const firstDay = days[w * 7];
@@ -333,20 +336,23 @@
       if (ym !== lastMonth && (w === 0 || Number(firstDay.date.slice(8, 10)) <= 7)) {
         lastMonth = ym;
         const x = padL + w * step;
-        svg += `<text x="${x}" y="11" font-size="9.5" font-weight="600" fill="#64748b">${mNum}월</text>`;
+        svg += `<text x="${x}" y="${compact ? '10' : '11'}" font-size="${compact ? '8.5' : '9.5'}" font-weight="600" fill="#64748b">${mNum}월</text>`;
       }
     }
 
-    // 일별 잔디 셀
     days.forEach((item, idx) => {
       const w = Math.floor(idx / 7);
       const r = idx % 7;
       const x = padL + w * step;
       const y = padT + r * step;
       const fill = colors[Math.min(4, Math.max(0, Number(item.level) || 0))];
-      const tip = `${item.date} (${dowKo[r]}) · 완료 ${item.done}건 / 계획 ${item.total}건`;
-      svg += `<rect class="gh-cell" x="${x}" y="${y}" width="${cell}" height="${cell}" rx="2.5" fill="${fill}" onclick="jumpToWeeklyDate('${esc(item.date)}')"><title>${esc(tip)}</title></rect>`;
+      const tip = `${prefix}${item.date} (${dowKo[r]}) · 완료 ${item.done}건 / 계획 ${item.total}건`;
+      svg += `<rect class="gh-cell" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${cell}" height="${cell}" rx="2" fill="${fill}" onclick="jumpToWeeklyDate('${esc(item.date)}')"><title>${esc(tip)}</title></rect>`;
     });
+
+    if (compact) {
+      return `<svg class="gh-svg is-compact" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(prefix)}연간 업무 완료 잔디">${svg}</svg>`;
+    }
 
     return `<div class="gh-wrap">
       <svg class="gh-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="최근 1년 업무 완료 잔디 히트맵">${svg}</svg>
@@ -359,6 +365,35 @@
         </div>
       </div>
     </div>`;
+  }
+
+  function renderHeatmapSectionBody(heatmap) {
+    const colors = ['#ebedf0', '#9be9a8', '#40c463', '#30a14e', '#216e39'];
+    const byMember = (heatmap && Array.isArray(heatmap.byMember)) ? heatmap.byMember : [];
+    if (dashHeatMode === 'member' && byMember.length) {
+      return `<div class="gh-member-grid">
+        ${byMember.map(m => `<div class="gh-member-card">
+          <div class="gh-member-head">
+            <b style="font-size:13px">${esc(m.name)}</b>
+            <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)">
+              <span>누적 <b style="color:var(--green)">${m.totalDone || 0}건</b></span>
+              <span>· 주간 <b>${m.weeklyDone || 0}건</b></span>
+              <span>· 월간 <b>${m.monthlyDone || 0}건</b></span>
+            </div>
+          </div>
+          ${renderContributionHeatmap(m, { compact: true, labelPrefix: m.name })}
+        </div>`).join('')}
+      </div>
+      <div class="gh-foot" style="margin-top:8px">
+        <span class="small-note">날짜 칸을 클릭하면 해당 주의 업무 계획/실적으로 이동합니다.</span>
+        <div class="gh-legend">
+          <span>적음</span>
+          ${colors.map(c => `<i style="background:${c}"></i>`).join('')}
+          <span>많음</span>
+        </div>
+      </div>`;
+    }
+    return renderContributionHeatmap(heatmap);
   }
 
   function renderDashboardContent(d) {
@@ -398,25 +433,19 @@
         </div>
       </div>
 
-      <div class="dash-main" style="display:grid;gap:12px">
-        <div class="card" style="padding:12px 16px">
-          <div class="section-title" style="margin-bottom:6px">
-            <span>파트 업무계획 · 완료 추이 (${granLabel}) <span class="section-meta">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)} · 파트 합계 계획 vs 완료(건)</span></span>
-            <button class="btn light xs" onclick="setPage('weekly')">업무 계획/실적 ›</button>
-          </div>
-          ${renderPlanTrendBarChart(trend)}
-        </div>
-
-        <div class="card" style="padding:12px 16px">
-          <div class="section-title" style="margin-bottom:6px">
-            <span>연간 업무 완료 현황 <span class="section-meta">최근 1년 누적 완료 <b style="color:var(--green)">${heatmap.totalDone || 0}건</b></span></span>
+      <div class="dash-main">
+        <div class="card" style="padding:14px 16px">
+          <div class="section-title" style="margin-bottom:10px">
+            <span>연간 업무 완료 현황 <span class="section-meta">최근 1년 파트 누적 완료 <b style="color:var(--green)">${heatmap.totalDone || 0}건</b></span></span>
             <div class="row-actions">
-              <span class="pill" style="background:#e8f7f1;color:#117a59">일간 ${cs.dailyDone || 0}건</span>
-              <span class="pill" style="background:#edf2ff;color:#2854d6">주간 ${cs.weeklyDone || 0}건</span>
-              <span class="pill" style="background:#f1f5f9;color:#334155">월간 ${cs.monthlyDone || 0}건</span>
+              <div class="seg" role="group" aria-label="잔디 보기 방식">
+                <button class="${dashHeatMode === 'member' ? 'active' : ''}" onclick="setDashHeatMode('member')">개인별 비교</button>
+                <button class="${dashHeatMode === 'part' ? 'active' : ''}" onclick="setDashHeatMode('part')">파트 합계</button>
+              </div>
+              <button class="btn light xs" onclick="setPage('weekly')">업무 계획/실적 ›</button>
             </div>
           </div>
-          ${renderContributionHeatmap(heatmap)}
+          ${renderHeatmapSectionBody(heatmap)}
         </div>
       </div>`;
   }
@@ -451,23 +480,9 @@
 
   function dashboard() {
     setTimeout(loadDashboard, 0);
-    const shiftStep = dashGranularity === 'month' ? 365 : (dashGranularity === 'week' ? 28 : 7);
-    const prevLbl = dashGranularity === 'month' ? '← 이전 연도' : (dashGranularity === 'week' ? '← 이전 4주' : '← 이전 주');
-    const curLbl = dashGranularity === 'month' ? '올해' : (dashGranularity === 'week' ? '최근 8주' : '이번 주');
-    const nextLbl = dashGranularity === 'month' ? '다음 연도 →' : (dashGranularity === 'week' ? '다음 4주 →' : '다음 주 →');
-    return pageHead('DASHBOARD', '대시보드', '27년 목표 요약과 파트 전체 일간·주간·월간 업무계획 달성 추이를 한눈에 확인합니다.',
+    return pageHead('DASHBOARD', '대시보드', '27년 목표(A-Cost 저감)와 개인별 연간 업무 완료 잔디 현황을 한눈에 확인합니다.',
       `<div class="dash-head-right">
         ${formatTodayBadgeHtml()}
-        <div class="seg" role="group" aria-label="대시보드 집계 단위">
-          <button class="${dashGranularity === 'day' ? 'active' : ''}" onclick="setDashGranularity('day')">일간</button>
-          <button class="${dashGranularity === 'week' ? 'active' : ''}" onclick="setDashGranularity('week')">주간</button>
-          <button class="${dashGranularity === 'month' ? 'active' : ''}" onclick="setDashGranularity('month')">월간</button>
-        </div>
-        <div class="row-actions">
-          <button class="btn secondary small" onclick="shiftDashAnchor(-${shiftStep})">${prevLbl}</button>
-          <button class="btn light small" onclick="resetDashToday()">${curLbl}</button>
-          <button class="btn secondary small" onclick="shiftDashAnchor(${shiftStep})">${nextLbl}</button>
-        </div>
       </div>`) +
       `<div id="dashBody">${dashCache ? renderDashboardContent(dashCache) : '<div class="card"><div class="empty">불러오는 중…</div></div>'}</div>`;
   }
@@ -3941,6 +3956,7 @@
     render,
     printCurrentPage,
     setDashGranularity: g => { dashGranularity = ['day', 'week', 'month'].includes(g) ? g : 'day'; dashCache = null; render(); },
+    setDashHeatMode: m => { dashHeatMode = m === 'part' ? 'part' : 'member'; if (dashCache && $('dashBody')) $('dashBody').innerHTML = renderDashboardContent(dashCache); },
     jumpToWeeklyDate: dateStr => { if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) { wpMode = 'week'; wpAnchor = dateStr; wpMonth = dateStr.slice(0, 7); wpCache = null; setPage('weekly'); } },
     shiftDashAnchor: days => { dashAnchor = core.addDaysISO(dashAnchor, days); dashCache = null; render(); },
     resetDashToday: () => { dashAnchor = core.todayISO(); dashCache = null; render(); },
