@@ -1556,6 +1556,10 @@
   }
 
   let wpUploadTargetEditorId = 'wpPlanEditor';
+  let wpActiveEditorId = 'wpPlanEditor';
+  let wpModalPasteBound = false;
+  const WP_MAX_UPLOAD_IMAGE_BYTES = 4.5 * 1024 * 1024;
+  const WP_MAX_IMAGE_WIDTH = 1920;
 
   function wpToolbarHtml(editorId) {
     return `<div class="wp-toolbar">
@@ -1568,19 +1572,21 @@
       <button type="button" class="wp-tb-btn" onclick="insertWpTable('${editorId}')" title="표 삽입">⊞ 표</button>
       <button type="button" class="wp-tb-btn" onclick="addWpTableRow('${editorId}')" title="표 행 추가">+행</button>
       <button type="button" class="wp-tb-btn" onclick="addWpTableCol('${editorId}')" title="표 열 추가">+열</button>
+      <button type="button" class="wp-tb-btn wp-tb-paste" onclick="pasteWpClipboardImage('${editorId}')" title="방금 캡처한 화면(클립보드) 바로 붙여넣기">📋 캡처 붙여넣기</button>
       <button type="button" class="wp-tb-btn" onclick="triggerWpImageUpload('${editorId}')" title="이미지 파일 첨부">🖼 이미지</button>
-      <span class="wp-tb-hint">Ctrl+V 이미지 붙여넣기</span>
+      <span class="wp-tb-hint">Win+Shift+S 후 Ctrl+V · 드래그</span>
     </div>`;
   }
 
   function insertHtmlIntoEditor(editorId, html) {
     const ed = $(editorId);
     if (!ed) return;
-    if (typeof ed.focus === 'function') ed.focus();
+    wpActiveEditorId = editorId;
     const sel = typeof window.getSelection === 'function' ? window.getSelection() : null;
-    if (sel && sel.rangeCount > 0) {
+    const isSelInside = !!(sel && sel.rangeCount > 0 && typeof ed.contains === 'function' && ed.contains(sel.getRangeAt(0).commonAncestorContainer));
+    if (isSelInside) {
       const range = sel.getRangeAt(0);
-      if (typeof ed.contains === 'function' && ed.contains(range.commonAncestorContainer) && typeof range.createContextualFragment === 'function') {
+      if (typeof range.createContextualFragment === 'function') {
         range.deleteContents();
         const frag = range.createContextualFragment(html);
         const lastNode = frag.lastChild;
@@ -1591,15 +1597,27 @@
           sel.removeAllRanges();
           sel.addRange(range);
         }
+        if (typeof ed.focus === 'function') ed.focus();
         return;
       }
-    }
-    if (typeof document.execCommand === 'function') {
-      try {
-        if (document.execCommand('insertHTML', false, html)) return;
-      } catch (ignore) { /* 폴백 사용 */ }
+      if (typeof document.execCommand === 'function') {
+        try {
+          if (typeof ed.focus === 'function') ed.focus();
+          if (document.execCommand('insertHTML', false, html)) return;
+        } catch (ignore) { /* 폴백 사용 */ }
+      }
     }
     ed.innerHTML = (ed.innerHTML || '') + html;
+    if (typeof ed.focus === 'function') ed.focus();
+    if (sel && typeof document.createRange === 'function' && typeof sel.removeAllRanges === 'function') {
+      try {
+        const endRange = document.createRange();
+        endRange.selectNodeContents(ed);
+        endRange.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(endRange);
+      } catch (ignore) { /* 커서 이동 생략 */ }
+    }
   }
 
   function wpExecCmd(editorId, cmd, val) {
@@ -1679,39 +1697,117 @@
 
   function triggerWpImageUpload(editorId) {
     wpUploadTargetEditorId = editorId || 'wpPlanEditor';
+    wpActiveEditorId = wpUploadTargetEditorId;
     const inp = $('wpImgInput');
     if (!inp) return;
     inp.value = '';
     if (typeof inp.click === 'function') inp.click();
   }
 
-  function uploadWpImageFile(file, editorId) {
-    if (!file) return;
-    if (!/^image\/(png|jpeg|jpg|gif|webp)$/i.test(file.type || '')) {
-      showToast('PNG, JPG, GIF, WEBP 이미지만 첨부할 수 있습니다.', 'warn');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('이미지 용량은 5MB 이하만 업로드할 수 있습니다.', 'warn');
-      return;
-    }
-    if (typeof FileReader === 'undefined') return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const r = await api('/api/uploads/image', { method: 'POST', body: { dataUrl: reader.result } });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok || !j.url) {
-          showToast(j.error || '이미지 업로드 실패', 'err');
-          return;
-        }
-        insertHtmlIntoEditor(editorId, `<p><img src="${esc(j.url)}" class="wp-img" alt="첨부 이미지"></p>`);
-        showToast('이미지를 본문에 삽입했습니다.', 'ok');
-      } catch (err) {
-        showToast('이미지 업로드 중 오류가 발생했습니다.', 'err');
+  function isSupportedImageFile(file) {
+    if (!file) return false;
+    const t = String(file.type || '').toLowerCase();
+    const name = String(file.name || '').toLowerCase();
+    if (!t) return !name || /\.(png|jpe?g|gif|webp|bmp)$/.test(name);
+    return /^image\/(png|jpeg|jpg|gif|webp|bmp|x-ms-bmp)$/.test(t) || t.startsWith('image/');
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      if (typeof FileReader === 'undefined') {
+        reject(new Error('FileReader 미지원'));
+        return;
       }
-    };
-    reader.readAsDataURL(file);
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('파일 읽기 실패'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function estimateDataUrlBytes(dataUrl) {
+    const idx = String(dataUrl || '').indexOf(',');
+    if (idx < 0) return 0;
+    return Math.floor((dataUrl.length - idx - 1) * 0.75);
+  }
+
+  // BMP·빈 MIME·대용량 캡처 이미지를 PNG/JPEG로 자동 변환·리사이즈해 업로드 제한(5MB) 이내로 맞춘다.
+  async function normalizeImageToDataUrl(file) {
+    const rawDataUrl = await readFileAsDataUrl(file);
+    const mime = String(file.type || '').toLowerCase();
+    const isDirectMime = /^image\/(png|jpeg|jpg|gif|webp)$/.test(mime);
+    const estBytes = file.size || estimateDataUrlBytes(rawDataUrl);
+    if (isDirectMime && estBytes <= WP_MAX_UPLOAD_IMAGE_BYTES) {
+      return rawDataUrl;
+    }
+    if (mime === 'image/gif' && estBytes > WP_MAX_UPLOAD_IMAGE_BYTES) {
+      throw new Error('GIF 이미지는 4.5MB 이하만 첨부할 수 있습니다.');
+    }
+    if (typeof Image === 'undefined' || typeof document.createElement !== 'function') {
+      return rawDataUrl;
+    }
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const origW = img.naturalWidth || img.width || 1;
+          const origH = img.naturalHeight || img.height || 1;
+          const scale = origW > WP_MAX_IMAGE_WIDTH ? (WP_MAX_IMAGE_WIDTH / origW) : 1;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(origW * scale));
+          canvas.height = Math.max(1, Math.round(origH * scale));
+          const ctx = canvas.getContext && canvas.getContext('2d');
+          if (!ctx) {
+            resolve(rawDataUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          let out = canvas.toDataURL('image/png');
+          if (estimateDataUrlBytes(out) > WP_MAX_UPLOAD_IMAGE_BYTES) {
+            out = canvas.toDataURL('image/jpeg', 0.88);
+          }
+          if (estimateDataUrlBytes(out) > WP_MAX_UPLOAD_IMAGE_BYTES) {
+            out = canvas.toDataURL('image/jpeg', 0.75);
+          }
+          resolve(out);
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.onerror = () => reject(new Error('이미지 디코딩에 실패했습니다.'));
+      img.src = rawDataUrl;
+    });
+  }
+
+  async function uploadWpDataUrl(dataUrl, editorId) {
+    const targetId = editorId || wpActiveEditorId || 'wpPlanEditor';
+    const r = await api('/api/uploads/image', { method: 'POST', body: { dataUrl } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.url) {
+      showToast(j.error || '이미지 업로드 실패', 'err');
+      return false;
+    }
+    insertHtmlIntoEditor(targetId, `<p><img src="${esc(j.url)}" class="wp-img" alt="캡처 이미지"></p>`);
+    showToast('캡처 이미지를 본문에 삽입했습니다.', 'ok');
+    return true;
+  }
+
+  async function uploadWpImageFile(file, editorId) {
+    if (!file) return;
+    if (!isSupportedImageFile(file)) {
+      showToast('PNG, JPG, GIF, WEBP, BMP 이미지만 첨부할 수 있습니다.', 'warn');
+      return;
+    }
+    try {
+      const dataUrl = await normalizeImageToDataUrl(file);
+      if (estimateDataUrlBytes(dataUrl) > 5 * 1024 * 1024) {
+        showToast('이미지 용량이 5MB를 초과합니다. 더 작은 영역으로 캡처해 주세요.', 'warn');
+        return;
+      }
+      await uploadWpDataUrl(dataUrl, editorId);
+    } catch (err) {
+      showToast((err && err.message) || '이미지 업로드 중 오류가 발생했습니다.', 'err');
+    }
   }
 
   function onWpImageFileSelected(input) {
@@ -1719,24 +1815,144 @@
     if (file) uploadWpImageFile(file, wpUploadTargetEditorId);
   }
 
-  function bindWpPasteHandlers() {
-    ['wpPlanEditor', 'wpResultEditor'].forEach(editorId => {
-      const ed = $(editorId);
-      if (!ed || typeof ed.addEventListener !== 'function') return;
-      ed.addEventListener('paste', e => {
-        const cd = e.clipboardData;
-        if (!cd || !cd.items) return;
-        for (let i = 0; i < cd.items.length; i++) {
-          const item = cd.items[i];
-          if (item && item.kind === 'file' && String(item.type || '').startsWith('image/')) {
-            e.preventDefault();
-            const file = item.getAsFile();
-            if (file) uploadWpImageFile(file, editorId);
+  // 툴바 '📋 캡처 붙여넣기' 클릭 시 클립보드 이미지를 읽어 대상 에디터에 바로 삽입한다.
+  async function pasteWpClipboardImage(editorId) {
+    const targetId = editorId || 'wpPlanEditor';
+    wpActiveEditorId = targetId;
+    const ed = $(targetId);
+    if (!ed) return;
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.read === 'function') {
+      try {
+        const clipItems = await navigator.clipboard.read();
+        for (let i = 0; i < clipItems.length; i++) {
+          const item = clipItems[i];
+          const imgType = (item.types || []).find(t => String(t || '').startsWith('image/'));
+          if (imgType) {
+            const blob = await item.getType(imgType);
+            await uploadWpImageFile(blob, targetId);
             return;
           }
         }
+        showToast('클립보드에 캡처된 이미지가 없습니다. Win+Shift+S로 캡처한 뒤 다시 눌러 주세요.', 'warn');
+        if (typeof ed.focus === 'function') ed.focus();
+        return;
+      } catch (err) {
+        // HTTP 사내망 접속 등 브라우저 정책으로 clipboard.read()가 거부되면 Ctrl+V 안내로 폴백
+      }
+    }
+    if (typeof ed.focus === 'function') ed.focus();
+    showToast('에디터가 선택되었습니다. 바로 Ctrl+V를 눌러 캡처 이미지를 붙여넣어 주세요.', 'info');
+  }
+
+  function extractClipboardImageFiles(cd) {
+    const files = [];
+    if (!cd) return files;
+    if (cd.items && cd.items.length) {
+      for (let i = 0; i < cd.items.length; i++) {
+        const item = cd.items[i];
+        if (item && item.kind === 'file' && String(item.type || '').startsWith('image/')) {
+          const f = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
+          if (f) files.push(f);
+        }
+      }
+    }
+    if (!files.length && cd.files && cd.files.length) {
+      for (let i = 0; i < cd.files.length; i++) {
+        const f = cd.files[i];
+        if (isSupportedImageFile(f)) files.push(f);
+      }
+    }
+    return files;
+  }
+
+  function extractHtmlDataImages(cd) {
+    if (!cd || typeof cd.getData !== 'function') return [];
+    const html = String(cd.getData('text/html') || '');
+    if (!html) return [];
+    const urls = [];
+    const re = /<img\b[^>]*\bsrc\s*=\s*(?:"(data:image\/[^"]+)"|'(data:image\/[^']+)')/gi;
+    let m;
+    while ((m = re.exec(html)) !== null) {
+      urls.push(m[1] || m[2]);
+    }
+    return urls;
+  }
+
+  function handleWpClipboardPaste(e, editorId) {
+    const cd = e && e.clipboardData;
+    if (!cd) return false;
+    const files = extractClipboardImageFiles(cd);
+    if (files.length) {
+      e.preventDefault();
+      files.forEach(f => uploadWpImageFile(f, editorId));
+      return true;
+    }
+    const inlineUrls = extractHtmlDataImages(cd);
+    if (inlineUrls.length) {
+      e.preventDefault();
+      inlineUrls.forEach(u => uploadWpDataUrl(u, editorId));
+      return true;
+    }
+    return false;
+  }
+
+  function bindWpPasteHandlers() {
+    wpActiveEditorId = 'wpPlanEditor';
+    ['wpPlanEditor', 'wpResultEditor'].forEach(editorId => {
+      const ed = $(editorId);
+      if (!ed || typeof ed.addEventListener !== 'function') return;
+      const box = ed.parentNode;
+      ed.addEventListener('focus', () => { wpActiveEditorId = editorId; });
+      ed.addEventListener('mousedown', () => { wpActiveEditorId = editorId; });
+      ed.addEventListener('paste', e => {
+        wpActiveEditorId = editorId;
+        handleWpClipboardPaste(e, editorId);
+      });
+      ed.addEventListener('dragover', e => {
+        const dt = e.dataTransfer;
+        if (!dt) return;
+        const hasFiles = dt.types && (Array.from(dt.types).includes('Files') || (dt.files && dt.files.length));
+        if (hasFiles) {
+          e.preventDefault();
+          if (box && box.classList) box.classList.add('drag-over');
+        }
+      });
+      ed.addEventListener('dragleave', () => {
+        if (box && box.classList) box.classList.remove('drag-over');
+      });
+      ed.addEventListener('drop', e => {
+        if (box && box.classList) box.classList.remove('drag-over');
+        const dt = e.dataTransfer;
+        if (!dt || !dt.files || !dt.files.length) return;
+        const imgFiles = Array.from(dt.files).filter(isSupportedImageFile);
+        if (!imgFiles.length) return;
+        e.preventDefault();
+        wpActiveEditorId = editorId;
+        imgFiles.forEach(f => uploadWpImageFile(f, editorId));
       });
     });
+
+    const modalBox = $('modalBox');
+    if (modalBox && !wpModalPasteBound && typeof modalBox.addEventListener === 'function') {
+      wpModalPasteBound = true;
+      modalBox.addEventListener('paste', e => {
+        const planEd = $('wpPlanEditor');
+        const resEd = $('wpResultEditor');
+        const editablePlan = planEd && planEd.getAttribute && planEd.getAttribute('contenteditable') === 'true';
+        const editableRes = resEd && resEd.getAttribute && resEd.getAttribute('contenteditable') === 'true';
+        if (!editablePlan && !editableRes) return;
+        const tgt = e.target;
+        if ((planEd && typeof planEd.contains === 'function' && planEd.contains(tgt)) ||
+          (resEd && typeof resEd.contains === 'function' && resEd.contains(tgt))) {
+          return;
+        }
+        const files = extractClipboardImageFiles(e.clipboardData);
+        if (!files.length) return;
+        e.preventDefault();
+        const fallbackId = $(wpActiveEditorId) ? wpActiveEditorId : (editablePlan ? 'wpPlanEditor' : 'wpResultEditor');
+        files.forEach(f => uploadWpImageFile(f, fallbackId));
+      });
+    }
   }
 
   function openWeeklyCellModal(memberName, planDate, activeItemId) {
@@ -2723,6 +2939,7 @@
     addWpTableRow,
     addWpTableCol,
     triggerWpImageUpload,
+    pasteWpClipboardImage,
     onWpImageFileSelected,
     toggleWeeklyPlanDone,
     deleteWeeklyPlanItem,
