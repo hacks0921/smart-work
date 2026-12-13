@@ -532,12 +532,93 @@ function openDatabase(options) {
   }
 
   // ===== 쓰기 연산 =====
+  function recordActivity(actor, action, targetType, targetId, summary) {
+    try {
+      db.prepare(
+        'INSERT INTO activity_logs (actor, action, target_type, target_id, summary, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+      ).run(
+        String(actor || '시스템'),
+        String(action || 'UPDATE'),
+        String(targetType || 'system'),
+        String(targetId || ''),
+        String(summary || ''),
+        new Date().toISOString()
+      );
+    } catch (e) {
+      logger.warning('활동 이력 DB 기록 실패', e);
+    }
+  }
+
   function setAccount(name, salt, hash, role) {
     runInTransaction(() => {
       db.prepare('INSERT INTO accounts (name, salt, hash, role) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET salt=excluded.salt, hash=excluded.hash, role=excluded.role')
         .run(name, salt, hash, role);
     });
     ensureDailyBackup();
+  }
+
+  function registerAccount(name, salt, hash, roleLabel) {
+    const nowIso = new Date().toISOString();
+    let assignedRole = 'member';
+    runInTransaction(() => {
+      const existingAcc = db.prepare('SELECT name FROM accounts WHERE name = ?').get(name);
+      if (existingAcc) {
+        const err = new Error('이미 가입된 계정입니다. 로그인 탭을 이용해 주세요.');
+        err.statusCode = 409;
+        throw err;
+      }
+      const existingMember = db.prepare('SELECT name, is_admin, active FROM members WHERE name = ?').get(name);
+      if (existingMember) {
+        if (existingMember.active === 0) {
+          db.prepare('UPDATE members SET active = 1 WHERE name = ?').run(name);
+        }
+        assignedRole = existingMember.is_admin === 1 ? 'admin' : 'member';
+      } else {
+        const maxSort = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM members').get().m;
+        const mRole = String(roleLabel || '파트원').trim().slice(0, 30) || '파트원';
+        db.prepare('INSERT INTO members (name, role, sort_order, is_admin, active, created_at) VALUES (?, ?, ?, 0, 1, ?)')
+          .run(name, mRole, maxSort + 1, nowIso);
+        const def = core.createDefaultProfile(mRole);
+        db.prepare('INSERT OR IGNORE INTO profiles (name, role, ax_level, mas_level, certs_json, notes_json, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(name, def.role, def.official.ax, def.official.mas, JSON.stringify(def.certs), JSON.stringify(def.notes), def.status);
+      }
+      db.prepare('INSERT INTO accounts (name, salt, hash, role) VALUES (?, ?, ?, ?)').run(name, salt, hash, assignedRole);
+    });
+    recordActivity(name, 'REGISTER', 'account', name, `${name} 개인 회원가입 완료`);
+    ensureDailyBackup();
+    return assignedRole;
+  }
+
+  function createSession(token, memberName, expiresAt) {
+    db.prepare('INSERT OR REPLACE INTO sessions (token, member_name, expires_at, created_at) VALUES (?, ?, ?, ?)')
+      .run(token, memberName, expiresAt, new Date().toISOString());
+  }
+
+  function getSession(token) {
+    if (!token) return null;
+    const row = db.prepare('SELECT token, member_name, expires_at FROM sessions WHERE token = ?').get(token);
+    if (!row) return null;
+    if (Date.now() > row.expires_at) {
+      db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+      return null;
+    }
+    return { name: row.member_name, exp: row.expires_at };
+  }
+
+  function deleteSession(token) {
+    if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  }
+
+  function revokeUserSessions(memberName, exceptToken) {
+    if (exceptToken) {
+      db.prepare('DELETE FROM sessions WHERE member_name = ? AND token != ?').run(memberName, exceptToken);
+    } else {
+      db.prepare('DELETE FROM sessions WHERE member_name = ?').run(memberName);
+    }
+  }
+
+  function cleanupExpiredSessions() {
+    db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
   }
 
   function addMember(name, role) {
@@ -925,10 +1006,63 @@ function openDatabase(options) {
       db.prepare('SELECT name, salt, hash, role FROM accounts').all().forEach(a => {
         existingAccounts[a.name] = a;
       });
+      const existingSessions = db.prepare('SELECT token, member_name, expires_at, created_at FROM sessions').all();
       db.exec('DELETE FROM competency_peer; DELETE FROM competency_self; DELETE FROM profiles; DELETE FROM task_links; DELETE FROM work_logs; DELETE FROM tasks; DELETE FROM yearly_goals; DELETE FROM accounts; DELETE FROM members;');
       insertSnapshotInternal(snapshot, existingAccounts);
+      const insSess = db.prepare('INSERT OR IGNORE INTO sessions (token, member_name, expires_at, created_at) VALUES (?, ?, ?, ?)');
+      for (const s of existingSessions) {
+        const hasMember = db.prepare('SELECT name FROM members WHERE name = ?').get(s.member_name);
+        if (hasMember) insSess.run(s.token, s.member_name, s.expires_at, s.created_at);
+      }
     });
     ensureDailyBackup();
+  }
+
+  function getDbStats() {
+    try { db.exec('PRAGMA wal_checkpoint(PASSIVE);'); } catch (e) { /* 무시 */ }
+    const fileSize = fs.existsSync(DB_FILE) ? fs.statSync(DB_FILE).size : 0;
+    const countOf = table => db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get().c;
+    const recentLogs = db.prepare(
+      'SELECT id, actor, action, target_type, target_id, summary, created_at FROM activity_logs ORDER BY id DESC LIMIT 20'
+    ).all().map(r => ({
+      id: r.id,
+      actor: r.actor,
+      action: r.action,
+      targetType: r.target_type,
+      targetId: r.target_id,
+      summary: r.summary,
+      createdAt: r.created_at
+    }));
+
+    return {
+      engine: 'sqlite',
+      dbFile: path.basename(DB_FILE),
+      fileSize,
+      counts: {
+        members: db.prepare('SELECT COUNT(*) AS c FROM members WHERE active = 1').get().c,
+        accounts: countOf('accounts'),
+        goals: countOf('yearly_goals'),
+        tasks: countOf('tasks'),
+        logs: countOf('work_logs'),
+        links: countOf('task_links'),
+        competencySelf: countOf('competency_self'),
+        competencyPeer: countOf('competency_peer'),
+        sessions: countOf('sessions'),
+        activityLogs: countOf('activity_logs')
+      },
+      recentActivity: recentLogs
+    };
+  }
+
+  function exportLiveDbBuffer() {
+    const tmpDb = path.join(BACKUP_DIR, `tmp-export-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.db`);
+    try {
+      const safePath = tmpDb.replace(/'/g, "''");
+      db.exec(`VACUUM INTO '${safePath}'`);
+      return fs.readFileSync(tmpDb);
+    } finally {
+      try { if (fs.existsSync(tmpDb)) fs.unlinkSync(tmpDb); } catch (e) { /* 무시 */ }
+    }
   }
 
   function listDailyBackups() {
@@ -959,6 +1093,15 @@ function openDatabase(options) {
     getAccountsList,
     getSnapshot,
     setAccount,
+    registerAccount,
+    createSession,
+    getSession,
+    deleteSession,
+    revokeUserSessions,
+    cleanupExpiredSessions,
+    recordActivity,
+    getDbStats,
+    exportLiveDbBuffer,
     addMember,
     renameMember,
     deactivateMember,

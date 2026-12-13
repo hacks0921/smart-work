@@ -175,6 +175,7 @@ function createAppServer(options) {
   const sessionHours = Number(opts.sessionHours || process.env.SESSION_HOURS || DEFAULT_SESSION_HOURS);
   const sessionMs = (sessionHours > 0 ? sessionHours : DEFAULT_SESSION_HOURS) * 60 * 60 * 1000;
   const dailyBackupDays = Number(opts.dailyBackupDays || process.env.DAILY_BACKUP_DAYS || DEFAULT_DAILY_BACKUP_DAYS);
+  const signupCode = String(opts.signupCode !== undefined ? opts.signupCode : (process.env.SIGNUP_CODE || '')).trim();
   const logLevel = opts.logLevel || process.env.LOG_LEVEL || 'INFO';
 
   const logger = createLogger('server', logLevel);
@@ -208,19 +209,16 @@ function createAppServer(options) {
     return h.length === orig.length && crypto.timingSafeEqual(h, orig);
   }
 
-  const sessions = new Map(); // token -> { name, exp }
   const loginFailures = new Map(); // key -> { count, resetAt }
 
   function newSession(name) {
     const token = crypto.randomBytes(32).toString('hex');
-    sessions.set(token, { name, exp: Date.now() + sessionMs });
+    dbRepo.createSession(token, name, Date.now() + sessionMs);
     return token;
   }
 
   function revokeUserSessions(name, exceptToken) {
-    for (const [tk, info] of sessions.entries()) {
-      if (info.name === name && tk !== exceptToken) sessions.delete(tk);
-    }
+    dbRepo.revokeUserSessions(name, exceptToken);
   }
 
   function bearerToken(req) {
@@ -231,20 +229,13 @@ function createAppServer(options) {
   function sessionUser(req) {
     const token = bearerToken(req);
     if (!token) return null;
-    const s = sessions.get(token);
-    if (!s) return null;
-    if (Date.now() > s.exp) {
-      sessions.delete(token);
-      return null;
-    }
-    return s.name;
+    const s = dbRepo.getSession(token);
+    return s ? s.name : null;
   }
 
   function cleanupExpiredSessions() {
+    dbRepo.cleanupExpiredSessions();
     const now = Date.now();
-    for (const [tk, s] of sessions.entries()) {
-      if (now > s.exp) sessions.delete(tk);
-    }
     for (const [k, rec] of loginFailures.entries()) {
       if (now > rec.resetAt) loginFailures.delete(k);
     }
@@ -324,13 +315,19 @@ function createAppServer(options) {
         return res.end(fs.readFileSync(fp));
       }
 
-      // 인증 전 상태/초기화/로그인
+      // 인증 전 상태/초기화/회원가입/로그인
       if (p === '/api/status' && req.method === 'GET') {
+        const accountsList = dbRepo.getAccountsList();
+        const registeredNames = accountsList.filter(a => a.hasAccount).map(a => a.name);
+        const unregisteredNames = accountsList.filter(a => !a.hasAccount).map(a => a.name);
         return sendJSON(res, 200, {
           needsSetup: !dbRepo.getAccount(admin),
           admin,
           members: people.filter(n => n !== admin),
           people,
+          registeredNames,
+          unregisteredNames,
+          requireSignupCode: !!signupCode,
           dbEngine: 'sqlite'
         });
       }
@@ -342,8 +339,27 @@ function createAppServer(options) {
           return sendJSON(res, 400, { error: `비밀번호는 ${MIN_PASSWORD_LEN}자 이상이어야 합니다.` });
         }
         setAccount(admin, b.password);
+        dbRepo.recordActivity(admin, 'SETUP', 'account', admin, `초기 관리자(${admin}) 계정 설정`);
         logger.info(`초기 관리자(${admin}) 계정이 설정되었습니다.`);
         return sendJSON(res, 200, { token: newSession(admin), name: admin, role: 'admin' });
+      }
+
+      if (p === '/api/register' && req.method === 'POST') {
+        const b = await readBody(req);
+        if (signupCode && String(b.signupCode || '').trim() !== signupCode) {
+          return sendJSON(res, 403, { error: '파트 가입 코드가 올바르지 않습니다.' });
+        }
+        const name = String(b.name || '').trim().slice(0, 40);
+        const roleLabel = String(b.role || '파트원').trim().slice(0, 30) || '파트원';
+        const pw = String(b.password || '');
+        if (!name) return sendJSON(res, 400, { error: '가입할 이름을 입력해 주세요.' });
+        if (pw.length < MIN_PASSWORD_LEN) {
+          return sendJSON(res, 400, { error: `비밀번호는 ${MIN_PASSWORD_LEN}자 이상이어야 합니다.` });
+        }
+        const salt = crypto.randomBytes(16).toString('hex');
+        const assignedRole = dbRepo.registerAccount(name, salt, hashPassword(pw, salt), roleLabel);
+        logger.info(`개인 회원가입 완료: ${name} (${assignedRole})`);
+        return sendJSON(res, 200, { token: newSession(name), name, role: assignedRole });
       }
 
       if (p === '/api/login' && req.method === 'POST') {
@@ -355,13 +371,14 @@ function createAppServer(options) {
         const acc = dbRepo.getAccount(b.name);
         if (!people.includes(b.name) || !acc) {
           recordLoginFailure(req, b.name);
-          return sendJSON(res, 401, { error: '아직 계정이 만들어지지 않았습니다. PL에게 계정 생성을 요청하세요.' });
+          return sendJSON(res, 401, { error: '아직 가입되지 않은 계정입니다. 「개인 회원가입」 탭에서 직접 가입할 수 있습니다.' });
         }
         if (!checkPassword(b.name, b.password || '')) {
           recordLoginFailure(req, b.name);
           return sendJSON(res, 401, { error: '비밀번호가 올바르지 않습니다.' });
         }
         clearLoginFailure(req, b.name);
+        dbRepo.recordActivity(b.name, 'LOGIN', 'session', '', `${b.name} 로그인`);
         logger.info(`로그인 성공: ${b.name}`);
         return sendJSON(res, 200, { token: newSession(b.name), name: b.name, role: acc.role });
       }
@@ -373,7 +390,7 @@ function createAppServer(options) {
       const isAdmin = me === admin;
 
       if (p === '/api/logout' && req.method === 'POST') {
-        sessions.delete(currentToken);
+        dbRepo.deleteSession(currentToken);
         return sendJSON(res, 200, { ok: true });
       }
 
@@ -386,9 +403,10 @@ function createAppServer(options) {
           return sendJSON(res, 400, { error: `새 비밀번호는 ${MIN_PASSWORD_LEN}자 이상이어야 합니다.` });
         }
         setAccount(me, b.next);
-        sessions.delete(currentToken);
+        dbRepo.deleteSession(currentToken);
         revokeUserSessions(me, null);
         const nextToken = newSession(me);
+        dbRepo.recordActivity(me, 'UPDATE', 'account', me, `${me} 비밀번호 변경`);
         logger.info(`비밀번호 변경 및 기존 세션 만료 처리: ${me}`);
         return sendJSON(res, 200, { ok: true, token: nextToken });
       }
@@ -416,6 +434,7 @@ function createAppServer(options) {
         const b = await readBody(req);
         if (!String(b.title || '').trim()) return sendJSON(res, 400, { error: '메인 계획 제목을 입력해 주세요.' });
         const goal = dbRepo.createGoal(b, me);
+        dbRepo.recordActivity(me, 'CREATE', 'goal', goal.id, `1년 메인 계획 등록: ${goal.title}`);
         return sendJSON(res, 200, { ok: true, goal });
       }
 
@@ -425,12 +444,14 @@ function createAppServer(options) {
         const id = goalMatch[1];
         if (req.method === 'DELETE') {
           if (!dbRepo.deleteGoal(id)) return sendJSON(res, 404, { error: '메인 계획을 찾을 수 없습니다.' });
+          dbRepo.recordActivity(me, 'DELETE', 'goal', id, `1년 메인 계획 삭제 (${id})`);
           return sendJSON(res, 200, { ok: true });
         }
         const b = await readBody(req);
         if (b.title !== undefined && !String(b.title).trim()) return sendJSON(res, 400, { error: '제목을 입력해 주세요.' });
         const goal = dbRepo.updateGoal(id, b);
         if (!goal) return sendJSON(res, 404, { error: '메인 계획을 찾을 수 없습니다.' });
+        dbRepo.recordActivity(me, 'UPDATE', 'goal', id, `1년 메인 계획 수정: ${goal.title}`);
         return sendJSON(res, 200, { ok: true, goal });
       }
 
@@ -460,6 +481,7 @@ function createAppServer(options) {
         if (!String(b.title || '').trim()) return sendJSON(res, 400, { error: '세부 과제 제목을 입력해 주세요.' });
         const owner = isAdmin && b.owner && people.includes(b.owner) ? b.owner : me;
         const task = dbRepo.createTask({ ...b, owner });
+        dbRepo.recordActivity(me, 'CREATE', 'task', task.id, `세부 과제 등록: ${task.title} (${task.owner})`);
         return sendJSON(res, 200, { ok: true, task });
       }
 
@@ -471,12 +493,14 @@ function createAppServer(options) {
         if (!isAdmin && cur.owner !== me) return sendJSON(res, 403, { error: '본인 과제만 수정/삭제할 수 있습니다.' });
         if (req.method === 'DELETE') {
           dbRepo.deleteTask(id);
+          dbRepo.recordActivity(me, 'DELETE', 'task', id, `세부 과제 삭제: ${cur.title}`);
           return sendJSON(res, 200, { ok: true });
         }
         const b = await readBody(req);
         if (b.title !== undefined && !String(b.title).trim()) return sendJSON(res, 400, { error: '제목을 입력해 주세요.' });
         const nextOwner = isAdmin && b.owner && people.includes(b.owner) ? b.owner : cur.owner;
         const task = dbRepo.updateTask(id, { ...b, owner: nextOwner });
+        dbRepo.recordActivity(me, 'UPDATE', 'task', id, `세부 과제 수정: ${task.title} [${task.status}]`);
         return sendJSON(res, 200, { ok: true, task });
       }
 
@@ -497,6 +521,7 @@ function createAppServer(options) {
         if (!task) return sendJSON(res, 404, { error: '대상 세부 과제를 찾을 수 없습니다.' });
         if (!isAdmin && task.owner !== me) return sendJSON(res, 403, { error: '본인 과제에만 업무 기록을 남길 수 있습니다.' });
         const log = dbRepo.createWorkLog({ ...b, owner: task.owner });
+        dbRepo.recordActivity(me, 'CREATE', 'work_log', log.id, `업무 기록(${log.logDate}, ${log.hours}h): ${task.title}`);
         return sendJSON(res, 200, { ok: true, log });
       }
 
@@ -508,10 +533,12 @@ function createAppServer(options) {
         if (!isAdmin && cur.owner !== me) return sendJSON(res, 403, { error: '본인 기록만 수정/삭제할 수 있습니다.' });
         if (req.method === 'DELETE') {
           dbRepo.deleteWorkLog(id);
+          dbRepo.recordActivity(me, 'DELETE', 'work_log', id, `업무 기록 삭제 (${cur.logDate}, ${cur.hours}h)`);
           return sendJSON(res, 200, { ok: true });
         }
         const b = await readBody(req);
         const log = dbRepo.updateWorkLog(id, b);
+        dbRepo.recordActivity(me, 'UPDATE', 'work_log', id, `업무 기록 수정 (${log.logDate}, ${log.hours}h)`);
         return sendJSON(res, 200, { ok: true, log });
       }
 
@@ -539,6 +566,7 @@ function createAppServer(options) {
         const b = await readBody(req);
         try {
           const link = dbRepo.createTaskLink(b, me);
+          dbRepo.recordActivity(me, 'CREATE', 'task_link', link.id, `과제 연결 생성 (${link.relation}: ${link.sourceTaskId} -> ${link.targetTaskId})`);
           return sendJSON(res, 200, { ok: true, link });
         } catch (err) {
           return sendJSON(res, 400, { error: err.message });
@@ -556,6 +584,7 @@ function createAppServer(options) {
         const canDel = isAdmin || cur.createdBy === me || (src && src.owner === me) || (tgt && tgt.owner === me);
         if (!canDel) return sendJSON(res, 403, { error: '연결된 과제의 담당자나 PL만 연결을 해제할 수 있습니다.' });
         dbRepo.deleteTaskLink(id);
+        dbRepo.recordActivity(me, 'DELETE', 'task_link', id, `과제 연결 해제 (${cur.relation})`);
         return sendJSON(res, 200, { ok: true });
       }
 
@@ -578,6 +607,7 @@ function createAppServer(options) {
         if (b.type === 'self') {
           try {
             dbRepo.saveSelfEval(me, b.scores);
+            dbRepo.recordActivity(me, 'UPDATE', 'competency_self', me, `${me} 자기평가 저장`);
             return sendJSON(res, 200, { ok: true });
           } catch (err) {
             return sendJSON(res, 400, { error: err.message });
@@ -587,6 +617,7 @@ function createAppServer(options) {
           if (!people.includes(b.target)) return sendJSON(res, 400, { error: '유효하지 않은 평가 대상입니다.' });
           try {
             dbRepo.savePeerEval(me, b.target, b.scores);
+            dbRepo.recordActivity(me, 'UPDATE', 'competency_peer', b.target, `${me} → ${b.target} 동료평가 저장`);
             return sendJSON(res, 200, { ok: true });
           } catch (err) {
             return sendJSON(res, 400, { error: err.message });
@@ -601,7 +632,26 @@ function createAppServer(options) {
         if (!isAdmin && targetName !== me) return sendJSON(res, 403, { error: '본인 또는 PL만 프로필을 수정할 수 있습니다.' });
         if (!people.includes(targetName)) return sendJSON(res, 404, { error: '구성원을 찾을 수 없습니다.' });
         dbRepo.saveProfile(targetName, b.profile);
+        dbRepo.recordActivity(me, 'UPDATE', 'profile', targetName, `${targetName} 역량 프로필 수정`);
         return sendJSON(res, 200, { ok: true });
+      }
+
+      // DB 저장 현황 및 최근 기록 이력 / 라이브 DB 내려받기
+      if (p === '/api/db-info' && req.method === 'GET') {
+        return sendJSON(res, 200, dbRepo.getDbStats());
+      }
+
+      if (p === '/api/db-download' && req.method === 'GET') {
+        if (!isAdmin) return sendJSON(res, 403, { error: 'PL만 SQLite DB 파일을 내려받을 수 있습니다.' });
+        const buf = dbRepo.exportLiveDbBuffer();
+        const fname = `smartwork_${core.todayISO()}.db`;
+        res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${fname}"`,
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff'
+        });
+        return res.end(buf);
       }
 
       // 내 데이터 / 전체 백업 / 복원 / 일별 .db 스냅샷
@@ -626,6 +676,7 @@ function createAppServer(options) {
         const validated = core.validateV3BackupPayload(b);
         if (validated.error) return sendJSON(res, 400, { error: validated.error });
         dbRepo.restoreFromSnapshot(validated.snapshot);
+        dbRepo.recordActivity(me, 'RESTORE', 'database', '', '백업 JSON으로부터 DB 복원');
         logger.info(`PL(${me})이 백업 JSON으로 SQLite DB를 복원했습니다.`);
         return sendJSON(res, 200, { ok: true });
       }
@@ -665,6 +716,7 @@ function createAppServer(options) {
         }
         setAccount(b.name, b.password);
         revokeUserSessions(b.name, b.name === me ? currentToken : null);
+        dbRepo.recordActivity(me, 'ADMIN_ACCOUNT', 'account', b.name, `PL이 계정(${b.name}) 비밀번호 설정/초기화`);
         logger.info(`PL(${me})이 계정(${b.name})의 비밀번호를 설정/초기화했습니다.`);
         return sendJSON(res, 200, { ok: true });
       }
@@ -677,6 +729,7 @@ function createAppServer(options) {
         if (!name) return sendJSON(res, 400, { error: '파트원 이름을 입력해 주세요.' });
         try {
           dbRepo.addMember(name, role);
+          dbRepo.recordActivity(me, 'CREATE', 'member', name, `파트원 추가: ${name}`);
           const nextPeople = dbRepo.getMembers(false).map(m => m.name);
           logger.info(`PL(${me})이 파트원을 추가했습니다: ${name}`);
           return sendJSON(res, 200, { ok: true, members: nextPeople.filter(n => n !== admin), people: nextPeople });
@@ -693,9 +746,7 @@ function createAppServer(options) {
         if (!oldName || !newName) return sendJSON(res, 400, { error: '기존 이름과 새 이름을 모두 입력해 주세요.' });
         try {
           dbRepo.renameMember(oldName, newName);
-          for (const info of sessions.values()) {
-            if (info.name === oldName) info.name = newName;
-          }
+          dbRepo.recordActivity(me, 'RENAME', 'member', newName, `파트원 이름 변경: ${oldName} -> ${newName}`);
           const nextPeople = dbRepo.getMembers(false).map(m => m.name);
           logger.info(`PL(${me})이 파트원 이름을 변경했습니다: ${oldName} -> ${newName}`);
           return sendJSON(res, 200, { ok: true, members: nextPeople.filter(n => n !== admin), people: nextPeople });
@@ -712,6 +763,7 @@ function createAppServer(options) {
         try {
           dbRepo.deactivateMember(name, !!b.removeAccount);
           if (b.removeAccount) revokeUserSessions(name, null);
+          dbRepo.recordActivity(me, 'DEACTIVATE', 'member', name, `파트원 명단 제외: ${name}`);
           const nextPeople = dbRepo.getMembers(false).map(m => m.name);
           logger.info(`PL(${me})이 파트원을 명단에서 제외했습니다: ${name}`);
           return sendJSON(res, 200, { ok: true, members: nextPeople.filter(n => n !== admin), people: nextPeople });

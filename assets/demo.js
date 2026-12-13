@@ -19,7 +19,7 @@
       const snap = core.buildSeedSnapshot();
       const accounts = {};
       snap.members.forEach(m => { accounts[m.name] = true; });
-      return { snap, accounts };
+      return { snap, accounts, activityLogs: [] };
     }
 
     function loadStore() {
@@ -31,6 +31,7 @@
           if (parsed && parsed.snap && Array.isArray(parsed.snap.members) && Array.isArray(parsed.snap.tasks)) {
             demoStore = parsed;
             if (!demoStore.accounts) demoStore.accounts = {};
+            if (!Array.isArray(demoStore.activityLogs)) demoStore.activityLogs = [];
             return demoStore;
           }
         }
@@ -96,14 +97,36 @@
       const people = activePeople(snap);
 
       if (p === '/api/status' && method === 'GET') {
+        const registeredNames = people.filter(n => !!demoStore.accounts[n]);
+        const unregisteredNames = people.filter(n => !demoStore.accounts[n]);
         return jsonRes(200, {
           needsSetup: false,
           admin,
           members: people.filter(n => n !== admin),
           people,
+          registeredNames,
+          unregisteredNames,
+          requireSignupCode: false,
           dbEngine: 'demo-localStorage',
           demo: true
         });
+      }
+
+      if (p === '/api/register' && method === 'POST') {
+        const name = String(b.name || '').trim().slice(0, 40);
+        const pw = String(b.password || '');
+        if (!name) return jsonRes(400, { error: '가입할 이름을 입력해 주세요.' });
+        if (pw.length < MIN_PW_LEN) return jsonRes(400, { error: `비밀번호는 ${MIN_PW_LEN}자 이상이어야 합니다.` });
+        if (demoStore.accounts[name]) return jsonRes(409, { error: '이미 가입된 계정입니다.' });
+        if (!people.includes(name)) {
+          snap.members.push({ name, role: b.role || '파트원', sortOrder: snap.members.length, isAdmin: false, active: 1 });
+          snap.profiles[name] = core.createDefaultProfile(b.role || '파트원');
+        }
+        demoStore.accounts[name] = true;
+        demoStore.activityLogs.unshift({ actor: name, action: 'REGISTER', targetType: 'account', summary: `${name} 개인 회원가입`, createdAt: new Date().toISOString() });
+        demoUser = name;
+        saveStore();
+        return jsonRes(200, { token: 'demo', name, role: name === admin ? 'admin' : 'member' });
       }
 
       if (p === '/api/login' && method === 'POST') {
@@ -411,6 +434,27 @@
         snap.profiles[targetName] = core.clone(b.profile);
         saveStore();
         return jsonRes(200, { ok: true });
+      }
+
+      if (p === '/api/db-info' && method === 'GET') {
+        return jsonRes(200, {
+          engine: 'demo-localStorage',
+          dbFile: DEMO_KEY,
+          fileSize: JSON.stringify(demoStore).length,
+          counts: {
+            members: people.length,
+            accounts: Object.keys(demoStore.accounts).length,
+            goals: snap.goals.length,
+            tasks: snap.tasks.length,
+            logs: snap.logs.length,
+            links: snap.links.length,
+            competencySelf: Object.keys(snap.competencySelf || {}).length,
+            competencyPeer: (snap.competencyPeer || []).length,
+            sessions: 1,
+            activityLogs: (demoStore.activityLogs || []).length
+          },
+          recentActivity: (demoStore.activityLogs || []).slice(0, 20)
+        });
       }
 
       if (p === '/api/my-data' && method === 'GET') {
