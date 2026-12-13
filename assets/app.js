@@ -292,30 +292,11 @@
   function renderDashboardContent(d) {
     const s = d.summary || {};
     const members = d.memberComparison || [];
-    const todaySch = Array.isArray(d.todaySchedules) ? d.todaySchedules : [];
-
-    const todayChips = todaySch.map(item => {
-      const meta = core.SCHEDULE_META[item.workType];
-      const badgeCls = meta ? meta.cls : 'sch-none';
-      return `<span class="dash-today-chip" title="${esc(item.note || '')}">
-        ${memberAnimalBadge(item.name, true)}<b>${esc(item.name)}</b>
-        <span class="sch-badge ${badgeCls}">${esc(item.workType || '미입력')}</span>
-      </span>`;
-    }).join('');
-
     const delayedCount = s.delayedCount || 0;
-    const holidayBadge = d.todayHolidayName ? `<span class="holiday-tag" style="margin-left:6px">${esc(d.todayHolidayName)}</span>` : '';
     const hcSaving = Number(s.totalHeadcountSaving) || 0;
 
     return `
       <div class="dash-top">
-        <div class="card">
-          <div class="section-title" style="margin:0">
-            <span class="kpi-label" style="margin:0">오늘 근무 · ${esc(d.today)}${holidayBadge}</span>
-            <button class="btn light xs" onclick="setPage('schedule')">근무계획 ›</button>
-          </div>
-          <div class="dash-today-chips">${todayChips || '<span class="small-note">구성원 정보가 없습니다.</span>'}</div>
-        </div>
         ${kpi('27년 목표', `${s.doneCount || 0} / ${s.taskCount || 0}건 <span class="status s-blue" style="vertical-align:middle;margin-left:4px">진행중</span>`,
           `인원 효율화 <strong style="color:var(--blue)">${hcSaving}명</strong> · 완료율 <strong>${s.completionPct || 0}%</strong>${delayedCount ? ` · 지연 <strong style="color:var(--red)">${delayedCount}건</strong>` : ''}`,
           '', delayedCount ? 'kpi-warn' : '')}
@@ -374,7 +355,7 @@
 
   function dashboard() {
     setTimeout(loadDashboard, 0);
-    return pageHead('DASHBOARD', '대시보드', '오늘 근무 · 27년 목표 요약 · 근무실적 · 주간업무계획 현황을 한눈에 확인합니다.',
+    return pageHead('DASHBOARD', '대시보드', '27년 목표 요약 · 근무실적 · 주간업무계획 현황을 한눈에 확인합니다.',
       `<div class="dash-head-right">
         ${formatTodayBadgeHtml()}
         <div class="row-actions">
