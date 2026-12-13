@@ -132,6 +132,18 @@ CREATE TABLE IF NOT EXISTS work_schedules (
   PRIMARY KEY (member_name, work_date)
 );
 
+CREATE TABLE IF NOT EXISTS weekly_plans (
+  id TEXT PRIMARY KEY,
+  member_name TEXT NOT NULL REFERENCES members(name) ON UPDATE CASCADE ON DELETE CASCADE,
+  plan_date TEXT NOT NULL,
+  title TEXT NOT NULL,
+  goal_id TEXT REFERENCES yearly_goals(id) ON DELETE SET NULL,
+  is_done INTEGER NOT NULL DEFAULT 0,
+  result_note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_tasks_goal ON tasks(goal_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_owner ON tasks(owner);
 CREATE INDEX IF NOT EXISTS idx_work_logs_owner_date ON work_logs(owner, log_date);
@@ -142,3 +154,5 @@ CREATE INDEX IF NOT EXISTS idx_competency_peer_target ON competency_peer(target)
 CREATE INDEX IF NOT EXISTS idx_sessions_member ON sessions(member_name);
 CREATE INDEX IF NOT EXISTS idx_activity_logs_created ON activity_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_work_schedules_date ON work_schedules(work_date);
+CREATE INDEX IF NOT EXISTS idx_weekly_plans_member_date ON weekly_plans(member_name, plan_date);
+CREATE INDEX IF NOT EXISTS idx_weekly_plans_date ON weekly_plans(plan_date);

@@ -43,6 +43,63 @@
   const MAX_MEMO_LEN = 5000;
   const DEFAULT_RECENT_WEEKS = 6;
 
+  // 대한민국 법정공휴일 및 대체공휴일 (2026~2027년, 2027년은 우주항공청 월력요항 기준)
+  const KOREA_HOLIDAYS = {
+    '2026-01-01': '신정',
+    '2026-02-16': '설날 연휴',
+    '2026-02-17': '설날',
+    '2026-02-18': '설날 연휴',
+    '2026-03-01': '삼일절',
+    '2026-03-02': '대체공휴일(삼일절)',
+    '2026-05-01': '노동절',
+    '2026-05-05': '어린이날',
+    '2026-05-24': '부처님오신날',
+    '2026-05-25': '대체공휴일(부처님오신날)',
+    '2026-06-03': '지방선거일',
+    '2026-06-06': '현충일',
+    '2026-08-15': '광복절',
+    '2026-08-17': '대체공휴일(광복절)',
+    '2026-09-24': '추석 연휴',
+    '2026-09-25': '추석',
+    '2026-09-26': '추석 연휴',
+    '2026-10-03': '개천절',
+    '2026-10-05': '대체공휴일(개천절)',
+    '2026-10-09': '한글날',
+    '2026-12-25': '크리스마스',
+    '2027-01-01': '신정',
+    '2027-02-06': '설날 연휴',
+    '2027-02-07': '설날',
+    '2027-02-08': '설날 연휴',
+    '2027-02-09': '대체공휴일(설날)',
+    '2027-03-01': '삼일절',
+    '2027-05-01': '노동절',
+    '2027-05-03': '대체공휴일(노동절)',
+    '2027-05-05': '어린이날',
+    '2027-05-13': '부처님오신날',
+    '2027-06-06': '현충일',
+    '2027-07-17': '제헌절',
+    '2027-07-19': '대체공휴일(제헌절)',
+    '2027-08-15': '광복절',
+    '2027-08-16': '대체공휴일(광복절)',
+    '2027-09-14': '추석 연휴',
+    '2027-09-15': '추석',
+    '2027-09-16': '추석 연휴',
+    '2027-10-03': '개천절',
+    '2027-10-04': '대체공휴일(개천절)',
+    '2027-10-09': '한글날',
+    '2027-10-11': '대체공휴일(한글날)',
+    '2027-12-25': '크리스마스',
+    '2027-12-27': '대체공휴일(크리스마스)'
+  };
+
+  function getHolidayName(iso) {
+    return KOREA_HOLIDAYS[String(iso || '')] || '';
+  }
+
+  function isHolidayISO(iso) {
+    return Boolean(getHolidayName(iso));
+  }
+
   const AX_LEVEL_OPTIONS = ['미취득', 'AX Level 1', 'AX Level 2', 'AX Level 3'];
   const MAS_LEVEL_OPTIONS = ['미취득', 'MAS 베이직', 'MAS 익스퍼트'];
   const SIX_SIGMA_OPTIONS = ['미취득', '6시그마 GB', '6시그마 BB', '6시그마 MBB'];
@@ -376,7 +433,8 @@
     let count = 0;
     while (cur <= end) {
       const wd = cur.getDay();
-      if (wd >= 1 && wd <= 5) count += 1;
+      const curIso = isoOf(cur);
+      if (wd >= 1 && wd <= 5 && !isHolidayISO(curIso)) count += 1;
       cur.setDate(cur.getDate() + 1);
     }
     return count;
@@ -449,6 +507,7 @@
     const logs = snapshot.logs || [];
     const links = snapshot.links || [];
     const schedules = snapshot.schedules || [];
+    const weeklyPlans = snapshot.weeklyPlans || [];
     const expectedWorkHours = countWeekdaysInRange(rangeStart, rangeEnd) * STANDARD_DAILY_HOURS;
 
     const schByKey = {};
@@ -506,6 +565,11 @@
         });
 
       const myPeriodSchedules = allNormalizedSchedules.filter(s => s.memberName === name && inRange(s.workDate, rangeStart, rangeEnd));
+      const myPeriodPlans = weeklyPlans.filter(p => p && p.memberName === name && inRange(p.planDate, rangeStart, rangeEnd));
+      const periodPlanTotal = myPeriodPlans.length;
+      const periodPlanDone = myPeriodPlans.filter(p => !!p.isDone).length;
+      const periodPlanPending = Math.max(0, periodPlanTotal - periodPlanDone);
+      const periodPlanPct = periodPlanTotal ? Math.round(periodPlanDone / periodPlanTotal * 100) : 0;
       const scheduleSummary = emptySchCounter();
       myPeriodSchedules.forEach(s => {
         if (scheduleSummary[s.workType] !== undefined) scheduleSummary[s.workType] += 1;
@@ -594,6 +658,10 @@
         periodLogCount: myPeriodLogs.length,
         periodHours,
         totalHours,
+        periodPlanTotal,
+        periodPlanDone,
+        periodPlanPending,
+        periodPlanPct,
         periodWorkHours,
         periodWorkMD,
         periodLogMD,
@@ -685,12 +753,17 @@
     const periodLogMD = roundHours(periodHoursAll / STANDARD_DAILY_HOURS);
     const avgUtilizationPct = totalWorkHours > 0 ? Math.round(periodHoursAll / totalWorkHours * 100) : 0;
     const overloadCount = memberComparison.filter(m => m.utilizationBand === 'over').length;
+    const periodPlanTotalAll = memberComparison.reduce((s, m) => s + (m.periodPlanTotal || 0), 0);
+    const periodPlanDoneAll = memberComparison.reduce((s, m) => s + (m.periodPlanDone || 0), 0);
+    const periodPlanPendingAll = Math.max(0, periodPlanTotalAll - periodPlanDoneAll);
+    const periodPlanPctAll = periodPlanTotalAll ? Math.round(periodPlanDoneAll / periodPlanTotalAll * 100) : 0;
 
     return {
       granularity,
       anchorDate,
       year,
       today,
+      todayHolidayName: getHolidayName(today),
       rangeStart,
       rangeEnd,
       people: allPeopleNames,
@@ -722,7 +795,11 @@
         totalVacDays,
         totalHalfDays,
         totalLinks: links.length,
-        crossMemberLinks: crossLinksAll
+        crossMemberLinks: crossLinksAll,
+        periodPlanTotal: periodPlanTotalAll,
+        periodPlanDone: periodPlanDoneAll,
+        periodPlanPending: periodPlanPendingAll,
+        periodPlanPct: periodPlanPctAll
       }
     };
   }
@@ -755,12 +832,18 @@
     return dates.map(d => {
       const [y, mo, day] = d.split('-').map(Number);
       const wdIdx = (new Date(y, mo - 1, day).getDay() + 6) % 7;
+      const holidayName = getHolidayName(d);
+      const isHoliday = Boolean(holidayName);
+      const isWeekend = wdIdx >= 5;
       return {
         date: d,
         weekday: WEEKDAYS[wdIdx],
         dayNum: day,
         isToday: d === today,
-        isWeekend: wdIdx >= 5
+        isWeekend,
+        isHoliday,
+        holidayName,
+        isOffDay: isWeekend || isHoliday
       };
     });
   }
@@ -801,7 +884,7 @@
 
     const dailySummary = {};
     days.forEach(d => { dailySummary[d.date] = emptyCounter(); });
-    const expectedWorkHours = days.filter(d => !d.isWeekend).length * STANDARD_DAILY_HOURS;
+    const expectedWorkHours = days.filter(d => !d.isOffDay).length * STANDARD_DAILY_HOURS;
 
     const rows = members.map(m => {
       const summary = emptyCounter();
@@ -817,7 +900,7 @@
           summary[workType] += 1;
           dailySummary[d.date][workType] += 1;
           totalWorkHours += workHours;
-        } else if (!d.isWeekend) {
+        } else if (!d.isOffDay) {
           summary.unrecorded += 1;
           dailySummary[d.date].unrecorded += 1;
         }
@@ -869,6 +952,96 @@
       dailySummary,
       todaySchedules,
       todayScheduleSummary: todaySummary
+    };
+  }
+
+  /**
+   * 구성원별 주간/월간 업무계획(일별 계획 건수·완료 건수·세부 항목) 매트릭스를 계산한다.
+   * @param {object} snapshot
+   * @param {object} [opts]
+   */
+  function computeWeeklyPlanMatrix(snapshot, opts) {
+    const snap = snapshot || {};
+    const o = opts || {};
+    const today = todayISO(o.now);
+    const mode = o.mode === 'month' ? 'month' : 'week';
+    const anchorDate = /^\d{4}-\d{2}-\d{2}$/.test(String(o.anchorDate || '')) ? String(o.anchorDate) : today;
+    const monthStr = /^\d{4}-\d{2}$/.test(String(o.monthStr || '')) ? String(o.monthStr) : anchorDate.slice(0, 7);
+    const days = buildScheduleDays(mode, anchorDate, monthStr, o.now);
+
+    const members = (snap.members || [])
+      .filter(m => m && m.active !== 0)
+      .slice()
+      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+    const allPeopleNames = members.map(m => m.name);
+
+    const planMap = {};
+    for (const p of (snap.weeklyPlans || [])) {
+      if (!p || !p.memberName || !p.planDate) continue;
+      const key = `${p.memberName}|${p.planDate}`;
+      if (!planMap[key]) planMap[key] = [];
+      planMap[key].push({
+        id: p.id,
+        memberName: p.memberName,
+        planDate: p.planDate,
+        title: p.title || '',
+        goalId: p.goalId || null,
+        isDone: !!p.isDone,
+        resultNote: p.resultNote || '',
+        createdAt: p.createdAt || '',
+        updatedAt: p.updatedAt || ''
+      });
+    }
+
+    const dailySummary = {};
+    days.forEach(d => { dailySummary[d.date] = { total: 0, done: 0, pending: 0 }; });
+
+    let totalAll = 0;
+    let doneAll = 0;
+    const rows = members.map(m => {
+      let rowTotal = 0;
+      let rowDone = 0;
+      const cells = days.map(d => {
+        const items = (planMap[`${m.name}|${d.date}`] || []).slice();
+        const total = items.length;
+        const done = items.filter(x => x.isDone).length;
+        const pending = Math.max(0, total - done);
+        rowTotal += total;
+        rowDone += done;
+        dailySummary[d.date].total += total;
+        dailySummary[d.date].done += done;
+        dailySummary[d.date].pending += pending;
+        return { date: d.date, total, done, pending, items };
+      });
+      totalAll += rowTotal;
+      doneAll += rowDone;
+      const rowPending = Math.max(0, rowTotal - rowDone);
+      return {
+        name: m.name,
+        color: memberColor(m.name, allPeopleNames),
+        isAdmin: !!m.isAdmin,
+        cells,
+        totalCount: rowTotal,
+        doneCount: rowDone,
+        pendingCount: rowPending,
+        completionPct: rowTotal ? Math.round(rowDone / rowTotal * 100) : 0
+      };
+    });
+
+    return {
+      mode,
+      anchorDate,
+      monthStr,
+      today,
+      days,
+      rows,
+      dailySummary,
+      summary: {
+        totalCount: totalAll,
+        doneCount: doneAll,
+        pendingCount: Math.max(0, totalAll - doneAll),
+        completionPct: totalAll ? Math.round(doneAll / totalAll * 100) : 0
+      }
     };
   }
 
@@ -1291,6 +1464,39 @@
       }
     });
 
+    const weeklyPlans = [];
+    const samplePlanTitles = [
+      ['주간 파트 과제 진척 점검', 'AI 양산 적용 기준서 검토', '협력팀 품질 이슈 미팅'],
+      ['AP4 DL Filtering 임계치 검증', '광학계 편차 점검 리포트', '신규 불량 샘플 라벨 확인'],
+      ['PI 돌출 자동판정 로직 테스트', '설비 알람 파서 예외 처리', 'Recipe 변경 이력 정리'],
+      ['ADJ Recipe 고정좌표 보정', 'Spotfire 자동판정 대시보드 검증', '현장 운영 QA 대응'],
+      ['반복 불량 패턴 주간 리포트', '품질 이상 경보 메일 연동', '공정 편차 테이블 점검'],
+      ['테스트 데이터셋 오라벨 검수', '조명 정규화 필터 파라미터 비교', '검증셋 혼동행렬 공유']
+    ];
+    let wpSeq = 1;
+    members.forEach((m, mIdx) => {
+      const titles = samplePlanTitles[mIdx % samplePlanTitles.length];
+      for (let d = 0; d < 5; d++) {
+        const dt = dAt(d);
+        if (isHolidayISO(dt)) continue;
+        const cnt = (d + mIdx) % 2 === 0 ? 3 : 2;
+        for (let k = 0; k < cnt; k++) {
+          const isDone = d < 3 || (d === 3 && k === 0);
+          weeklyPlans.push({
+            id: 'wp' + (wpSeq++),
+            memberName: m.name,
+            planDate: dt,
+            title: titles[(d + k) % titles.length],
+            goalId: ['g1', 'g2', 'g3'][(mIdx + k) % 3],
+            isDone,
+            resultNote: isDone ? '정상 완료' : '',
+            createdAt: ts,
+            updatedAt: ts
+          });
+        }
+      }
+    });
+
     return {
       version: 3,
       createdAt: ts,
@@ -1300,6 +1506,7 @@
       logs,
       links,
       schedules,
+      weeklyPlans,
       profiles: clone(SEED_PROFILES),
       competencySelf,
       competencyPeer
@@ -1335,6 +1542,7 @@
       logs: [],
       links: [],
       schedules: [],
+      weeklyPlans: [],
       profiles,
       competencySelf: {},
       competencyPeer: []
@@ -1430,6 +1638,7 @@
     STANDARD_DAILY_HOURS,
     SCHEDULE_TYPES,
     SCHEDULE_META,
+    KOREA_HOLIDAYS,
     MEMBER_COLORS,
     GOAL_COLORS,
     MIN_PEER_DISCLOSURE_COUNT,
@@ -1452,6 +1661,8 @@
     mondayOf,
     addDaysISO,
     inRange,
+    getHolidayName,
+    isHolidayISO,
     clone,
     randomHex,
     validScores,
@@ -1463,6 +1674,7 @@
     buildTimeBuckets,
     buildScheduleDays,
     computeScheduleMatrix,
+    computeWeeklyPlanMatrix,
     computeDashboardAnalytics,
     computeGraphData,
     maskPeerVotes,

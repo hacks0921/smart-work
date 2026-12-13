@@ -46,6 +46,12 @@
   let schMonth = core.todayISO().slice(0, 7);
   let schCache = null;
 
+  // 주간업무 계획 상태
+  let wpMode = 'week'; // 'week' | 'month'
+  let wpAnchor = core.todayISO();
+  let wpMonth = core.todayISO().slice(0, 7);
+  let wpCache = null;
+
   // 기술역량 상태
   let compTarget = '';
   let compEvalType = 'self';
@@ -125,6 +131,7 @@
     graphCache = null;
     compCache = null;
     schCache = null;
+    wpCache = null;
   }
 
   function destroyGraphIfAny() {
@@ -179,16 +186,21 @@
   function renderVerticalGroupedBarChart(members, metric, opts) {
     if (!members || !members.length) return '<div class="empty">표시할 구성원이 없습니다.</div>';
 
-    const seriesDefs = metric === 'hours'
+    const seriesDefs = metric === 'plans'
       ? [
-          { key: 'periodWorkHours', label: '기간 실근무(h)', color: '#169b72', unit: 'h' },
-          { key: 'periodHours', label: '일지 투입(h)', color: '#3867e8', unit: 'h' }
+          { key: 'periodPlanTotal', label: '계획 건수', color: '#3867e8', unit: '건' },
+          { key: 'periodPlanDone', label: '완료 건수', color: '#169b72', unit: '건' }
         ]
-      : [
-          { key: 'doneTasks', label: '완료 과제', color: '#169b72', unit: '' },
-          { key: 'inProgressTasks', label: '진행·계획', color: '#3867e8', unit: '' },
-          { key: 'delayedTasks', label: '지연 과제', color: '#d64d58', unit: '' }
-        ];
+      : metric === 'hours'
+        ? [
+            { key: 'periodWorkHours', label: '기간 실근무(h)', color: '#169b72', unit: 'h' },
+            { key: 'periodHours', label: '일지 투입(h)', color: '#3867e8', unit: 'h' }
+          ]
+        : [
+            { key: 'doneTasks', label: '완료 과제', color: '#169b72', unit: '' },
+            { key: 'inProgressTasks', label: '진행·계획', color: '#3867e8', unit: '' },
+            { key: 'delayedTasks', label: '지연 과제', color: '#d64d58', unit: '' }
+          ];
 
     const values = members.flatMap(m => seriesDefs.map(s => Number(m[s.key]) || 0));
     const rawMax = Math.max(1, ...values);
@@ -231,8 +243,9 @@
           bars += `<text x="${bx + barW / 2}" y="${by - 5}" text-anchor="middle" font-size="10" font-weight="700" fill="#33405a">${val}${s.unit}</text>`;
         }
       });
+      const subTxt = metric === 'plans' ? `달성률 ${m.periodPlanPct || 0}%` : `완료율 ${m.completionPct}%`;
       bars += `<text x="${gx}" y="${padT + plotH + 18}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#172033">${esc(m.name)}</text>`;
-      bars += `<text x="${gx}" y="${padT + plotH + 33}" text-anchor="middle" font-size="10" fill="#748096">완료율 ${m.completionPct}%</text>`;
+      bars += `<text x="${gx}" y="${padT + plotH + 33}" text-anchor="middle" font-size="10" fill="#748096">${subTxt}</text>`;
     });
 
     const legend = `<div class="vchart-legend">${seriesDefs.map(s => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('')}</div>`;
@@ -253,8 +266,8 @@
       </span>`;
     }).join('');
 
-    const overloadNames = members.filter(m => m.utilizationBand === 'over').map(m => m.name);
     const delayedCount = s.delayedCount || 0;
+    const holidayBadge = d.todayHolidayName ? `<span class="holiday-tag" style="margin-left:6px">${esc(d.todayHolidayName)}</span>` : '';
 
     const goalRows = (d.goalProgress || []).length
       ? d.goalProgress.map(g => `<div class="dash-goal" onclick="openGoalInRoadmap('${esc(g.id)}')" title="${esc(g.title)}">
@@ -262,21 +275,20 @@
           <div class="dash-goal-bar"><i style="width:${Math.min(100, g.completionPct)}%;background:${esc(g.color || '#3867e8')}"></i></div>
           <div class="small-note" style="margin-top:4px">완료 ${g.doneTasks}/${g.totalTasks}건</div>
         </div>`).join('')
-      : '<div class="empty">등록된 1년 메인 계획이 없습니다.</div>';
+      : '<div class="empty">등록된 연간 KPI가 없습니다.</div>';
 
     return `
       <div class="dash-top">
         <div class="card">
           <div class="section-title" style="margin:0">
-            <span class="kpi-label" style="margin:0">오늘 근무 · ${esc(d.today)}</span>
+            <span class="kpi-label" style="margin:0">오늘 근무 · ${esc(d.today)}${holidayBadge}</span>
             <button class="btn light xs" onclick="setPage('schedule')">근무계획 ›</button>
           </div>
           <div class="dash-today-chips">${todayChips || '<span class="small-note">구성원 정보가 없습니다.</span>'}</div>
         </div>
-        ${kpi('주간 평균 가동률', (s.avgUtilizationPct || 0) + '%',
-          overloadNames.length ? `과부하 <strong style="color:var(--red)">${esc(overloadNames.join(', '))}</strong>` : '과부하 없음 · 적정 70~100%',
-          '', overloadNames.length ? 'kpi-warn' : '')}
-        ${kpi('세부 과제 완료', `${s.doneCount || 0} / ${s.taskCount || 0}건`,
+        ${kpi('이번 주 업무계획', `${s.periodPlanDone || 0} / ${s.periodPlanTotal || 0}건`,
+          `달성률 <strong>${s.periodPlanPct || 0}%</strong> · 미완료 ${s.periodPlanPending || 0}건`)}
+        ${kpi('KPI 세부 과제', `${s.doneCount || 0} / ${s.taskCount || 0}건`,
           `<strong>${s.completionPct || 0}%</strong> 완료 · 지연 <strong style="color:${delayedCount ? 'var(--red)' : 'inherit'}">${delayedCount}건</strong>`,
           '', delayedCount ? 'kpi-warn' : '')}
       </div>
@@ -284,13 +296,14 @@
       <div class="dash-main">
         <div class="card">
           <div class="section-title">
-            <span>파트원 비교 <span class="section-meta">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)} · 근무시간 vs 업무일지 투입</span></span>
+            <span>주간 업무계획 현황 <span class="section-meta">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)} · 계획 vs 완료(건)</span></span>
+            <button class="btn light xs" onclick="setPage('weekly')">주간업무 입력 ›</button>
           </div>
-          ${renderVerticalGroupedBarChart(members, 'hours', { height: 230 })}
+          ${renderVerticalGroupedBarChart(members, 'plans', { height: 230 })}
         </div>
         <div class="card">
           <div class="section-title">
-            <span>${esc(d.year)}년 메인 계획 진척</span>
+            <span>${esc(d.year)}년 KPI 진척</span>
             <button class="btn light xs" onclick="setPage('roadmap')">관리</button>
           </div>
           ${goalRows}
@@ -316,7 +329,7 @@
 
   function dashboard() {
     setTimeout(loadDashboard, 0);
-    return pageHead('DASHBOARD', '대시보드', '오늘 근무 · 이번 주 업무량 · 연간 계획 진척만 간단히 확인합니다.',
+    return pageHead('DASHBOARD', '대시보드', '오늘 근무 · 이번 주 업무계획 달성 · 연간 KPI 진척을 한눈에 확인합니다.',
       `<div class="row-actions">
         <button class="btn secondary small" onclick="shiftDashAnchor(-7)">← 이전 주</button>
         <button class="btn light small" onclick="resetDashToday()">이번 주</button>
@@ -435,12 +448,12 @@
       </div>`;
     }
 
-    // 메인 계획 미지정 과제
+    // KPI 미지정 과제
     if (!roadGoalFilter) {
       const orphans = filteredTasks.filter(t => !t.goalId || !(dataObj.goals || []).some(g => g.id === t.goalId));
       if (orphans.length) {
         html += `<div class="goal-card">
-          <div class="goal-head"><div><b>메인 계획 미연결 세부 과제</b> <span class="small-note">${orphans.length}건</span></div>
+          <div class="goal-head"><div><b>KPI 미연결 세부 과제</b> <span class="small-note">${orphans.length}건</span></div>
             <button class="btn light small" onclick="openTaskModal(null,'')">＋ 세부과제</button>
           </div>
           <div class="goal-body"><div class="table-wrap"><table>
@@ -451,7 +464,7 @@
       }
     }
 
-    return html || '<div class="card"><div class="empty">표시할 연간 계획 및 세부 과제가 없습니다.</div></div>';
+    return html || '<div class="card"><div class="empty">표시할 KPI 및 세부 과제가 없습니다.</div></div>';
   }
 
   function syncRoadmapFilterControls(dataObj) {
@@ -461,7 +474,7 @@
     }
     const goalSel = $('roadGoalFilterSel');
     if (goalSel) {
-      goalSel.innerHTML = `<option value="">전체 메인 계획</option>${goalsList.map(g => `<option value="${esc(g.id)}" ${roadGoalFilter === g.id ? 'selected' : ''}>[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}`;
+      goalSel.innerHTML = `<option value="">전체 KPI</option>${goalsList.map(g => `<option value="${esc(g.id)}" ${roadGoalFilter === g.id ? 'selected' : ''}>[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}`;
       goalSel.value = roadGoalFilter || '';
     }
     if ($('roadYearSel')) $('roadYearSel').value = roadYear ? String(roadYear) : '';
@@ -509,12 +522,12 @@
     const years = [curYr - 1, curYr, curYr + 1];
     const goalsList = roadCache ? roadCache.goals : [];
 
-    return pageHead('ANNUAL ROADMAP', '연간계획 · 세부과제', 'PL이 1년 메인 계획을 세우면, 파트원 각자가 하부 세부 과제와 업무 시간(h)을 등록합니다.',
+    return pageHead('ANNUAL KPI', 'KPI 관리', '연간 인사평가 목표(KPI)와 세부 실행 과제를 등록하고 진척 현황을 관리합니다.',
       `<div class="row-actions">
         <button class="btn secondary" onclick="printCurrentPage()">인쇄 / PDF</button>
-        <button class="btn light" onclick="exportRoadmapCsv()">과제 CSV</button>
+        <button class="btn light" onclick="exportRoadmapCsv()">KPI CSV</button>
         <button class="btn secondary" onclick="openTaskModal()">＋ 세부 과제 추가</button>
-        ${isPL() ? '<button class="btn" onclick="openGoalModal()">＋ 1년 메인 계획 추가</button>' : ''}
+        ${isPL() ? '<button class="btn" onclick="openGoalModal()">＋ KPI 추가</button>' : ''}
       </div>`) +
       `<div class="filter-bar">
         <select id="roadYearSel" autocomplete="off" onchange="setRoadYear(this.value)">
@@ -522,7 +535,7 @@
           ${years.map(y => `<option value="${y}" ${String(roadYear) === String(y) ? 'selected' : ''}>${y}년</option>`).join('')}
         </select>
         <select id="roadGoalFilterSel" autocomplete="off" onchange="setRoadGoalFilter(this.value)">
-          <option value="">전체 메인 계획</option>
+          <option value="">전체 KPI</option>
           ${goalsList.map(g => `<option value="${esc(g.id)}" ${roadGoalFilter === g.id ? 'selected' : ''}>[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}
         </select>
         <select id="roadOwnerFilterSel" autocomplete="off" onchange="setRoadOwnerFilter(this.value)">
@@ -1089,11 +1102,15 @@
     const isMonth = d.mode === 'month';
     const thead = `<tr>
       <th class="sch-name-col nowrap">구성원</th>
-      ${days.map(day => `<th class="${day.isToday ? 'is-today' : day.isWeekend ? 'is-weekend' : ''}" style="text-align:center">
-        <div style="font-size:${isMonth ? '12px' : '14px'};font-weight:800">${esc(day.weekday)}</div>
-        <div class="${day.isToday ? '' : 'muted'}" style="font-size:11.5px;font-weight:${day.isToday ? '800' : '600'}">${esc(isMonth ? String(day.dayNum) : day.date.slice(5))}</div>
-        ${day.isToday ? '<div><span class="today-tag">오늘</span></div>' : ''}
-      </th>`).join('')}
+      ${days.map(day => {
+        const thCls = [day.isToday ? 'is-today' : '', day.isHoliday ? 'is-holiday' : (!day.isHoliday && day.isWeekend ? 'is-weekend' : '')].filter(Boolean).join(' ');
+        return `<th class="${thCls}" style="text-align:center" title="${esc(day.holidayName || '')}">
+          <div style="font-size:${isMonth ? '12px' : '14px'};font-weight:800">${esc(day.weekday)}</div>
+          <div class="${day.isToday || day.isHoliday ? '' : 'muted'}" style="font-size:11.5px;font-weight:${day.isToday || day.isHoliday ? '800' : '600'}">${esc(isMonth ? String(day.dayNum) : day.date.slice(5))}</div>
+          ${day.isToday ? '<div><span class="today-tag">오늘</span></div>' : ''}
+          ${day.holidayName ? `<div><span class="holiday-tag">${esc(day.holidayName)}</span></div>` : ''}
+        </th>`;
+      }).join('')}
       <th class="right nowrap">출근</th>
       <th class="right nowrap">FT</th>
       <th class="right nowrap">휴가·반차</th>
@@ -1110,26 +1127,28 @@
         ${r.cells.map((c, idx) => {
           const day = days[idx];
           const isWknd = !!(day && day.isWeekend);
+          const isHol = !!(day && day.isHoliday);
           const cls = [
             'sch-cell',
             editable ? 'editable' : '',
-            day && day.isToday ? 'is-today' : (isWknd ? 'is-weekend' : '')
+            day && day.isToday ? 'is-today' : (isHol ? 'is-holiday' : (isWknd ? 'is-weekend' : ''))
           ].filter(Boolean).join(' ');
           const clickAttr = editable ? ` onclick="openScheduleCellModal('${esc(r.name)}','${esc(c.date)}')"` : '';
           const meta = core.SCHEDULE_META[c.workType];
-          const tileCls = meta ? meta.cls : (isWknd ? 'sch-weekend-empty' : 'sch-none');
-          const tileText = meta ? (isMonth ? meta.short : c.workType) : (isWknd ? '-' : '미입력');
+          const tileCls = meta ? meta.cls : (isHol ? 'sch-holiday-empty' : (isWknd ? 'sch-weekend-empty' : 'sch-none'));
+          const tileText = meta ? (isMonth ? meta.short : c.workType) : (isHol ? (isMonth ? '휴' : '공휴일') : (isWknd ? '-' : '미입력'));
           const hasCustomTime = !!(meta && c.workType !== '휴가' && c.startTime && c.endTime &&
             (c.startTime !== meta.defaultStart || c.endTime !== meta.defaultEnd));
           const hasDetail = !!(c.note || hasCustomTime);
           const tipParts = [];
+          if (day && day.holidayName) tipParts.push(day.holidayName);
           if (c.workType) {
             tipParts.push(c.workType);
             if (c.workType === '휴가') tipParts.push('0h');
             else if (c.startTime && c.endTime) tipParts.push(`${c.startTime}~${c.endTime} (${c.workHours}h)`);
             if (c.note) tipParts.push(c.note);
           } else {
-            tipParts.push(editable ? '클릭하여 근무계획 입력' : '미입력');
+            tipParts.push(isHol ? '공휴일' : (editable ? '클릭하여 근무계획 입력' : '미입력'));
           }
           return `<td class="${cls}"${clickAttr} title="${esc(tipParts.join(' · '))}">
             <div class="sch-tile ${tileCls}">${esc(tileText)}${hasDetail ? '<i class="sch-detail-dot"></i>' : ''}</div>
@@ -1332,7 +1351,7 @@
     if (myRow) myRow.cells.forEach(c => { existingMap[c.date] = c.workType; });
 
     const entries = schCache.days
-      .filter(day => !day.isWeekend && !existingMap[day.date])
+      .filter(day => !day.isWeekend && !day.isHoliday && !existingMap[day.date])
       .map(day => ({
         memberName: meName,
         workDate: day.date,
@@ -1371,6 +1390,256 @@
     downloadCsv(`근무계획_${schCache.mode === 'month' ? schCache.monthStr : schCache.anchorDate}.csv`, headers, rows);
   }
 
+  // ===== 7. 주간업무 계획 (근무계획 매트릭스 포맷 · 일별 건수/완료 관리) =====
+  function renderWeeklyPlanContent(d) {
+    const days = d.days || [];
+    const rows = d.rows || [];
+    const isMonth = d.mode === 'month';
+    const rangeLabel = isMonth
+      ? `${d.monthStr} 월간 업무계획`
+      : (days.length ? `${days[0].date} ~ ${days[days.length - 1].date} (주간)` : '주간 업무계획');
+
+    const legendHtml = `<div class="sch-legend">
+      <span>구분:</span>
+      <span class="sch-badge sch-work">전체 완료</span>
+      <span class="sch-badge sch-ft">진행 중</span>
+      <span class="sch-badge sch-half">미완료</span>
+      <span class="sch-badge sch-none">미입력</span>
+      <span class="sch-badge sch-vac">공휴일</span>
+      <span class="small-note" style="margin-left:auto">셀을 클릭하면 일자별 업무 항목을 추가하고 완료 체크할 수 있습니다.</span>
+    </div>`;
+
+    const thead = `<tr>
+      <th class="sch-name-col nowrap">구성원</th>
+      ${days.map(day => {
+        const thCls = [day.isToday ? 'is-today' : '', day.isHoliday ? 'is-holiday' : (!day.isHoliday && day.isWeekend ? 'is-weekend' : '')].filter(Boolean).join(' ');
+        return `<th class="${thCls}" style="text-align:center" title="${esc(day.holidayName || '')}">
+          <div style="font-size:${isMonth ? '12px' : '14px'};font-weight:800">${esc(day.weekday)}</div>
+          <div class="${day.isToday || day.isHoliday ? '' : 'muted'}" style="font-size:11.5px;font-weight:${day.isToday || day.isHoliday ? '800' : '600'}">${esc(isMonth ? String(day.dayNum) : day.date.slice(5))}</div>
+          ${day.isToday ? '<div><span class="today-tag">오늘</span></div>' : ''}
+          ${day.holidayName ? `<div><span class="holiday-tag">${esc(day.holidayName)}</span></div>` : ''}
+        </th>`;
+      }).join('')}
+      <th class="right nowrap">계획</th>
+      <th class="right nowrap">완료</th>
+      <th class="right nowrap">달성률</th>
+    </tr>`;
+
+    const tbody = rows.map(r => {
+      const editable = isPL() || r.name === myDisplayName();
+      return `<tr>
+        <td class="sch-name-col nowrap"><div class="person"><span class="dot-color" style="background:${r.color}"></span><span class="sch-name-txt">${esc(r.name)}</span></div></td>
+        ${r.cells.map((c, idx) => {
+          const day = days[idx];
+          const isWknd = !!(day && day.isWeekend);
+          const isHol = !!(day && day.isHoliday);
+          const cls = [
+            'sch-cell',
+            editable ? 'editable' : '',
+            day && day.isToday ? 'is-today' : (isHol ? 'is-holiday' : (isWknd ? 'is-weekend' : ''))
+          ].filter(Boolean).join(' ');
+          const clickAttr = editable ? ` onclick="openWeeklyCellModal('${esc(r.name)}','${esc(c.date)}')"` : '';
+          let tileCls = 'sch-none';
+          let tileText = isWknd ? '-' : '미입력';
+          if (c.total > 0) {
+            tileCls = c.done === c.total ? 'wp-done' : (c.done > 0 ? 'wp-partial' : 'wp-todo');
+            tileText = isMonth ? `${c.done}/${c.total}` : `${c.done}/${c.total}건`;
+          } else if (isHol) {
+            tileCls = 'sch-holiday-empty';
+            tileText = isMonth ? '휴' : '공휴일';
+          } else if (isWknd) {
+            tileCls = 'sch-weekend-empty';
+          }
+          const tipLines = [];
+          if (day && day.holidayName) tipLines.push(day.holidayName);
+          if (c.items && c.items.length) {
+            c.items.forEach(it => tipLines.push(`${it.isDone ? '[완료]' : '[미완료]'} ${it.title}`));
+          } else {
+            tipLines.push(editable ? '클릭하여 주간업무 입력' : '등록된 계획 없음');
+          }
+          return `<td class="${cls}"${clickAttr} title="${esc(tipLines.join('\n'))}">
+            <div class="sch-tile ${tileCls}">${esc(tileText)}</div>
+          </td>`;
+        }).join('')}
+        <td class="right sch-sum-cell">${r.totalCount || 0}건</td>
+        <td class="right sch-sum-cell" style="color:var(--green)">${r.doneCount || 0}건</td>
+        <td class="right nowrap sch-sum-cell" style="color:var(--blue)">${r.completionPct || 0}%</td>
+      </tr>`;
+    }).join('');
+
+    const tfoot = `<tr>
+      <th class="sch-name-col nowrap">일별 요약 (완료 / 계획)</th>
+      ${days.map(day => {
+        const ds = (d.dailySummary && d.dailySummary[day.date]) || { done: 0, total: 0 };
+        const fCls = day.isToday ? 'is-today' : (day.isHoliday ? 'is-holiday' : (day.isWeekend ? 'is-weekend' : ''));
+        return `<td class="${fCls}" style="text-align:center;font-size:11.5px;color:var(--muted)">
+          <b style="color:var(--green)">${ds.done || 0}</b> / <b>${ds.total || 0}</b>
+        </td>`;
+      }).join('')}
+      <td colspan="3" class="small-note right">파트 합계 ${d.summary ? `${d.summary.doneCount}/${d.summary.totalCount}건 (${d.summary.completionPct}%)` : ''}</td>
+    </tr>`;
+
+    return `
+      <div class="card" style="margin-bottom:14px">
+        <div class="toolbar">
+          <div class="seg" role="group" aria-label="주간업무 계획 보기 단위">
+            <button class="${wpMode === 'week' ? 'active' : ''}" onclick="setWpMode('week')">주간 보기</button>
+            <button class="${wpMode === 'month' ? 'active' : ''}" onclick="setWpMode('month')">월간 보기</button>
+          </div>
+          ${wpMode === 'week'
+            ? `<button class="btn light small" onclick="shiftWpWeek(-7)">◀ 이전 주</button>
+               <button class="btn light small" onclick="resetWpToday()">이번 주</button>
+               <button class="btn light small" onclick="shiftWpWeek(7)">다음 주 ▶</button>`
+            : `<input type="month" class="field" style="max-width:160px" value="${esc(d.monthStr)}" onchange="setWpMonth(this.value)" />
+               <button class="btn light small" onclick="resetWpToday()">이번 달</button>`}
+          <span class="pill">${esc(rangeLabel)}</span>
+          <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn light small" onclick="exportWeeklyCsv()">CSV</button>
+            <button class="btn light small" onclick="printCurrentPage()">인쇄</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        ${legendHtml}
+        <div class="table-wrap">
+          <table class="sch-table wp-table ${isMonth ? 'is-month' : ''}">
+            <thead>${thead}</thead>
+            <tbody>${tbody || '<tr><td colspan="10" class="empty">표시할 구성원이 없습니다.</td></tr>'}</tbody>
+            <tfoot>${tfoot}</tfoot>
+          </table>
+        </div>
+      </div>`;
+  }
+
+  async function loadWeeklyPlans(refreshModalTarget) {
+    const box = $('wpBody');
+    try {
+      const q = `/api/weekly-plans?mode=${encodeURIComponent(wpMode)}&anchor=${encodeURIComponent(wpAnchor)}&month=${encodeURIComponent(wpMonth)}`;
+      const r = await api(q);
+      if (!r.ok) throw new Error('load');
+      wpCache = await r.json();
+      if (page === 'weekly' && box) {
+        box.innerHTML = renderWeeklyPlanContent(wpCache);
+      }
+      if (refreshModalTarget && $('modalBack') && $('modalBack').classList.contains('show')) {
+        openWeeklyCellModal(refreshModalTarget.memberName, refreshModalTarget.planDate);
+      }
+    } catch (e) {
+      if (page === 'weekly' && box) {
+        box.innerHTML = '<div class="card"><div class="empty">주간업무 계획 데이터를 불러오지 못했습니다.</div></div>';
+      }
+    }
+  }
+
+  function weekly() {
+    setTimeout(() => loadWeeklyPlans(), 0);
+    return pageHead('WEEKLY PLAN', '주간업무 계획', '구성원별 일자별 할 일 건수와 완료 여부를 근무계획표 형식으로 관리합니다.',
+      `<button class="btn" onclick="openWeeklyModal()">＋ 업무계획 등록</button>`) +
+      `<div id="wpBody"><div class="card"><div class="empty">주간업무 계획을 불러오는 중…</div></div></div>`;
+  }
+
+  function openWeeklyCellModal(memberName, planDate) {
+    const targetName = memberName || myDisplayName();
+    const targetDate = planDate || core.todayISO();
+    const editable = isPL() || targetName === myDisplayName();
+    if (!editable) { showToast('본인의 주간업무 계획만 편집할 수 있습니다.', 'warn'); return; }
+    if (!wpCache) {
+      loadWeeklyPlans({ memberName: targetName, planDate: targetDate });
+      return;
+    }
+
+    const row = (wpCache.rows || []).find(r => r.name === targetName);
+    const cell = row && row.cells.find(c => c.date === targetDate);
+    const items = (cell && cell.items) || [];
+    const goalsList = wpCache.goals || [];
+    const goalTitleMap = {};
+    goalsList.forEach(g => { goalTitleMap[g.id] = g.title; });
+    const holiday = core.getHolidayName(targetDate);
+    const doneCnt = items.filter(i => i.isDone).length;
+
+    const listHtml = items.length
+      ? `<div class="wp-item-list">${items.map(it => `<div class="wp-item ${it.isDone ? 'done' : ''}">
+          <input type="checkbox" ${it.isDone ? 'checked' : ''} onchange="toggleWeeklyPlanDone('${esc(it.id)}', this.checked, '${esc(targetName)}', '${esc(targetDate)}')" aria-label="완료 체크">
+          <div style="flex:1;min-width:0">
+            <div class="wp-item-title">${esc(it.title)}</div>
+            <div class="small-note">${it.goalId && goalTitleMap[it.goalId] ? `[KPI] ${esc(goalTitleMap[it.goalId])}` : '일반 업무'}${it.resultNote ? ' · ' + esc(it.resultNote) : ''}</div>
+          </div>
+          <button type="button" class="btn danger xs" onclick="deleteWeeklyPlanItem('${esc(it.id)}', '${esc(targetName)}', '${esc(targetDate)}')">삭제</button>
+        </div>`).join('')}</div>`
+      : '<div class="empty" style="padding:18px 10px">등록된 업무 항목이 없습니다. 아래에서 추가해 주세요.</div>';
+
+    const bodyHtml = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <div><b>${esc(targetName)}</b> · <span>${esc(targetDate)}</span>${holiday ? ` <span class="holiday-tag">${esc(holiday)}</span>` : ''}</div>
+        <span class="pill">완료 ${doneCnt} / ${items.length}건</span>
+      </div>
+      ${listHtml}
+      <div class="wp-add-box">
+        <div class="form-item"><label>새 업무 항목 추가</label><input class="field" id="wpNewTitle" placeholder="할 일을 입력하고 추가 (Enter)" onkeydown="if(event.key==='Enter'){event.preventDefault();addWeeklyPlanItem('${esc(targetName)}','${esc(targetDate)}');}"></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <select id="wpNewGoal" style="flex:1;min-width:160px"><option value="">KPI 미연결 (일반)</option>${goalsList.map(g => `<option value="${esc(g.id)}">[${esc(g.year)}] ${esc(g.title)}</option>`).join('')}</select>
+          <button type="button" class="btn small" onclick="addWeeklyPlanItem('${esc(targetName)}','${esc(targetDate)}')">＋ 항목 추가</button>
+        </div>
+      </div>`;
+
+    openModal('일자별 주간업무 계획 · 체크리스트', bodyHtml, null, { hideSave: true });
+    if ($('wpNewTitle') && typeof $('wpNewTitle').focus === 'function') {
+      setTimeout(() => { if ($('wpNewTitle')) $('wpNewTitle').focus(); }, 0);
+    }
+  }
+
+  function openWeeklyModal() {
+    openWeeklyCellModal(myDisplayName(), core.todayISO());
+  }
+
+  async function toggleWeeklyPlanDone(id, isDone, memberName, planDate) {
+    const r = await api('/api/weekly-plans/' + encodeURIComponent(id), { method: 'PUT', body: { isDone: !!isDone } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { showToast(j.error || '상태 변경 실패', 'err'); return; }
+    dashCache = null;
+    await loadWeeklyPlans({ memberName, planDate });
+  }
+
+  async function addWeeklyPlanItem(memberName, planDate) {
+    const titleEl = $('wpNewTitle');
+    const goalEl = $('wpNewGoal');
+    const title = titleEl ? titleEl.value.trim() : '';
+    if (!title) { showToast('업무 항목 내용을 입력해 주세요.', 'warn'); return; }
+    const r = await api('/api/weekly-plans', {
+      method: 'POST',
+      body: { memberName, planDate, title, goalId: goalEl ? (goalEl.value || null) : null }
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { showToast(j.error || '등록 실패', 'err'); return; }
+    dashCache = null;
+    await loadWeeklyPlans({ memberName, planDate });
+    showToast('업무 항목을 추가했습니다.', 'ok');
+  }
+
+  async function deleteWeeklyPlanItem(id, memberName, planDate) {
+    const r = await api('/api/weekly-plans/' + encodeURIComponent(id), { method: 'DELETE' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { showToast(j.error || '삭제 실패', 'err'); return; }
+    dashCache = null;
+    await loadWeeklyPlans({ memberName, planDate });
+    showToast('업무 항목을 삭제했습니다.', 'ok');
+  }
+
+  function exportWeeklyCsv() {
+    if (!wpCache) return;
+    const days = wpCache.days || [];
+    const headers = ['구성원', ...days.map(d => `${d.date}(${d.weekday})${d.holidayName ? ' ' + d.holidayName : ''}`), '계획(건)', '완료(건)', '달성률(%)'];
+    const rows = (wpCache.rows || []).map(r => [
+      r.name,
+      ...r.cells.map(c => c.total > 0 ? `${c.done}/${c.total}건 (${c.items.map(i => (i.isDone ? '[완료]' : '[미완료]') + i.title).join('; ')})` : ''),
+      r.totalCount || 0,
+      r.doneCount || 0,
+      r.completionPct || 0
+    ]);
+    downloadCsv(`주간업무계획_${wpCache.mode === 'month' ? wpCache.monthStr : wpCache.anchorDate}.csv`, headers, rows);
+  }
+
   // ===== 모달 & CRUD 액션 =====
   function openModal(title, body, saveFn, opts) {
     const hideSave = !!(opts && opts.hideSave);
@@ -1390,22 +1659,22 @@
   }
 
   async function openGoalModal(goalId) {
-    if (!isPL()) { showToast('1년 메인 계획은 PL만 등록·수정할 수 있습니다.', 'warn'); return; }
+    if (!isPL()) { showToast('KPI(연간 인사평가 목표)는 PL만 등록·수정할 수 있습니다.', 'warn'); return; }
     const existing = goalId && roadCache ? roadCache.goals.find(g => g.id === goalId) : null;
-    openModal(existing ? '1년 메인 계획 수정' : '1년 메인 계획 등록', `<div class="form-grid">
+    openModal(existing ? 'KPI 수정' : 'KPI 등록', `<div class="form-grid">
       <div class="form-item"><label>연도</label><input class="field" type="number" id="gYear" value="${existing ? existing.year : (roadYear || Number(core.todayISO().slice(0, 4)))}"></div>
       <div class="form-item"><label>업무 유형</label><select id="gCat">${core.CATEGORIES.map(c => `<option ${existing && existing.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
-      <div class="form-item full"><label>메인 계획 제목 *</label><input class="field" id="gTitle" value="${existing ? esc(existing.title) : ''}" placeholder="예: AI/DL 기반 검사 오검·미검 획기적 개선"></div>
-      <div class="form-item"><label>목표 지표 (KPI)</label><input class="field" id="gMetric" value="${existing ? esc(existing.targetMetric || '') : ''}" placeholder="예: 재검률 30% 절감"></div>
+      <div class="form-item full"><label>KPI 목표명 *</label><input class="field" id="gTitle" value="${existing ? esc(existing.title) : ''}" placeholder="예: AI/DL 기반 검사 오검·미검 획기적 개선"></div>
+      <div class="form-item"><label>달성 기준 / 목표 지표(KPI)</label><input class="field" id="gMetric" value="${existing ? esc(existing.targetMetric || '') : ''}" placeholder="예: 재검률 30% 절감"></div>
       <div class="form-item"><label>상태</label><select id="gStatus">${core.GOAL_STATUSES.map(s => `<option ${(existing ? existing.status : '진행') === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
-      <div class="form-item full"><label>상세 설명</label><textarea id="gDesc" placeholder="연간 추진 방향과 기대 효과">${existing ? esc(existing.description || '') : ''}</textarea></div>
+      <div class="form-item full"><label>평가 기준 및 추진 내용</label><textarea id="gDesc" placeholder="연간 인사평가 목표와 기대 효과">${existing ? esc(existing.description || '') : ''}</textarea></div>
     </div>`, null);
 
     let saving = false;
     modalAction = () => {
       if (saving) return false;
       const title = $('gTitle').value.trim();
-      if (!title) { showToast('메인 계획 제목을 입력해 주세요.', 'warn'); return false; }
+      if (!title) { showToast('KPI 목표명을 입력해 주세요.', 'warn'); return false; }
       const body = {
         year: Number($('gYear').value),
         category: $('gCat').value,
@@ -1462,7 +1731,7 @@
     const selOwner = existing ? existing.owner : myDisplayName();
 
     openModal(existing ? '세부 과제 수정' : '세부 과제 등록', `<div class="form-grid">
-      <div class="form-item full"><label>상위 1년 메인 계획</label><select id="tGoal"><option value="">미연결</option>${goalsList.map(g => `<option value="${esc(g.id)}" ${selGoal === g.id ? 'selected' : ''}>[${g.year}] ${esc(g.title)}</option>`).join('')}</select></div>
+      <div class="form-item full"><label>상위 KPI (연간 인사평가 목표)</label><select id="tGoal"><option value="">미연결</option>${goalsList.map(g => `<option value="${esc(g.id)}" ${selGoal === g.id ? 'selected' : ''}>[${g.year}] ${esc(g.title)}</option>`).join('')}</select></div>
       <div class="form-item full"><label>세부 과제명 *</label><input class="field" id="tTitle" value="${existing ? esc(existing.title) : ''}" placeholder="예: AP4 DL Filtering 조건 개선"></div>
       <div class="form-item"><label>담당자</label><select id="tOwner" ${!isPL() ? 'disabled' : ''}>${owners.map(n => `<option ${selOwner === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
       <div class="form-item"><label>업무 유형</label><select id="tCat">${core.CATEGORIES.map(c => `<option ${(existing ? existing.category : '기술개발') === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
@@ -1873,10 +2142,10 @@
       ${lanHtml}
       <div class="db-stats">
         <div class="db-stat-box"><small>구성원 / 가입계정</small><b>${c.members || 0} / ${c.accounts || 0}</b></div>
-        <div class="db-stat-box"><small>1년 메인 계획</small><b>${c.goals || 0}건</b></div>
+        <div class="db-stat-box"><small>연간 KPI</small><b>${c.goals || 0}건</b></div>
         <div class="db-stat-box"><small>세부 과제 / 연결고리</small><b>${c.tasks || 0} / ${c.links || 0}</b></div>
+        <div class="db-stat-box"><small>주간업무 / 근무계획</small><b>${c.weeklyPlans || 0} / ${c.schedules || 0}건</b></div>
         <div class="db-stat-box"><small>업무기록 / 활동이력</small><b>${c.logs || 0} / ${c.activityLogs || 0}</b></div>
-        <div class="db-stat-box"><small>근무계획</small><b>${c.schedules || 0}건</b></div>
       </div>
       <h4 style="margin:14px 0 6px;color:var(--ink)">최근 DB 영구 기록 이력 (최근 20건)</h4>
       <div class="table-wrap"><table><thead><tr><th>시각</th><th>사용자</th><th>작업</th><th>내용</th></tr></thead>
@@ -1895,12 +2164,13 @@
     const crumbs = {
       dashboard: '대시보드',
       schedule: '근무계획',
-      roadmap: '연간계획 · 세부과제',
+      weekly: '주간업무 계획',
+      roadmap: 'KPI',
       graph: '과제 연결망',
       competency: '기술역량',
       settings: '설정'
     };
-    const pages = { dashboard, schedule, roadmap, graph, competency, settings };
+    const pages = { dashboard, schedule, weekly, roadmap, graph, competency, settings };
     $('crumb').textContent = crumbs[page] || '대시보드';
     $('appContent').innerHTML = (pages[page] || dashboard)();
   }
@@ -2154,6 +2424,17 @@
     openScheduleModal,
     bulkFillWeekdayWork,
     exportScheduleCsv,
+
+    setWpMode: m => { wpMode = m === 'month' ? 'month' : 'week'; wpCache = null; render(); },
+    setWpMonth: ym => { if (/^\d{4}-\d{2}$/.test(ym)) { wpMonth = ym; wpCache = null; render(); } },
+    shiftWpWeek: days => { wpAnchor = core.addDaysISO(wpAnchor, days); wpMonth = wpAnchor.slice(0, 7); wpCache = null; render(); },
+    resetWpToday: () => { wpAnchor = core.todayISO(); wpMonth = wpAnchor.slice(0, 7); wpCache = null; render(); },
+    openWeeklyCellModal,
+    openWeeklyModal,
+    toggleWeeklyPlanDone,
+    addWeeklyPlanItem,
+    deleteWeeklyPlanItem,
+    exportWeeklyCsv,
 
     setRoadYear: val => { roadYear = val; refreshRoadmapBodyOnly(); },
     setRoadGoalFilter: val => { roadGoalFilter = val; refreshRoadmapBodyOnly(); },

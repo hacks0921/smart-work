@@ -210,3 +210,48 @@ test('test_자격인증정규화_드롭박스옵션매핑및6시그마추출_정
   assert.equal(n2.sixSigma, '6시그마 BB');
   assert.deepEqual(n2.otherCerts, []);
 });
+
+test('test_2027년공휴일및대체공휴일_설날추석크리스마스반영및기대근무시간제외_정확한계산반환', () => {
+  assert.equal(core.getHolidayName('2027-02-07'), '설날');
+  assert.equal(core.getHolidayName('2027-02-09'), '대체공휴일(설날)');
+  assert.equal(core.getHolidayName('2027-05-13'), '부처님오신날');
+  assert.equal(core.getHolidayName('2027-09-15'), '추석');
+  assert.equal(core.getHolidayName('2027-12-25'), '크리스마스');
+  assert.equal(core.getHolidayName('2027-12-27'), '대체공휴일(크리스마스)');
+
+  const empty = core.buildEmptySnapshot('2027-02-08');
+  // 2027-02-08(월)~2027-02-14(일) 주간은 설날 연휴(월) + 대체공휴일(화) 2일 공휴일 → 평일 3일 = 24h 기대근무
+  const seolWeek = core.computeScheduleMatrix(empty, { mode: 'week', anchorDate: '2027-02-08', now: '2027-02-08' });
+  assert.equal(seolWeek.days.find(d => d.date === '2027-02-09').isHoliday, true);
+  assert.equal(seolWeek.rows[0].expectedWorkHours, 24);
+  // 월~금 5일 중 2일이 공휴일이므로 미입력 카운트는 3일
+  assert.equal(seolWeek.rows[0].summary.unrecorded, 3);
+});
+
+test('test_주간업무계획집계_일자별계획및완료건수달성률_정확한계산반환', () => {
+  const snap = core.buildEmptySnapshot('2026-12-10');
+  snap.weeklyPlans = [
+    { id: 'w1', memberName: '서종학', planDate: '2026-12-07', title: '항목 1', isDone: true },
+    { id: 'w2', memberName: '서종학', planDate: '2026-12-07', title: '항목 2', isDone: false },
+    { id: 'w3', memberName: '서종학', planDate: '2026-12-08', title: '항목 3', isDone: true },
+    { id: 'w4', memberName: '박정수', planDate: '2026-12-07', title: '항목 4', isDone: true }
+  ];
+
+  const wp = core.computeWeeklyPlanMatrix(snap, { mode: 'week', anchorDate: '2026-12-10', now: '2026-12-10' });
+  const seo = wp.rows.find(r => r.name === '서종학');
+  assert.equal(seo.totalCount, 3);
+  assert.equal(seo.doneCount, 2);
+  assert.equal(seo.pendingCount, 1);
+  assert.equal(seo.completionPct, 67);
+  assert.equal(seo.cells[0].total, 2);
+  assert.equal(seo.cells[0].done, 1);
+  assert.equal(wp.summary.totalCount, 4);
+  assert.equal(wp.summary.doneCount, 3);
+  assert.equal(wp.summary.completionPct, 75);
+
+  const dash = core.computeDashboardAnalytics(snap, { granularity: 'day', anchorDate: '2026-12-10', year: 2026, now: '2026-12-10' });
+  assert.equal(dash.summary.periodPlanTotal, 4);
+  assert.equal(dash.summary.periodPlanDone, 3);
+  assert.equal(dash.summary.periodPlanPending, 1);
+  assert.equal(dash.summary.periodPlanPct, 75);
+});

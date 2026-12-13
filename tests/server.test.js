@@ -910,9 +910,11 @@ test('test_클라이언트_전페이지렌더링스모크_오류없음', async (
     // 1. 대시보드 자동 로그인 후 렌더 검증
     await waitUntil(() => getEl('dashBody').innerHTML.length > 50 && !getEl('dashBody').innerHTML.includes('불러오는 중'), '대시보드 로드');
     assert.equal(getEl('dashBody').innerHTML.includes('불러오지 못했습니다'), false);
-    assert.ok(getEl('dashBody').innerHTML.includes('dash-top'), '간결 대시보드 상단 요약(오늘 근무·가동률·과제)이 렌더링되어야 함');
-    assert.ok(getEl('dashBody').innerHTML.includes('dash-main'), '간결 대시보드의 파트원 비교·메인 계획 영역이 렌더링되어야 함');
-    assert.ok(getEl('dashBody').innerHTML.includes('vchart-svg'), '파트원 비교 세로 막대 그래프가 유지되어야 함');
+    assert.ok(getEl('dashBody').innerHTML.includes('dash-top'), '간결 대시보드 상단 요약(오늘 근무·주간업무·KPI)이 렌더링되어야 함');
+    assert.ok(getEl('dashBody').innerHTML.includes('dash-main'), '간결 대시보드의 주간 업무계획·KPI 영역이 렌더링되어야 함');
+    assert.ok(getEl('dashBody').innerHTML.includes('주간 업무계획 현황'), '대시보드에 주간 업무계획 현황이 표시되어야 함');
+    assert.equal(getEl('dashBody').innerHTML.includes('파트원 비교'), false, '대시보드에서 파트원 비교 문구는 제거되어야 함');
+    assert.ok(getEl('dashBody').innerHTML.includes('vchart-svg'), '주간 업무계획 세로 막대 그래프가 렌더링되어야 함');
 
     // 2. 근무계획 페이지 렌더 검증
     sandbox.window.setPage('schedule');
@@ -921,9 +923,16 @@ test('test_클라이언트_전페이지렌더링스모크_오류없음', async (
     assert.ok(getEl('schBody').innerHTML.includes('서종학'), '근무계획표에 서종학이 표시되어야 함');
     assert.ok(getEl('schBody').innerHTML.includes('박정수'), '근무계획표에 박정수가 표시되어야 함');
 
-    // 3. 연간계획 · 세부과제 페이지 렌더 검증
+    // 2-1. 주간업무 계획 페이지 렌더 검증
+    sandbox.window.setPage('weekly');
+    await waitUntil(() => getEl('wpBody').innerHTML.includes('wp-table'), '주간업무 계획 로드');
+    assert.equal(getEl('wpBody').innerHTML.includes('불러오지 못했습니다'), false);
+    assert.ok(getEl('wpBody').innerHTML.includes('서종학'), '주간업무 계획표에 서종학이 표시되어야 함');
+    assert.ok(getEl('wpBody').innerHTML.includes('달성률'), '주간업무 계획표에 달성률 열이 표시되어야 함');
+
+    // 3. KPI(연간 목표 · 세부 과제) 페이지 렌더 검증
     sandbox.window.setPage('roadmap');
-    await waitUntil(() => getEl('roadBody').innerHTML.includes('goal-card'), '연간계획 로드');
+    await waitUntil(() => getEl('roadBody').innerHTML.includes('goal-card'), 'KPI 로드');
     assert.equal(getEl('roadBody').innerHTML.includes('불러오지 못했습니다'), false);
 
     // 브라우저 자동완성 등으로 검색어가 남아 있어도 연간계획 재진입 시 목록이 바로 보여야 함
@@ -948,6 +957,87 @@ test('test_클라이언트_전페이지렌더링스모크_오류없음', async (
 
     // 설정 페이지가 비동기로 호출하는 요청이 서버 종료 이후로 남지 않도록 잠시 대기
     await new Promise(resolve => setTimeout(resolve, 400));
+  } finally {
+    await ctx.appServer.close();
+    fs.rmSync(ctx.dataDir, { recursive: true, force: true });
+  }
+});
+
+test('test_주간업무계획API_등록완료토글삭제권한제어및대시보드반영_정상동작', async () => {
+  const ctx = await startTestServer(null, { seedSample: false });
+  try {
+    const setup = await apiReq(ctx.baseUrl, '/api/setup', { method: 'POST', body: { password: 'pass1234' } });
+    const adminToken = setup.json.token;
+
+    const regPark = await apiReq(ctx.baseUrl, '/api/register', { method: 'POST', body: { name: '박정수', password: 'park1234' } });
+    assert.equal(regPark.status, 200);
+    const parkToken = regPark.json.token;
+
+    const yr = Number(core.todayISO().slice(0, 4));
+    const goalRes = await apiReq(ctx.baseUrl, '/api/goals', {
+      method: 'POST',
+      token: adminToken,
+      body: { year: yr, category: '기술개발', title: '연간 KPI 목표 1', status: '진행' }
+    });
+    const goalId = goalRes.json.goal.id;
+    const today = core.todayISO();
+
+    // 1. 일반 파트원이 타인 주간업무 등록 시도 시 403 거부
+    const denyCreate = await apiReq(ctx.baseUrl, '/api/weekly-plans', {
+      method: 'POST',
+      token: parkToken,
+      body: { memberName: '서종학', planDate: today, title: '무단 등록' }
+    });
+    assert.equal(denyCreate.status, 403);
+
+    // 2. 본인 주간업무 2건 등록 (1건 KPI 연결, 1건 일반)
+    const p1 = await apiReq(ctx.baseUrl, '/api/weekly-plans', {
+      method: 'POST',
+      token: parkToken,
+      body: { memberName: '박정수', planDate: today, title: 'AP4 파라미터 검증', goalId }
+    });
+    assert.equal(p1.status, 200);
+    const p2 = await apiReq(ctx.baseUrl, '/api/weekly-plans', {
+      method: 'POST',
+      token: parkToken,
+      body: { memberName: '박정수', planDate: today, title: '주간 보고서 정리' }
+    });
+    assert.equal(p2.status, 200);
+
+    // 3. 1건 완료 체크 + 대시보드·주간업무 매트릭스 집계 확인
+    const tog = await apiReq(ctx.baseUrl, '/api/weekly-plans/' + p1.json.plan.id, {
+      method: 'PUT',
+      token: parkToken,
+      body: { isDone: true, resultNote: '검증 완료' }
+    });
+    assert.equal(tog.status, 200);
+    assert.equal(tog.json.plan.isDone, true);
+
+    const wpRes = await apiReq(ctx.baseUrl, `/api/weekly-plans?mode=week&anchor=${today}`, { token: parkToken });
+    assert.equal(wpRes.status, 200);
+    const parkRow = wpRes.json.rows.find(r => r.name === '박정수');
+    assert.equal(parkRow.totalCount, 2);
+    assert.equal(parkRow.doneCount, 1);
+    assert.equal(parkRow.completionPct, 50);
+
+    const dashRes = await apiReq(ctx.baseUrl, `/api/dashboard?granularity=day&anchor=${today}&year=${yr}`, { token: adminToken });
+    assert.equal(dashRes.status, 200);
+    assert.equal(dashRes.json.summary.periodPlanTotal, 2);
+    assert.equal(dashRes.json.summary.periodPlanDone, 1);
+    assert.equal(dashRes.json.summary.periodPlanPct, 50);
+
+    // 4. 일반 파트원이 타인 항목 수정/삭제 불가, 본인 항목 삭제 가능 확인
+    const delRes = await apiReq(ctx.baseUrl, '/api/weekly-plans/' + p2.json.plan.id, {
+      method: 'DELETE',
+      token: parkToken
+    });
+    assert.equal(delRes.status, 200);
+
+    const wpAfter = await apiReq(ctx.baseUrl, `/api/weekly-plans?mode=week&anchor=${today}`, { token: parkToken });
+    const parkAfter = wpAfter.json.rows.find(r => r.name === '박정수');
+    assert.equal(parkAfter.totalCount, 1);
+    assert.equal(parkAfter.doneCount, 1);
+    assert.equal(parkAfter.completionPct, 100);
   } finally {
     await ctx.appServer.close();
     fs.rmSync(ctx.dataDir, { recursive: true, force: true });

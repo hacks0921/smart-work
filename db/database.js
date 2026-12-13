@@ -372,6 +372,27 @@ function openDatabase(options) {
         s.updatedAt || nowIso
       );
     }
+
+    const insWeekly = db.prepare(
+      `INSERT OR REPLACE INTO weekly_plans (id, member_name, plan_date, title, goal_id, is_done, result_note, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const p of snap.weeklyPlans || []) {
+      if (!p || !p.id || !memberSet.has(p.memberName) || !/^\d{4}-\d{2}-\d{2}$/.test(String(p.planDate || ''))) continue;
+      const title = String(p.title || '').trim().slice(0, core.MAX_TITLE_LEN);
+      if (!title) continue;
+      insWeekly.run(
+        p.id,
+        p.memberName,
+        p.planDate,
+        title,
+        p.goalId && goalIds.has(p.goalId) ? p.goalId : null,
+        p.isDone ? 1 : 0,
+        String(p.resultNote || '').slice(0, 500),
+        p.createdAt || nowIso,
+        p.updatedAt || nowIso
+      );
+    }
   }
 
   function convertLegacyJsonToV3(legacy) {
@@ -672,6 +693,20 @@ function openDatabase(options) {
       updatedAt: s.updated_at
     }));
 
+    const weeklyPlans = db.prepare(
+      'SELECT id, member_name, plan_date, title, goal_id, is_done, result_note, created_at, updated_at FROM weekly_plans ORDER BY plan_date ASC, created_at ASC'
+    ).all().map(p => ({
+      id: p.id,
+      memberName: p.member_name,
+      planDate: p.plan_date,
+      title: p.title,
+      goalId: p.goal_id,
+      isDone: p.is_done === 1,
+      resultNote: p.result_note || '',
+      createdAt: p.created_at,
+      updatedAt: p.updated_at
+    }));
+
     return {
       version: 3,
       members,
@@ -680,6 +715,7 @@ function openDatabase(options) {
       logs,
       links,
       schedules,
+      weeklyPlans,
       profiles,
       competencySelf,
       competencyPeer
@@ -1200,6 +1236,7 @@ function openDatabase(options) {
       selfEval: snap.competencySelf[me] ? { person: me, scores: snap.competencySelf[me] } : null,
       peerEvals: snap.competencyPeer.filter(v => v.evaluator === me && !v.isSeed),
       schedules: (snap.schedules || []).filter(s => s.memberName === me),
+      weeklyPlans: (snap.weeklyPlans || []).filter(p => p.memberName === me),
       profile: snap.profiles[me] || null
     };
   }
@@ -1220,7 +1257,7 @@ function openDatabase(options) {
         existingAccounts[a.name] = a;
       });
       const existingSessions = db.prepare('SELECT token, member_name, expires_at, created_at FROM sessions').all();
-      db.exec('DELETE FROM competency_peer; DELETE FROM competency_self; DELETE FROM profiles; DELETE FROM task_links; DELETE FROM work_logs; DELETE FROM tasks; DELETE FROM yearly_goals; DELETE FROM work_schedules; DELETE FROM accounts; DELETE FROM members;');
+      db.exec('DELETE FROM competency_peer; DELETE FROM competency_self; DELETE FROM profiles; DELETE FROM task_links; DELETE FROM work_logs; DELETE FROM tasks; DELETE FROM weekly_plans; DELETE FROM yearly_goals; DELETE FROM work_schedules; DELETE FROM accounts; DELETE FROM members;');
       insertSnapshotInternal(snapshot, existingAccounts);
       const insSess = db.prepare('INSERT OR IGNORE INTO sessions (token, member_name, expires_at, created_at) VALUES (?, ?, ?, ?)');
       for (const s of existingSessions) {
@@ -1250,6 +1287,7 @@ function openDatabase(options) {
         'DELETE FROM task_links; ' +
         'DELETE FROM work_logs; ' +
         'DELETE FROM tasks; ' +
+        'DELETE FROM weekly_plans; ' +
         'DELETE FROM yearly_goals; ' +
         'DELETE FROM work_schedules;'
       );
@@ -1278,7 +1316,7 @@ function openDatabase(options) {
       const existingSessions = db.prepare('SELECT token, member_name, expires_at, created_at FROM sessions').all();
       db.exec(
         'DELETE FROM competency_peer; DELETE FROM competency_self; DELETE FROM profiles; ' +
-        'DELETE FROM task_links; DELETE FROM work_logs; DELETE FROM tasks; ' +
+        'DELETE FROM task_links; DELETE FROM work_logs; DELETE FROM tasks; DELETE FROM weekly_plans; ' +
         'DELETE FROM yearly_goals; DELETE FROM work_schedules; DELETE FROM accounts; DELETE FROM members;'
       );
       insertSnapshotInternal(core.buildSeedSnapshot(), existingAccounts);
@@ -1320,6 +1358,7 @@ function openDatabase(options) {
         logs: countOf('work_logs'),
         links: countOf('task_links'),
         schedules: countOf('work_schedules'),
+        weeklyPlans: countOf('weekly_plans'),
         competencySelf: countOf('competency_self'),
         competencyPeer: countOf('competency_peer'),
         sessions: countOf('sessions'),
@@ -1356,6 +1395,73 @@ function openDatabase(options) {
     try {
       db.close();
     } catch (e) { /* 이미 닫힘 */ }
+  }
+
+  function getWeeklyPlanById(id) {
+    const p = db.prepare('SELECT * FROM weekly_plans WHERE id = ?').get(id);
+    if (!p) return null;
+    return {
+      id: p.id,
+      memberName: p.member_name,
+      planDate: p.plan_date,
+      title: p.title,
+      goalId: p.goal_id,
+      isDone: p.is_done === 1,
+      resultNote: p.result_note || '',
+      createdAt: p.created_at,
+      updatedAt: p.updated_at
+    };
+  }
+
+  function createWeeklyPlan(input) {
+    const memberName = String((input && input.memberName) || '').trim();
+    const planDate = String((input && input.planDate) || '').trim();
+    const title = String((input && input.title) || '').trim().slice(0, core.MAX_TITLE_LEN);
+    if (!memberName) throw new Error('담당 구성원을 지정해 주세요.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(planDate)) throw new Error('날짜 형식이 올바르지 않습니다. (YYYY-MM-DD)');
+    if (!title) throw new Error('주간 업무계획 내용을 입력해 주세요.');
+    const member = db.prepare('SELECT name FROM members WHERE name = ? AND active = 1').get(memberName);
+    if (!member) throw new Error(`등록되지 않은 구성원입니다: ${memberName}`);
+    const goalId = input.goalId ? String(input.goalId).trim() : null;
+    const validGoalId = goalId && db.prepare('SELECT id FROM yearly_goals WHERE id = ?').get(goalId) ? goalId : null;
+    const id = newId('wp_');
+    const nowIso = new Date().toISOString();
+    const isDone = input.isDone ? 1 : 0;
+    const resultNote = String((input && input.resultNote) || '').trim().slice(0, 500);
+    db.prepare(
+      `INSERT INTO weekly_plans (id, member_name, plan_date, title, goal_id, is_done, result_note, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(id, memberName, planDate, title, validGoalId, isDone, resultNote, nowIso, nowIso);
+    ensureDailyBackup();
+    return getWeeklyPlanById(id);
+  }
+
+  function updateWeeklyPlan(id, input) {
+    const cur = getWeeklyPlanById(id);
+    if (!cur) return null;
+    const nowIso = new Date().toISOString();
+    const title = input.title !== undefined ? String(input.title).trim().slice(0, core.MAX_TITLE_LEN) : cur.title;
+    if (!title) throw new Error('주간 업무계획 내용을 입력해 주세요.');
+    const planDate = input.planDate !== undefined ? String(input.planDate).trim() : cur.planDate;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(planDate)) throw new Error('날짜 형식이 올바르지 않습니다. (YYYY-MM-DD)');
+    let goalId = cur.goalId;
+    if (input.goalId !== undefined) {
+      const g = input.goalId ? String(input.goalId).trim() : null;
+      goalId = g && db.prepare('SELECT id FROM yearly_goals WHERE id = ?').get(g) ? g : null;
+    }
+    const isDone = input.isDone !== undefined ? (input.isDone ? 1 : 0) : (cur.isDone ? 1 : 0);
+    const resultNote = input.resultNote !== undefined ? String(input.resultNote || '').trim().slice(0, 500) : cur.resultNote;
+    db.prepare(
+      `UPDATE weekly_plans SET plan_date = ?, title = ?, goal_id = ?, is_done = ?, result_note = ?, updated_at = ? WHERE id = ?`
+    ).run(planDate, title, goalId, isDone, resultNote, nowIso, id);
+    ensureDailyBackup();
+    return getWeeklyPlanById(id);
+  }
+
+  function deleteWeeklyPlan(id) {
+    const info = db.prepare('DELETE FROM weekly_plans WHERE id = ?').run(id);
+    if (info.changes > 0) ensureDailyBackup();
+    return info.changes > 0;
   }
 
   return {
@@ -1397,6 +1503,10 @@ function openDatabase(options) {
     savePeerEval,
     saveProfile,
     upsertSchedules,
+    getWeeklyPlanById,
+    createWeeklyPlan,
+    updateWeeklyPlan,
+    deleteWeeklyPlan,
     exportPersonalData,
     restoreFromSnapshot,
     clearBusinessData,

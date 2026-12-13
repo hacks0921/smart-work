@@ -290,24 +290,35 @@ textarea{min-height:72px;resize:vertical}
 .sch-name-col .dot-color{width:11px;height:11px}
 .sch-name-txt{font-size:15px;font-weight:800;color:var(--ink);letter-spacing:-.01em}
 .sch-table th.is-today{background:#e4edff;color:#1d4ed8;border-top:3px solid #2563eb;border-left:2px solid #3867e8;border-right:2px solid #3867e8}
+.sch-table th.is-holiday{background:#fff5f6;color:#c92a37}
 .sch-table th.is-weekend,.sch-cell.is-weekend{background:#fafbfd;color:var(--muted)}
+.sch-cell.is-holiday{background:#fff8f9}
 .today-tag{display:inline-block;margin-top:3px;padding:1px 8px;border-radius:10px;background:#2563eb;color:#fff;font-size:10px;font-weight:800;letter-spacing:.02em}
+.holiday-tag{display:inline-block;margin-top:2px;padding:1px 6px;border-radius:8px;background:#ffe3e6;color:#c92a37;font-size:9.5px;font-weight:800;max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
 .sch-cell{text-align:center;min-width:84px;padding:5px;vertical-align:middle}
 .sch-cell.is-today{background:#edf3ff;border-left:2px solid #3867e8;border-right:2px solid #3867e8}
 .sch-table tfoot td.is-today{background:#e4edff;border-left:2px solid #3867e8;border-right:2px solid #3867e8;border-bottom:2px solid #3867e8}
+.sch-table tfoot td.is-holiday{background:#fff5f6}
 .sch-table.is-month .sch-cell{min-width:52px;padding:4px 3px}
 .sch-cell.editable{cursor:pointer}
 .sch-cell.editable:hover .sch-tile{filter:brightness(.95);transform:translateY(-1px)}
 .sch-tile{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;padding:4px 6px;border-radius:9px;font-size:14px;font-weight:800;letter-spacing:-.01em;transition:transform .1s,filter .12s;white-space:nowrap}
 .sch-table.is-month .sch-tile{min-height:34px;font-size:11.5px;border-radius:6px;padding:2px 3px}
-.sch-tile.sch-work{background:#d1f5e5;color:#0c6345;border:1.5px solid #6bd3ab}
-.sch-tile.sch-ft{background:#dbe6ff;color:#1d44b8;border:1.5px solid #7aa2ff}
+.sch-tile.sch-work,.sch-tile.wp-done{background:#d1f5e5;color:#0c6345;border:1.5px solid #6bd3ab}
+.sch-tile.sch-ft,.sch-tile.wp-partial{background:#dbe6ff;color:#1d44b8;border:1.5px solid #7aa2ff}
 .sch-tile.sch-vac{background:#ffd9de;color:#a81f2d;border:1.5px solid #f28b96}
-.sch-tile.sch-half{background:#ffe8b8;color:#945706;border:1.5px solid #ebb24d}
+.sch-tile.sch-half,.sch-tile.wp-todo{background:#ffe8b8;color:#945706;border:1.5px solid #ebb24d}
 .sch-tile.sch-home{background:#e8dcff;color:#5b2bc4;border:1.5px solid #b592ff}
 .sch-tile.sch-trip{background:#cdeff6;color:#066178;border:1.5px solid #6ac7dc}
 .sch-tile.sch-none{background:#f5f7fb;color:#9aa5b8;border:1.5px dashed #d5dce8;font-size:12px;font-weight:600}
+.sch-tile.sch-holiday-empty{background:#fff0f2;color:#c92a37;border:1px solid #fecdd3;font-size:11.5px;font-weight:700}
 .sch-tile.sch-weekend-empty{background:transparent;color:#cbd5e1;border:none;font-size:13px;font-weight:600}
+.wp-item-list{display:grid;gap:7px;max-height:270px;overflow-y:auto;margin-bottom:12px}
+.wp-item{display:flex;align-items:flex-start;gap:9px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:#fbfcfe}
+.wp-item input[type=checkbox]{width:17px;height:17px;margin-top:2px;accent-color:var(--green);cursor:pointer;flex:none}
+.wp-item-title{font-size:13.5px;font-weight:700;color:var(--ink)}
+.wp-item.done .wp-item-title{text-decoration:line-through;color:var(--muted)}
+.wp-add-box{display:grid;gap:8px;padding:12px;background:#f7f9fd;border:1px solid var(--line);border-radius:11px}
 .sch-detail-dot{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.55}
 .sch-sum-cell{font-size:14px;font-weight:800}
 .sch-badge{display:inline-block;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;line-height:1.3;white-space:nowrap}

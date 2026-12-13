@@ -659,6 +659,69 @@ function createAppServer(options) {
         }
       }
 
+      // 주간업무 계획 (일별 계획 항목 등록·완료 체크·삭제)
+      if (p === '/api/weekly-plans' && req.method === 'GET') {
+        const snap = dbRepo.getSnapshot();
+        const matrix = core.computeWeeklyPlanMatrix(snap, {
+          mode: url.searchParams.get('mode') || 'week',
+          anchorDate: url.searchParams.get('anchor') || core.todayISO(),
+          monthStr: url.searchParams.get('month') || ''
+        });
+        return sendJSON(res, 200, {
+          me,
+          admin,
+          isAdmin,
+          people,
+          goals: snap.goals,
+          ...matrix
+        });
+      }
+
+      if (p === '/api/weekly-plans' && req.method === 'POST') {
+        const b = await readBody(req);
+        const memberName = String(b.memberName || me).trim();
+        if (!isAdmin && memberName !== me) {
+          return sendJSON(res, 403, { error: '본인의 주간업무 계획만 등록할 수 있습니다.' });
+        }
+        try {
+          const plan = dbRepo.createWeeklyPlan({
+            memberName,
+            planDate: b.planDate,
+            title: b.title,
+            goalId: b.goalId || null,
+            isDone: !!b.isDone,
+            resultNote: b.resultNote || ''
+          });
+          dbRepo.recordActivity(me, 'CREATE', 'weekly_plan', plan.id, `${plan.memberName} ${plan.planDate} 주간업무 등록: ${plan.title}`);
+          return sendJSON(res, 200, { ok: true, plan });
+        } catch (err) {
+          return sendJSON(res, 400, { error: err.message });
+        }
+      }
+
+      const wpMatch = /^\/api\/weekly-plans\/([a-zA-Z0-9_-]+)$/.exec(p);
+      if (wpMatch && (req.method === 'PUT' || req.method === 'DELETE')) {
+        const id = wpMatch[1];
+        const cur = dbRepo.getWeeklyPlanById(id);
+        if (!cur) return sendJSON(res, 404, { error: '주간업무 계획 항목을 찾을 수 없습니다.' });
+        if (!isAdmin && cur.memberName !== me) {
+          return sendJSON(res, 403, { error: '본인의 주간업무 계획만 수정/삭제할 수 있습니다.' });
+        }
+        if (req.method === 'DELETE') {
+          dbRepo.deleteWeeklyPlan(id);
+          dbRepo.recordActivity(me, 'DELETE', 'weekly_plan', id, `${cur.memberName} ${cur.planDate} 주간업무 삭제: ${cur.title}`);
+          return sendJSON(res, 200, { ok: true });
+        }
+        const b = await readBody(req);
+        try {
+          const plan = dbRepo.updateWeeklyPlan(id, b);
+          dbRepo.recordActivity(me, 'UPDATE', 'weekly_plan', id, `${plan.memberName} ${plan.planDate} 주간업무 ${plan.isDone ? '완료' : '진행'}: ${plan.title}`);
+          return sendJSON(res, 200, { ok: true, plan });
+        } catch (err) {
+          return sendJSON(res, 400, { error: err.message });
+        }
+      }
+
       // 기술역량 (슬림)
       if (p === '/api/competency' && req.method === 'GET') {
         const snap = dbRepo.getSnapshot();
