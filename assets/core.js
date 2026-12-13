@@ -1070,6 +1070,33 @@
     return { app: ensureAppShape(clone(candidate)) };
   }
 
+  /**
+   * CSV 셀 값을 RFC-4180 규칙에 맞게 이스케이프한다.
+   * @param {*} value
+   * @returns {string}
+   */
+  function escapeCsvCell(value) {
+    const s = String(value == null ? '' : value);
+    if (/[",\r\n]/.test(s)) {
+      return '"' + s.replace(/"/g, '""') + '"';
+    }
+    return s;
+  }
+
+  /**
+   * Excel 한글 호환용 UTF-8 BOM + CRLF 기반 CSV 문자열을 생성한다.
+   * @param {string[]} headers
+   * @param {Array<Array<*>>} rows
+   * @returns {string}
+   */
+  function toCsv(headers, rows) {
+    const lines = [headers.map(escapeCsvCell).join(',')];
+    for (const row of rows || []) {
+      lines.push((row || []).map(escapeCsvCell).join(','));
+    }
+    return '\uFEFF' + lines.join('\r\n');
+  }
+
   return {
     DEFAULT_ADMIN,
     DEFAULT_MEMBERS,
@@ -1130,6 +1157,8 @@
     weeklyReportText,
     monthlyRollup,
     monthlyRollupText,
-    validateBackupPayload
+    validateBackupPayload,
+    escapeCsvCell,
+    toCsv
   };
 }));

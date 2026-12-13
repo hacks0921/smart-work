@@ -9,3 +9,5 @@ rename-map.json
 .env
 *.log
 uploads/
+backups/
+server.pid

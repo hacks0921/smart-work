@@ -21,6 +21,8 @@ const SESSION_CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
 const LOGIN_WINDOW_MS = 10 * 60 * 1000;
 const MAX_LOGIN_FAILURES = 10;
 const BACKUP_ROTATION_COUNT = 3;
+const DEFAULT_DAILY_BACKUP_DAYS = 30;
+const DAILY_BACKUP_FILE_RE = /^data_(\d{4}-\d{2}-\d{2})\.json$/;
 const RENAME_RETRY_DELAY_MS = 20;
 
 const LOG_LEVELS = { DEBUG: 10, INFO: 20, WARNING: 30, ERROR: 40, CRITICAL: 50 };
@@ -217,16 +219,20 @@ function createAppServer(options) {
   const sessionMs = (sessionHours > 0 ? sessionHours : DEFAULT_SESSION_HOURS) * 60 * 60 * 1000;
   const maxUploadMb = Number(opts.maxUploadMb || process.env.MAX_UPLOAD_MB || DEFAULT_MAX_UPLOAD_MB);
   const maxUploadBytes = (maxUploadMb > 0 ? maxUploadMb : DEFAULT_MAX_UPLOAD_MB) * 1024 * 1024;
+  const dailyBackupDays = Number(opts.dailyBackupDays || process.env.DAILY_BACKUP_DAYS || DEFAULT_DAILY_BACKUP_DAYS);
+  const keepDailyDays = dailyBackupDays > 0 ? Math.floor(dailyBackupDays) : DEFAULT_DAILY_BACKUP_DAYS;
   const logLevel = opts.logLevel || process.env.LOG_LEVEL || 'INFO';
 
   const logger = createLogger('server', logLevel);
   const DATA_FILE = path.join(dataDir, 'data.json');
   const UPLOAD_DIR = path.join(dataDir, 'uploads');
+  const BACKUP_DIR = path.join(dataDir, 'backups');
   const INDEX_FILE = path.join(rootDir, 'index.html');
   const ASSETS_DIR = path.join(rootDir, 'assets');
 
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
 
   const resolveLegacyName = createNameResolver(rootDir, logger);
   let store;
@@ -271,6 +277,33 @@ function createAppServer(options) {
       } else {
         throw e;
       }
+    }
+    ensureDailyBackup();
+  }
+
+  /**
+   * 당일 일별 백업 스냅샷(backups/data_YYYY-MM-DD.json)이 없으면 생성하고 보관 일수를 초과한 백업을 정리한다.
+   */
+  function ensureDailyBackup() {
+    try {
+      const todayFile = `data_${core.todayISO()}.json`;
+      const todayPath = path.join(BACKUP_DIR, todayFile);
+      if (!fs.existsSync(todayPath) && fs.existsSync(DATA_FILE)) {
+        fs.copyFileSync(DATA_FILE, todayPath);
+      }
+      const files = fs.readdirSync(BACKUP_DIR)
+        .filter(f => DAILY_BACKUP_FILE_RE.test(f))
+        .sort();
+      while (files.length > keepDailyDays) {
+        const oldest = files.shift();
+        try {
+          fs.unlinkSync(path.join(BACKUP_DIR, oldest));
+        } catch (delErr) {
+          logger.warning(`오래된 일별 백업 삭제 실패: ${oldest}`, delErr);
+        }
+      }
+    } catch (e) {
+      logger.warning('일별 자동 백업 처리 실패', e);
     }
   }
 
@@ -666,6 +699,35 @@ function createAppServer(options) {
         );
       }
 
+      if (p === '/api/backups' && req.method === 'GET') {
+        if (!isAdmin) return sendJSON(res, 403, { error: 'PL만 일별 백업 목록을 조회할 수 있습니다.' });
+        const list = fs.readdirSync(BACKUP_DIR)
+          .map(f => {
+            const m = DAILY_BACKUP_FILE_RE.exec(f);
+            if (!m) return null;
+            const st = fs.statSync(path.join(BACKUP_DIR, f));
+            return { file: f, date: m[1], size: st.size };
+          })
+          .filter(Boolean)
+          .sort((a, b) => b.date.localeCompare(a.date));
+        return sendJSON(res, 200, { backups: list, keepDays: keepDailyDays });
+      }
+
+      const dailyBakMatch = /^\/api\/backups\/(data_\d{4}-\d{2}-\d{2}\.json)$/.exec(p);
+      if (dailyBakMatch && req.method === 'GET') {
+        if (!isAdmin) return sendJSON(res, 403, { error: 'PL만 일별 백업을 내려받을 수 있습니다.' });
+        const fname = dailyBakMatch[1];
+        const fp = path.join(BACKUP_DIR, fname);
+        if (!fs.existsSync(fp)) return sendJSON(res, 404, { error: '해당 날짜의 백업 파일을 찾을 수 없습니다.' });
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="' + fname + '"',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff'
+        });
+        return res.end(fs.readFileSync(fp));
+      }
+
       if (p === '/api/restore' && req.method === 'POST') {
         if (!isAdmin) return sendJSON(res, 403, { error: 'PL만 백업을 복원할 수 있습니다.' });
         const b = await readBody(req, 20 * 1024 * 1024);
@@ -794,15 +856,28 @@ function createAppServer(options) {
     dataDir,
     DATA_FILE,
     UPLOAD_DIR,
+    BACKUP_DIR,
     close
   };
 }
 
 if (require.main === module) {
   const appServer = createAppServer();
-  const { server, port, host, logger, DATA_FILE } = appServer;
+  const { server, port, host, logger, dataDir, DATA_FILE } = appServer;
+  const PID_FILE = path.join(dataDir, 'server.pid');
+
+  function removePidFile() {
+    try {
+      if (fs.existsSync(PID_FILE)) fs.unlinkSync(PID_FILE);
+    } catch (e) { /* 정리 무시 */ }
+  }
 
   server.listen(port, host, () => {
+    try {
+      fs.writeFileSync(PID_FILE, String(process.pid), 'utf8');
+    } catch (e) {
+      logger.warning('server.pid 기록 실패', e);
+    }
     logger.info('==============================================');
     logger.info(' 검사기술팀 검사운영 파트 업무관리 서버 실행 중');
     logger.info('==============================================');
@@ -816,10 +891,12 @@ if (require.main === module) {
 
   function shutdown(signal) {
     logger.info(`${signal} 신호를 수신해 서버를 안전하게 종료합니다.`);
+    removePidFile();
     appServer.close().then(() => process.exit(0));
   }
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('exit', removePidFile);
 }
 
 module.exports = { createAppServer, loadDotEnv, createLogger };
