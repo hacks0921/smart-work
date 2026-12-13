@@ -1557,6 +1557,7 @@
 
   let wpUploadTargetEditorId = 'wpPlanEditor';
   let wpActiveEditorId = 'wpPlanEditor';
+  let wpViewMode = 'plan';
   let wpModalPasteBound = false;
   const WP_MAX_UPLOAD_IMAGE_BYTES = 4.5 * 1024 * 1024;
   const WP_MAX_IMAGE_WIDTH = 1920;
@@ -1955,6 +1956,42 @@
     }
   }
 
+  function setWpViewMode(mode) {
+    const next = (mode === 'plan' || mode === 'split' || mode === 'result') ? mode : 'split';
+    wpViewMode = next;
+    const splitEl = $('wpSplitEditors');
+    if (splitEl && splitEl.classList) {
+      splitEl.classList.remove('mode-plan', 'mode-split', 'mode-result');
+      splitEl.classList.add('mode-' + next);
+    }
+    if (typeof document.querySelectorAll === 'function') {
+      document.querySelectorAll('.wp-mode-btn').forEach(btn => {
+        if (btn && btn.classList && btn.dataset) {
+          btn.classList.toggle('active', btn.dataset.mode === next);
+        }
+      });
+    }
+    if (next === 'result') {
+      wpActiveEditorId = 'wpResultEditor';
+      if ($('wpResultEditor') && typeof $('wpResultEditor').focus === 'function') $('wpResultEditor').focus();
+    } else if (next === 'plan') {
+      wpActiveEditorId = 'wpPlanEditor';
+      if ($('wpPlanEditor') && typeof $('wpPlanEditor').focus === 'function') $('wpPlanEditor').focus();
+    }
+  }
+
+  function toggleWpModalFullscreen() {
+    const box = $('modalBox');
+    if (!box || !box.classList) return;
+    if (box.style) {
+      box.style.width = '';
+      box.style.height = '';
+    }
+    const isFull = box.classList.toggle('modal-full');
+    const btn = $('wpFullBtn');
+    if (btn) btn.textContent = isFull ? '❐ 기본 크기' : '⛶ 크게 보기';
+  }
+
   function openWeeklyCellModal(memberName, planDate, activeItemId) {
     const targetName = memberName || myDisplayName();
     const targetDate = planDate || core.todayISO();
@@ -2005,6 +2042,11 @@
         ? esc(selectedItem.resultNote)
         : (isOwner ? '' : '<span class="muted">작성된 결과 내용이 없습니다.</span>'));
 
+    const dtParts = String(targetDate).split('-').map(Number);
+    const isMonday = new Date(dtParts[0], (dtParts[1] || 1) - 1, dtParts[2] || 1).getDay() === 1;
+    const hasResultContent = Boolean(core.stripHtmlText(curResultHtml) || /<img\b/i.test(curResultHtml) || (selectedItem && selectedItem.resultNote));
+    wpViewMode = (isMonday || isDraftNew || !hasResultContent) ? 'plan' : 'split';
+
     const bodyHtml = `
       <div class="wp-workspace-head">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -2014,7 +2056,15 @@
           <span class="pill">완료 ${doneCnt} / ${items.length}건</span>
           ${!isOwner ? '<span class="pill" style="background:#fff4df;color:#945706">열람 전용 (본인만 작성·수정 가능)</span>' : ''}
         </div>
-        ${isOwner ? `<button type="button" class="btn light small" onclick="selectWeeklyDraftNew('${esc(targetName)}','${esc(targetDate)}')">＋ 새 업무 항목</button>` : ''}
+        <div class="row-actions">
+          <div class="wp-mode-switch" role="group" aria-label="작성 화면 보기 전환">
+            <button type="button" class="wp-mode-btn${wpViewMode === 'plan' ? ' active' : ''}" data-mode="plan" onclick="setWpViewMode('plan')">계획 크게</button>
+            <button type="button" class="wp-mode-btn${wpViewMode === 'split' ? ' active' : ''}" data-mode="split" onclick="setWpViewMode('split')">계획 · 결과</button>
+            <button type="button" class="wp-mode-btn${wpViewMode === 'result' ? ' active' : ''}" data-mode="result" onclick="setWpViewMode('result')">결과 크게</button>
+          </div>
+          <button type="button" id="wpFullBtn" class="btn secondary small" onclick="toggleWpModalFullscreen()" title="창 크기 최대로 확장">⛶ 크게 보기</button>
+          ${isOwner ? `<button type="button" class="btn light small" onclick="selectWeeklyDraftNew('${esc(targetName)}','${esc(targetDate)}')">＋ 새 업무 항목</button>` : ''}
+        </div>
       </div>
 
       <div class="wp-tabs-bar">
@@ -2045,15 +2095,15 @@
         </div>
       </div>
 
-      <div class="wp-split-editors">
-        <div class="wp-pane">
+      <div id="wpSplitEditors" class="wp-split-editors mode-${wpViewMode}">
+        <div class="wp-pane" data-pane="plan">
           <div class="wp-pane-head wp-pane-plan"><b>계획</b></div>
           <div class="wp-pane-box">
             ${isOwner ? wpToolbarHtml('wpPlanEditor') : ''}
             <div id="wpPlanEditor" class="wp-editor-area" contenteditable="${isOwner ? 'true' : 'false'}" data-placeholder="자유 양식으로 업무 계획을 작성하세요. (표 삽입, 스크린샷 Ctrl+V 붙여넣기 지원)">${safePlanView}</div>
           </div>
         </div>
-        <div class="wp-pane">
+        <div class="wp-pane" data-pane="result">
           <div class="wp-pane-head wp-pane-result"><b>결과</b></div>
           <div class="wp-pane-box">
             ${isOwner ? wpToolbarHtml('wpResultEditor') : ''}
@@ -2063,7 +2113,7 @@
       </div>
       <input type="file" id="wpImgInput" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden" onchange="onWpImageFileSelected(this)">`;
 
-    openModal('주간업무 계획 · 결과 워크스페이스', bodyHtml, null, { hideSave: true, wide: true });
+    openModal('주간업무 계획 · 결과 워크스페이스', bodyHtml, null, { hideSave: true, wide: true, hideFoot: true });
     if (isOwner) {
       bindWpPasteHandlers();
       if (isDraftNew && $('wpEditTitle') && typeof $('wpEditTitle').focus === 'function') {
@@ -2141,10 +2191,22 @@
   function openModal(title, body, saveFn, opts) {
     const hideSave = !!(opts && opts.hideSave);
     const wide = !!(opts && opts.wide);
+    const hideFoot = !!(opts && opts.hideFoot);
+    const box = $('modalBox');
     $('modalTitle').textContent = title;
     $('modalBody').innerHTML = body;
     modalAction = saveFn;
-    if ($('modalBox')) $('modalBox').classList.toggle('modal-wide', wide);
+    if (box) {
+      if (box.classList) {
+        box.classList.remove('modal-full');
+        box.classList.toggle('modal-wide', wide);
+        box.classList.toggle('modal-hide-foot', hideFoot);
+      }
+      if (box.style) {
+        box.style.width = '';
+        box.style.height = '';
+      }
+    }
     if ($('modalSave')) $('modalSave').classList.toggle('hidden', hideSave);
     if ($('modalCancel')) $('modalCancel').textContent = hideSave ? '닫기' : '취소';
     $('modalBack').classList.add('show');
@@ -2152,7 +2214,14 @@
 
   function closeModal() {
     $('modalBack').classList.remove('show');
-    if ($('modalBox')) $('modalBox').classList.remove('modal-wide');
+    const box = $('modalBox');
+    if (box) {
+      if (box.classList) box.classList.remove('modal-wide', 'modal-full', 'modal-hide-foot');
+      if (box.style) {
+        box.style.width = '';
+        box.style.height = '';
+      }
+    }
     if ($('modalSave')) $('modalSave').classList.remove('hidden');
     if ($('modalCancel')) $('modalCancel').textContent = '취소';
     modalAction = null;
@@ -2931,6 +3000,8 @@
     resetWpToday: () => { wpAnchor = core.todayISO(); wpMonth = wpAnchor.slice(0, 7); wpCache = null; render(); },
     openWeeklyCellModal,
     openWeeklyModal,
+    setWpViewMode,
+    toggleWpModalFullscreen,
     selectWeeklyPlanItem,
     selectWeeklyDraftNew,
     saveWeeklyPlanDetail,
