@@ -457,6 +457,17 @@ textarea{min-height:72px;resize:vertical}
 .wp-tb-btn{padding:3px 7px;border-radius:5px;border:1px solid #dbe2ee;background:#fff;color:#334155;font-size:11px;font-weight:700}
 .wp-tb-btn:hover{background:#edf2ff;border-color:#9db7f8;color:var(--blue)}
 .wp-tb-paste{background:#edf2ff;border-color:#9db7f8;color:var(--blue)}
+.wp-tb-sep{width:1px;height:16px;background:#dfe4ed;margin:0 2px;display:inline-block}
+.wp-tb-palette{display:inline-flex;align-items:center;gap:3px;padding:2px 5px;border:1px solid #dbe2ee;border-radius:6px;background:#fff}
+.wp-tb-pal-lbl{font-size:10px;font-weight:800;color:#64748b;margin-right:1px;user-select:none}
+.wp-color-dot{width:14px;height:14px;border-radius:50%;border:1px solid rgba(15,23,42,.18);padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;line-height:1;transition:transform .1s}
+.wp-color-dot:hover{transform:scale(1.18)}
+.wp-hl-dot{width:15px;height:14px;border-radius:4px;border:1px solid rgba(15,23,42,.18);padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:9px;color:#475569;transition:transform .1s}
+.wp-hl-dot:hover{transform:scale(1.15)}
+.wp-todo-line{display:flex;align-items:flex-start;gap:7px;margin:3px 0;padding:2px 0;line-height:1.55}
+.wp-todo-chk{width:15px;height:15px;margin-top:3px;accent-color:var(--green);cursor:pointer;flex:none}
+.wp-todo-txt{flex:1;min-width:20px;outline:none}
+.wp-todo-line.is-checked .wp-todo-txt,.wp-todo-chk:checked + .wp-todo-txt{text-decoration:line-through;color:#94a3b8}
 .wp-tb-hint{margin-left:auto;font-size:10px;color:var(--muted)}
 .wp-editor-area{flex:1;min-height:300px;height:auto;max-height:none;overflow:auto;padding:10px 13px;background:#fff;border:0;border-radius:0;outline:none;line-height:1.6;font-size:13.5px;color:var(--ink)}
 .wp-editor-area:focus{border-color:transparent;box-shadow:none}

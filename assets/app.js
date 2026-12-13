@@ -2280,20 +2280,79 @@
   const NOTIF_POLL_INTERVAL_MS = 30000;
 
   function wpToolbarHtml(editorId) {
+    const textColors = [
+      { c: '#172033', t: '기본 검정' },
+      { c: '#dc2626', t: '빨강' },
+      { c: '#2563eb', t: '파랑' },
+      { c: '#16a34a', t: '초록' },
+      { c: '#d97706', t: '주황' }
+    ];
+    const hlColors = [
+      { c: '#fef08a', t: '노랑 형광펜' },
+      { c: '#bbf7d0', t: '연두 형광펜' },
+      { c: '#bae6fd', t: '하늘 형광펜' },
+      { c: '#fecdd3', t: '분홍 형광펜' }
+    ];
     return `<div class="wp-toolbar">
-      <button type="button" class="wp-tb-btn" onclick="wpExecCmd('${editorId}','bold')" title="굵게"><b>B</b></button>
-      <button type="button" class="wp-tb-btn" onclick="wpExecCmd('${editorId}','italic')" title="기울임"><i>I</i></button>
-      <button type="button" class="wp-tb-btn" onclick="wpExecCmd('${editorId}','underline')" title="밑줄"><u>U</u></button>
-      <button type="button" class="wp-tb-btn" onclick="wpExecCmd('${editorId}','formatBlock','H3')" title="소제목">H3</button>
-      <button type="button" class="wp-tb-btn" onclick="wpExecCmd('${editorId}','insertUnorderedList')" title="글머리 기호">• 목록</button>
-      <button type="button" class="wp-tb-btn" onclick="wpExecCmd('${editorId}','insertOrderedList')" title="번호 매기기">1. 번호</button>
-      <button type="button" class="wp-tb-btn" onclick="insertWpTable('${editorId}')" title="표 삽입">⊞ 표</button>
-      <button type="button" class="wp-tb-btn" onclick="addWpTableRow('${editorId}')" title="표 행 추가">+행</button>
-      <button type="button" class="wp-tb-btn" onclick="addWpTableCol('${editorId}')" title="표 열 추가">+열</button>
-      <button type="button" class="wp-tb-btn wp-tb-paste" onclick="pasteWpClipboardImage('${editorId}')" title="방금 캡처한 화면(클립보드) 바로 붙여넣기">📋 캡처 붙여넣기</button>
-      <button type="button" class="wp-tb-btn" onclick="triggerWpImageUpload('${editorId}')" title="이미지 파일 첨부">🖼 이미지</button>
-      <span class="wp-tb-hint">Win+Shift+S 후 Ctrl+V · 드래그</span>
+      <button type="button" class="wp-tb-btn" onmousedown="event.preventDefault()" onclick="wpExecCmd('${editorId}','bold')" title="굵게"><b>B</b></button>
+      <button type="button" class="wp-tb-btn" onmousedown="event.preventDefault()" onclick="wpExecCmd('${editorId}','italic')" title="기울임"><i>I</i></button>
+      <button type="button" class="wp-tb-btn" onmousedown="event.preventDefault()" onclick="wpExecCmd('${editorId}','underline')" title="밑줄"><u>U</u></button>
+      <button type="button" class="wp-tb-btn" onmousedown="event.preventDefault()" onclick="wpExecCmd('${editorId}','formatBlock','H3')" title="소제목">H3</button>
+      <span class="wp-tb-palette" title="글자 색">
+        <span class="wp-tb-pal-lbl">A</span>
+        ${textColors.map(x => `<button type="button" class="wp-color-dot" style="background:${x.c}" onmousedown="event.preventDefault()" onclick="wpExecCmd('${editorId}','foreColor','${x.c}')" title="글자색: ${x.t}" aria-label="글자색 ${x.t}"></button>`).join('')}
+      </span>
+      <span class="wp-tb-palette" title="형광펜(배경색)">
+        <span class="wp-tb-pal-lbl">형광</span>
+        ${hlColors.map(x => `<button type="button" class="wp-hl-dot" style="background:${x.c}" onmousedown="event.preventDefault()" onclick="wpApplyHighlight('${editorId}','${x.c}')" title="${x.t}" aria-label="${x.t}"></button>`).join('')}
+        <button type="button" class="wp-hl-dot" style="background:#fff" onmousedown="event.preventDefault()" onclick="wpApplyHighlight('${editorId}','transparent')" title="형광펜 지우기" aria-label="형광펜 지우기">✕</button>
+      </span>
+      <button type="button" class="wp-tb-btn" onmousedown="event.preventDefault()" onclick="insertWpChecklist('${editorId}')" title="원노트 스타일 체크리스트 추가">☑ 체크</button>
+      <button type="button" class="wp-tb-btn" onmousedown="event.preventDefault()" onclick="wpExecCmd('${editorId}','insertUnorderedList')" title="글머리 기호">• 목록</button>
+      <button type="button" class="wp-tb-btn" onmousedown="event.preventDefault()" onclick="wpExecCmd('${editorId}','insertOrderedList')" title="번호 매기기">1. 번호</button>
+      <button type="button" class="wp-tb-btn" onmousedown="event.preventDefault()" onclick="insertWpTable('${editorId}')" title="표 삽입">⊞ 표</button>
+      <button type="button" class="wp-tb-btn" onmousedown="event.preventDefault()" onclick="addWpTableRow('${editorId}')" title="표 행 추가">+행</button>
+      <button type="button" class="wp-tb-btn" onmousedown="event.preventDefault()" onclick="addWpTableCol('${editorId}')" title="표 열 추가">+열</button>
+      <button type="button" class="wp-tb-btn wp-tb-paste" onmousedown="event.preventDefault()" onclick="pasteWpClipboardImage('${editorId}')" title="방금 캡처한 화면(클립보드) 바로 붙여넣기">📋 캡처</button>
+      <button type="button" class="wp-tb-btn" onmousedown="event.preventDefault()" onclick="triggerWpImageUpload('${editorId}')" title="이미지 파일 첨부">🖼 이미지</button>
     </div>`;
+  }
+
+  /**
+   * 선택한 텍스트에 형광펜(배경색)을 적용하거나 제거한다.
+   * @param {string} editorId
+   * @param {string} bgColor
+   */
+  function wpApplyHighlight(editorId, bgColor) {
+    const ed = $(editorId);
+    if (!ed) return;
+    if (typeof ed.focus === 'function') ed.focus();
+    if (typeof document.execCommand === 'function') {
+      try {
+        if (!document.execCommand('hiliteColor', false, bgColor)) {
+          document.execCommand('backColor', false, bgColor);
+        }
+      } catch (e) {
+        try { document.execCommand('backColor', false, bgColor); } catch (ignore) { /* 무시 */ }
+      }
+    }
+  }
+
+  /**
+   * 원노트(OneNote) 스타일의 클릭 가능한 문장별 체크리스트 항목을 삽입한다.
+   * @param {string} editorId
+   */
+  function insertWpChecklist(editorId) {
+    const ed = $(editorId);
+    if (!ed) return;
+    let selectedText = '';
+    const sel = typeof window.getSelection === 'function' ? window.getSelection() : null;
+    if (sel && sel.rangeCount > 0 && typeof ed.contains === 'function' && ed.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+      selectedText = String(sel.toString() || '').trim();
+    }
+    const label = selectedText ? esc(selectedText) : '할 일을 입력하세요';
+    const html = `<div class="wp-todo-line"><input type="checkbox" class="wp-todo-chk" /><span class="wp-todo-txt">${label}</span></div>`;
+    insertHtmlIntoEditor(editorId, html);
   }
 
   function insertHtmlIntoEditor(editorId, html) {
@@ -2622,6 +2681,52 @@
       const box = ed.parentNode;
       ed.addEventListener('focus', () => { wpActiveEditorId = editorId; });
       ed.addEventListener('mousedown', () => { wpActiveEditorId = editorId; });
+      // 원노트 스타일 체크리스트 상태 DOM 반영 (innerHTML 저장 시 체크 여부 영속화)
+      ed.addEventListener('change', e => {
+        const tgt = e.target;
+        if (!tgt || !tgt.classList || !tgt.classList.contains('wp-todo-chk')) return;
+        if (tgt.checked) tgt.setAttribute('checked', 'checked');
+        else tgt.removeAttribute('checked');
+        const line = typeof tgt.closest === 'function' ? tgt.closest('.wp-todo-line') : tgt.parentNode;
+        if (line && line.classList) line.classList.toggle('is-checked', !!tgt.checked);
+      });
+      // 체크리스트 줄에서 Enter 시 다음 체크리스트 항목 자동 생성 (빈 줄이면 일반 줄로 탈출)
+      ed.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' || e.shiftKey) return;
+        const sel = typeof window.getSelection === 'function' ? window.getSelection() : null;
+        if (!sel || !sel.rangeCount) return;
+        const node = sel.anchorNode;
+        const el = node && (node.nodeType === 1 ? node : node.parentElement);
+        const todoLine = el && typeof el.closest === 'function' ? el.closest('.wp-todo-line') : null;
+        if (!todoLine || !ed.contains(todoLine)) return;
+        e.preventDefault();
+        const txtEl = todoLine.querySelector('.wp-todo-txt');
+        const curText = (txtEl ? txtEl.textContent : '').replace(/\u00A0/g, '').trim();
+        if (!curText) {
+          const p = document.createElement('div');
+          p.innerHTML = '<br>';
+          todoLine.parentNode.replaceChild(p, todoLine);
+          const r = document.createRange();
+          r.setStart(p, 0);
+          r.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(r);
+          return;
+        }
+        const nextLine = document.createElement('div');
+        nextLine.className = 'wp-todo-line';
+        nextLine.innerHTML = '<input type="checkbox" class="wp-todo-chk" /><span class="wp-todo-txt">&nbsp;</span>';
+        if (todoLine.nextSibling) todoLine.parentNode.insertBefore(nextLine, todoLine.nextSibling);
+        else todoLine.parentNode.appendChild(nextLine);
+        const nextTxt = nextLine.querySelector('.wp-todo-txt');
+        if (nextTxt) {
+          const r = document.createRange();
+          r.selectNodeContents(nextTxt);
+          r.collapse(false);
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+      });
       ed.addEventListener('paste', e => {
         wpActiveEditorId = editorId;
         handleWpClipboardPaste(e, editorId);
@@ -4532,6 +4637,8 @@
     selectWeeklyDraftNew,
     saveWeeklyPlanDetail,
     wpExecCmd,
+    wpApplyHighlight,
+    insertWpChecklist,
     insertWpTable,
     addWpTableRow,
     addWpTableCol,
