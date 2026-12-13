@@ -18,7 +18,7 @@
 
   // 대시보드 상태
   const TARGET_GOAL_YEAR = 2027;
-  const dashGranularity = 'day'; // 대시보드는 이번 주(월~일) 기준으로 고정
+  let dashGranularity = 'day'; // 'day' | 'week' | 'month'
   let dashAnchor = core.todayISO();
   let dashYear = TARGET_GOAL_YEAR;
   let dashCache = null;
@@ -276,14 +276,33 @@
     return legend + `<div class="vchart-wrap"><svg class="vchart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="사람 간 업무 상호 비교 세로 막대 그래프">${grid}${bars}</svg></div>`;
   }
 
+  /**
+   * 대시보드용 파트 전체 일간/주간/월간 업무계획 vs 완료 추이 세로 막대 차트를 렌더링한다.
+   * @param {Array<{label:string, planTotal:number, planDone:number, pct:number}>} trend
+   * @returns {string}
+   */
+  function renderPlanTrendBarChart(trend) {
+    if (!Array.isArray(trend) || !trend.length) {
+      return '<div class="empty">표시할 업무계획 추이 데이터가 없습니다.</div>';
+    }
+    const items = trend.map(b => ({
+      name: b.label,
+      periodPlanTotal: b.planTotal || 0,
+      periodPlanDone: b.planDone || 0,
+      periodPlanPct: b.pct || 0
+    }));
+    return renderVerticalGroupedBarChart(items, 'plans', { height: 225 });
+  }
+
   function renderDashboardContent(d) {
     const s = d.summary || {};
-    const members = d.memberComparison || [];
+    const trend = d.planTrend || [];
     const delayedCount = s.delayedCount || 0;
     const totalHc = Number(s.totalHeadcountSaving) || 0;
     const achievedHc = Number(s.achievedHeadcountSaving) || 0;
     const remainHc = core.roundHours(Math.max(0, totalHc - achievedHc));
     const aCostPct = totalHc > 0 ? Math.round(achievedHc / totalHc * 100) : 0;
+    const granLabel = d.granularity === 'month' ? '월간' : (d.granularity === 'week' ? '주간' : '일간');
 
     return `
       <div class="dash-top">
@@ -299,17 +318,17 @@
         ${kpi('27년 목표 과제', `${s.doneCount || 0} / ${s.taskCount || 0}건 <span class="status s-blue" style="vertical-align:middle;margin-left:4px">진행중</span>`,
           `완료율 <strong>${s.completionPct || 0}%</strong>${delayedCount ? ` · 지연 <strong style="color:var(--red)">${delayedCount}건</strong>` : ` · 잔여 ${Math.max(0, (s.taskCount || 0) - (s.doneCount || 0))}건`}`,
           '', delayedCount ? 'kpi-warn' : '')}
-        ${kpi('이번 주 업무계획', `${s.periodPlanDone || 0} / ${s.periodPlanTotal || 0}건`,
+        ${kpi(`${granLabel} 업무계획`, `${s.periodPlanDone || 0} / ${s.periodPlanTotal || 0}건`,
           `달성률 <strong>${s.periodPlanPct || 0}%</strong> · 미완료 ${s.periodPlanPending || 0}건`)}
       </div>
 
       <div class="dash-main">
         <div class="card">
           <div class="section-title">
-            <span>주간 업무계획 현황 <span class="section-meta">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)} · 계획 vs 완료(건)</span></span>
-            <button class="btn light xs" onclick="setPage('weekly')">주간업무 입력 ›</button>
+            <span>파트 업무계획 · 완료 추이 (${granLabel}) <span class="section-meta">${esc(d.rangeStart)} ~ ${esc(d.rangeEnd)} · 파트 합계 계획 vs 완료(건)</span></span>
+            <button class="btn light xs" onclick="setPage('weekly')">업무 계획/실적 ›</button>
           </div>
-          ${renderVerticalGroupedBarChart(members, 'plans', { height: 225 })}
+          ${renderPlanTrendBarChart(trend)}
         </div>
       </div>`;
   }
@@ -344,13 +363,22 @@
 
   function dashboard() {
     setTimeout(loadDashboard, 0);
-    return pageHead('DASHBOARD', '대시보드', '27년 목표 요약과 이번 주 업무계획 현황을 한눈에 확인합니다.',
+    const shiftStep = dashGranularity === 'month' ? 365 : (dashGranularity === 'week' ? 28 : 7);
+    const prevLbl = dashGranularity === 'month' ? '← 이전 연도' : (dashGranularity === 'week' ? '← 이전 4주' : '← 이전 주');
+    const curLbl = dashGranularity === 'month' ? '올해' : (dashGranularity === 'week' ? '최근 8주' : '이번 주');
+    const nextLbl = dashGranularity === 'month' ? '다음 연도 →' : (dashGranularity === 'week' ? '다음 4주 →' : '다음 주 →');
+    return pageHead('DASHBOARD', '대시보드', '27년 목표 요약과 파트 전체 일간·주간·월간 업무계획 달성 추이를 한눈에 확인합니다.',
       `<div class="dash-head-right">
         ${formatTodayBadgeHtml()}
+        <div class="seg" role="group" aria-label="대시보드 집계 단위">
+          <button class="${dashGranularity === 'day' ? 'active' : ''}" onclick="setDashGranularity('day')">일간</button>
+          <button class="${dashGranularity === 'week' ? 'active' : ''}" onclick="setDashGranularity('week')">주간</button>
+          <button class="${dashGranularity === 'month' ? 'active' : ''}" onclick="setDashGranularity('month')">월간</button>
+        </div>
         <div class="row-actions">
-          <button class="btn secondary small" onclick="shiftDashAnchor(-7)">← 이전 주</button>
-          <button class="btn light small" onclick="resetDashToday()">이번 주</button>
-          <button class="btn secondary small" onclick="shiftDashAnchor(7)">다음 주 →</button>
+          <button class="btn secondary small" onclick="shiftDashAnchor(-${shiftStep})">${prevLbl}</button>
+          <button class="btn light small" onclick="resetDashToday()">${curLbl}</button>
+          <button class="btn secondary small" onclick="shiftDashAnchor(${shiftStep})">${nextLbl}</button>
         </div>
       </div>`) +
       `<div id="dashBody">${dashCache ? renderDashboardContent(dashCache) : '<div class="card"><div class="empty">불러오는 중…</div></div>'}</div>`;
@@ -1814,7 +1842,7 @@
 
       ${reqBannerHtml}
 
-      <div class="card">
+      <div class="card" style="margin-bottom:12px">
         ${legendHtml}
         <div class="table-wrap">
           <table class="sch-table wp-table ${isMonth ? 'is-month' : ''}">
@@ -1823,6 +1851,19 @@
             <tfoot>${tfoot}</tfoot>
           </table>
         </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">
+          <span>개인별 업무 계획 · 완료 현황 <span class="section-meta">${esc(rangeLabel)} · 계획 vs 완료(건)</span></span>
+          <span class="pill" style="background:#e8f7f1;color:#117a59">파트 달성률 ${d.summary ? (d.summary.completionPct || 0) : 0}%</span>
+        </div>
+        ${renderVerticalGroupedBarChart(rows.map(r => ({
+          name: r.name,
+          periodPlanTotal: r.totalCount || 0,
+          periodPlanDone: r.doneCount || 0,
+          periodPlanPct: r.completionPct || 0
+        })), 'plans', { height: 215 })}
       </div>`;
   }
 
@@ -3811,6 +3852,7 @@
     setPage,
     render,
     printCurrentPage,
+    setDashGranularity: g => { dashGranularity = ['day', 'week', 'month'].includes(g) ? g : 'day'; dashCache = null; render(); },
     shiftDashAnchor: days => { dashAnchor = core.addDaysISO(dashAnchor, days); dashCache = null; render(); },
     resetDashToday: () => { dashAnchor = core.todayISO(); dashCache = null; render(); },
     openGoalInRoadmap: goalId => { roadGoalFilter = goalId; setPage('roadmap'); },

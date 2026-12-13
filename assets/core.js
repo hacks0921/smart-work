@@ -770,6 +770,20 @@
     const achievedHeadcountSaving = roundHours(
       tasks.filter(t => t.status === '완료').reduce((s, t) => s + (Number(t.headcountSaving) || 0), 0)
     );
+    const planTrend = buckets.map(b => {
+      const bPlans = weeklyPlans.filter(p => p && inRange(p.planDate, b.start, b.end));
+      const total = bPlans.length;
+      const done = bPlans.filter(p => !!p.isDone).length;
+      return {
+        key: b.key,
+        label: b.label,
+        start: b.start,
+        end: b.end,
+        planTotal: total,
+        planDone: done,
+        pct: total ? Math.round(done / total * 100) : 0
+      };
+    });
 
     return {
       granularity,
@@ -781,6 +795,7 @@
       rangeEnd,
       people: allPeopleNames,
       buckets,
+      planTrend,
       memberComparison,
       goalProgress,
       riskTasks,

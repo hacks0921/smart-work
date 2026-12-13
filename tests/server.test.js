@@ -912,7 +912,7 @@ test('test_클라이언트_전페이지렌더링스모크_오류없음', async (
     assert.equal(getEl('dashBody').innerHTML.includes('불러오지 못했습니다'), false);
     assert.ok(getEl('dashBody').innerHTML.includes('dash-top'), '간결 대시보드 상단 요약(오늘 근무·주간업무·KPI)이 렌더링되어야 함');
     assert.ok(getEl('dashBody').innerHTML.includes('dash-main'), '간결 대시보드의 주간 업무계획·KPI 영역이 렌더링되어야 함');
-    assert.ok(getEl('dashBody').innerHTML.includes('주간 업무계획 현황'), '대시보드에 주간 업무계획 현황이 표시되어야 함');
+    assert.ok(getEl('dashBody').innerHTML.includes('파트 업무계획 · 완료 추이'), '대시보드에 파트 업무계획 · 완료 추이가 표시되어야 함');
     assert.equal(getEl('dashBody').innerHTML.includes('파트원 비교'), false, '대시보드에서 파트원 비교 문구는 제거되어야 함');
     assert.ok(getEl('dashBody').innerHTML.includes('vchart-svg'), '주간 업무계획 세로 막대 그래프가 렌더링되어야 함');
 
@@ -928,6 +928,7 @@ test('test_클라이언트_전페이지렌더링스모크_오류없음', async (
     await waitUntil(() => getEl('wpBody').innerHTML.includes('wp-table'), '주간업무 계획 로드');
     assert.equal(getEl('wpBody').innerHTML.includes('불러오지 못했습니다'), false);
     assert.ok(getEl('wpBody').innerHTML.includes('서종학'), '주간업무 계획표에 서종학이 표시되어야 함');
+    assert.ok(getEl('wpBody').innerHTML.includes('개인별 업무 계획 · 완료 현황') && getEl('wpBody').innerHTML.includes('vchart-svg'), '업무 계획/실적 하단에 개인별 계획·완료 막대 그래프가 렌더링되어야 함');
     assert.ok(getEl('wpBody').innerHTML.includes('달성률'), '주간업무 계획표에 달성률 열이 표시되어야 함');
 
     // 3. KPI(연간 목표 · 세부 과제) 페이지 렌더 검증
